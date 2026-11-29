@@ -203,7 +203,7 @@ export default function CostControl({ positions, tenders, bids, measurements, ch
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={byDin} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} label={(e) => e.kg}>
+                  <Pie data={byDin} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} label={(e) => e.payload?.kg}>
                     {byDin.map((_, i) => <Cell key={i} fill={DIN_COLORS[i % DIN_COLORS.length]} />)}
                   </Pie>
                   <Tooltip formatter={(v) => eur0(v)} />
