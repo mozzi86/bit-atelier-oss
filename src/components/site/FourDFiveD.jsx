@@ -195,7 +195,7 @@ export default function FourDFiveD({ tasks = [], projektName = "" }) {
                   <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} scale="time"
                     tickFormatter={(ts) => format(new Date(ts), "dd.MM.")} tick={{ fontSize: 10 }} />
                   <YAxis tickFormatter={(v) => `${Math.round(v / 1000)}k`} tick={{ fontSize: 10 }} />
-                  <Tooltip formatter={(v) => eur(v)} labelFormatter={(ts) => format(new Date(ts), "dd.MM.yyyy")} />
+                  <Tooltip formatter={(v) => eur(v)} labelFormatter={(ts) => format(new Date(Number(ts)), "dd.MM.yyyy")} />
                   <Area type="monotone" dataKey="cost" stroke="#a855f7" fill="url(#c5d)" />
                   <ReferenceLine x={scrub} stroke="#ef4444" strokeWidth={1.5} />
                 </AreaChart>
