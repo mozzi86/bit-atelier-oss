@@ -102,6 +102,10 @@ def deterministic_guids() -> Iterator[None]:
         ifcopenshell.guid.new = original
 
 
+# Decimals kept for IfcDirection ratios (see ModelBuilder.normalize).
+DIRECTION_DIGITS = 12
+
+
 def matrix(x: float = 0.0, y: float = 0.0, z: float = 0.0,
            direction: tuple[float, float, float] = (1.0, 0.0, 0.0)) -> np.ndarray:
     """4x4 placement matrix: local +X along `direction`, +Z up, origin at (x,y,z)."""
@@ -591,6 +595,16 @@ class ModelBuilder:
                         setattr(rel, attr, tuple(sorted(value, key=lambda e: e.GlobalId)))
         for assignment in f.by_type("IfcUnitAssignment"):
             assignment.Units = tuple(sorted(assignment.Units, key=lambda u: str(u)))
+        # Direction ratios come out of ifcopenshell's placement code, which divides by
+        # np.linalg.norm — a SIMD/BLAS kernel chosen per CPU. The last bit of a tilted
+        # axis (roof panels) therefore differed between machines and CI runners, and
+        # with it the bytes of efh.ifc (drift guard in tests/test_ifc_example.py).
+        # Rounding to DIRECTION_DIGITS decimals removes that noise; the ratios stay
+        # unit length far below any modelling tolerance.
+        for direction in f.by_type("IfcDirection"):
+            direction.DirectionRatios = tuple(
+                round(r, DIRECTION_DIGITS) + 0.0 for r in direction.DirectionRatios
+            )
 
     def freeze_header(self, filename: str) -> None:
         """Fixed header values — without this every write would differ."""
