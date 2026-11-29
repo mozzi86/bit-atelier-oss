@@ -15,6 +15,8 @@ import { footprintToMeters } from "@core/lib/buildingModel";
 import { polygonAreaM2, metersPerPixel } from "@core/lib/geo";
 // 101-03: true union of imported parcels (replaces the 75-06 convex-hull approximation).
 import { grundstueckAusFlurstuecken } from "@designer/lib/flurstueckImport";
+import { grundstuecksFlaeche, massgeblicheFlaeche } from "@designer/lib/grundstuecksFlaeche";
+import { projektTypologie } from "@designer/lib/projektTypologie";
 import { buildSiteParcel, parcelBbox, bboxIntersects, reanchorParcel, reanchorPoints } from "@designer/lib/siteParcel";
 import { istGeneriert } from "@designer/lib/apartments";
 // 72-02: Struktur der 30 Reiter als Daten — siehe config/designerNavigation.js.
@@ -699,9 +701,12 @@ export default function ComplexDesigner() {
   // trägt seit A-2 einen expliziten m_per_px aus der Projektableitung — seine
   // Fläche ist eine gekennzeichnete Schätzung (assumed:true bleibt sichtbar),
   // aber keine 1.000.000-m²-Falschzahl mehr; die Panels zeigen den Hinweis.
+  // fix/projekt-daten-sync (issue 1): the area comes from the parcel polygon (grundstuecksFlaeche) — the same value
+  // Baufeld-Planung and the location tab show. complexData.site_area is only a cached copy and could be stale.
+  // Follow-up: an authoritative plot area (grundstueck_massgeblich, with source) wins, with or without a parcel.
   const siteAreaM2 =
-    complexData.site_parcel && Number.isFinite(Number(complexData.site_parcel.m_per_px))
-      ? Number(complexData.site_area) || null
+    massgeblicheFlaeche(complexData) || (complexData.site_parcel && Number.isFinite(Number(complexData.site_parcel.m_per_px)))
+      ? grundstuecksFlaeche(complexData).m2
       : null;
 
   // ---- 115-05d (C-2 … C-4): ONE undo history of the site data (plot, envelopes, blocks, bars, location) on the page ----
@@ -776,6 +781,8 @@ export default function ComplexDesigner() {
   const komplexVerlauf = { rueckgaengig: () => komplexSchritt("zurueck"), wiederholen: () => komplexSchritt("vor"),
     kannZurueck: komplexVerlaufStand.zurueck > 0, kannVor: komplexVerlaufStand.vor > 0, schritte: komplexVerlaufStand.zurueck,
     nummern: () => verlaufNummern(komplexHistorieRef.current) }; // for one order with other histories of the page (neuesterVerlauf)
+  // PROPOSAL (fix/projekt-daten-sync): project typology + dwellings, one source for workshop and variants
+  const typologie = projektTypologie(project, complexData);
 
   const updateComplexData = (section, data) => {
     setComplexData(prev => ({
@@ -1367,6 +1374,7 @@ export default function ComplexDesigner() {
                   stellplatzPlanung={complexData.parking}
                   kennzahlenHand={complexData.kennzahlen_hand ?? null}
                   onKennzahlenHandChange={(werte) => updateComplexData("kennzahlen_hand", werte)}
+                  grundstueckMassgeblich={massgeblicheFlaeche(complexData)}
                   grundstueck={complexData.grundstueck}
                   nordwinkel={complexData.nordwinkel}
                   onBaufeldChange={(points) => {
@@ -1406,6 +1414,7 @@ export default function ComplexDesigner() {
                   projekt={project}
                   onLocationChange={handleLocationUpdate}
                   onNameChange={(name) => updateComplexData('name', name)}
+                  onMassgeblichChange={(wert) => updateComplexData('grundstueck_massgeblich', wert)}
                 />
               </TabsContent>
 
@@ -1500,6 +1509,9 @@ export default function ComplexDesigner() {
                   onMoeblierungChange={(m) => updateComplexData('moeblierung', m)}
                   speicherbar={!!complexData.name && !!complexData.location}
                   standort={complexData.location || null}
+                  wohneinheitenProjekt={typologie.wohneinheiten}
+                  typologieProjekt={typologie.typologie}
+                  typologieQuelle={typologie.quelle}
                 /></ReiterLaden>
               </TabsContent>
 

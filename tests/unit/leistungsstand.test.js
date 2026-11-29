@@ -48,6 +48,8 @@ test("ProjectPlanner speichert {project_id, progress, verlauf} über mitVerlauf 
   const quelle = fs.readFileSync(new URL("../../packages/nova-designer/src/components/ProjectPlanner.jsx", import.meta.url), "utf8");
   assert.match(quelle, /import \{ mitVerlauf \} from "@core\/lib\/leistungsstand(\.js)?"/);
   assert.match(quelle, /import \{ heuteLokal \} from "@core\/lib\/kalender\/datum(\.js)?"/);
-  assert.match(quelle, /const payload = \{ project_id: projectId, progress, verlauf: mitVerlauf\(verlaufRef\.current, progress, heuteLokal\(\)\)\.verlauf \}/);
+  // fix/projekt-daten-sync (issue 6): the save queue writes per project (pid) with that project's stored history
+  assert.match(quelle, /const verlauf = mitVerlauf\(verlaeufe\.current\.get\(pid\) \|\| \[\], werte, heuteLokal\(\)\)\.verlauf;/);
+  assert.match(quelle, /const payload = \{ project_id: pid, progress: werte, verlauf \}/);
   assert.equal((quelle.match(/mitVerlauf\(/g) || []).length, 1);
 });

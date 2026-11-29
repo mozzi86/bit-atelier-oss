@@ -7,6 +7,7 @@
 // Out: rendered card; data-testids nk-karte, nk-abschnitt-<key> (data-status), nk-wert-<key>-<i>
 //      (data-wert = raw number), nk-luecken, nk-pdf, nk-pdf-status.
 import React, { useMemo, useState } from "react";
+import { grundstuecksFlaecheM2 } from "@designer/lib/grundstuecksFlaeche";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/card";
 import { Button } from "@core/components/ui/button";
 import { Leaf, FileDown } from "lucide-react";
@@ -40,7 +41,7 @@ export default function NachhaltigkeitKarte({ complexData }) {
   const rw = useRegenwasser({ location: complexData?.location || null });
   const [aussen] = useFachlayer(project?.id, "aussenanlagen_layer", LAGEPLAN_DEFAULT);
   const [status, setStatus] = useState("");
-  const plot = Number(complexData?.site_area) > 0 ? Number(complexData.site_area) : Number(project?.site_area) > 0 ? Number(project.site_area) : null;
+  const plot = grundstuecksFlaecheM2(complexData) ?? (Number(project?.site_area) > 0 ? Number(project.site_area) : null); // fix/projekt-daten-sync: authoritative area first
 
   const modell = useMemo(() => nachhaltigkeitsModell({
     regenwasser: rw, footArea_m2: rw.eingaben.footArea_m2, dachform: rw.eingaben.dachform, plot_m2: plot,

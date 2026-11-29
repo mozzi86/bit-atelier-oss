@@ -47,6 +47,25 @@ test.describe("W-1118-29 Vordach als Bauteil", () => {
     await expect(page.locator("[data-vordach]")).toHaveCount(1, { timeout: 15000 });
     await page.screenshot({ path: testInfo.outputPath("vordach-grundriss.png") });
 
+    // W-1118-29 follow-up: the canopy in the section (vordach.vordachImSchnitt). "Vordach einfügen" puts it over the front door
+    // (edge 0, u 1.40 … 3.00), where it crosses neither centre line; moved to the middle of the 11.40 m edge (u 4.90 … 6.50) it
+    // crosses the centre line of exactly one section: there the plate is cut, in the other one everything is in elevation.
+    await page.getByTestId("vordach-von").fill("4.9");
+    await page.getByTestId("vordach-bis").fill("6.5");
+    await expect(ergebnis).toContainText("1,60 × 1,00 m");
+    await page.getByRole("button", { name: "Ansicht Schnitt" }).click();
+    /** @type {Record<string, string[]>} */
+    const geschnitten = {};
+    for (const achse of ["x", "z"]) {
+      await page.locator(`[data-testid="schnitt-achse"] [data-achse="${achse}"]`).click();
+      await expect(page.locator(`[data-testid="schnitt-achse"] [data-achse="${achse}"]`)).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator("[data-vordach-schnitt]")).toHaveCount(3, { timeout: 15000 }); // plate + 2 brackets
+      await expect(page.locator('[data-vordach-schnitt="platte"]')).toHaveCount(1);
+      geschnitten[achse] = await page.locator('[data-vordach-schnitt="platte"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-geschnitten") || ""));
+      await page.locator("svg:has([data-vordach-schnitt])").screenshot({ path: testInfo.outputPath(`vordach-schnitt-${achse}.png`) });
+    }
+    expect([...geschnitten.x, ...geschnitten.z].sort()).toEqual(["0", "1"]);
+
     expect(warnungen, warnungen.join("\n")).toEqual([]);
   });
 });

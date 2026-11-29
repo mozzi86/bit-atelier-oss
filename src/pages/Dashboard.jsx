@@ -26,7 +26,9 @@ import { useProject } from "@core/lib/ProjectContext";
 import { normalisiereProjekte, normalisiereStatus } from "@core/lib/labels";
 import EmptyState from "@core/components/common/EmptyState";
 import LoadingState from "@core/components/common/LoadingState";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { bgfAusProgramm, BGF_BEZEICHNUNG } from "@core/lib/massing/bgfKennzahlen.js";
+import { EN as EN_DATEN_SYNC } from "@core/lib/i18nTeile/projekt-daten-sync.js";
 import AktivesProjekt from "../components/projects/AktivesProjekt";
 import { DATENQUELLE } from "@core/lib/umgebung";
 import { useAuth } from "@core/lib/AuthContext";
@@ -35,6 +37,7 @@ import { personalZugang } from "@/lib/people/zugang.js";
 // 80-10 Task 7: React.lazy statt eines statischen Imports, damit der
 // Personal-Chunk nur lädt, wenn personalZugang === 'erlaubt' unten wirklich
 // rendert — ein Mitglied ohne Zugang bekommt kein Byte Personal-Code.
+englischErgaenzen(EN_DATEN_SYNC);
 const PersonalZaehlkarte = React.lazy(() => import("@/components/people/PersonalZaehlkarte.jsx"));
 // 82-06: "Meine Woche" — own chunk (registry, adapter, rules), loaded with the overview.
 const MeineWoche = React.lazy(() => import("@/components/dashboard/MeineWoche.jsx"));
@@ -72,14 +75,37 @@ const MODULES = [
   { to: "Reports", icon: FileText, label: "Bericht" },
 ];
 
+/**
+ * run-B review (finding 1): both BGF figures of the project's building model, from the shared calculation
+ * (massing/bgfKennzahlen.js) — the card used to show only the hand-typed `building_area` as "Fläche".
+ * @param {string} projektId
+ * @returns {ReturnType<typeof bgfAusProgramm>|null} null while loading, without a model or without a footprint
+ */
+function useModellBgf(projektId) {
+  const [bgf, setBgf] = useState(/** @type {ReturnType<typeof bgfAusProgramm>|null} */ (null));
+  useEffect(() => {
+    let aktiv = true;
+    if (!projektId) return undefined;
+    Promise.resolve(bitApi.entities.BimModel?.filter?.({ project_id: projektId }))
+      .then((rows) => {
+        const b = bgfAusProgramm((rows || [])[0] || null);
+        if (aktiv) setBgf(b.gesamt_m2 > 0 ? b : null);
+      })
+      .catch(() => { if (aktiv) setBgf(null); });
+    return () => { aktiv = false; };
+  }, [projektId]);
+  return bgf;
+}
+
 function ProjectCard({ project, delay, onPick }) {
   const { t } = useI18n();
+  const modellBgf = useModellBgf(project.id);
   const st = statusInfo(project.status);
   const health = projectHealth(project);
   const progress = hoaiProgress(project);
   return (
     <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay }}>
-      <Card className="border-0 shadow-sm hover:shadow-md transition-shadow h-full">
+      <Card className="border-0 shadow-sm hover:shadow-md transition-shadow h-full" data-testid="pc-karte" data-projekt={project.name}>
         <CardContent className="p-5 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -109,7 +135,7 @@ function ProjectCard({ project, delay, onPick }) {
               <div className="text-xs font-semibold text-slate-700">{t(st.label)}</div>
             </div>
             <div className="rounded-lg bg-slate-50 py-2">
-              <div className="text-[11px] text-slate-400">{t("Fläche")}</div>
+              <div className="text-[11px] text-slate-400" title={t("Gebäudefläche laut Projektakte (von Hand eingetragen)")}>{t("Fläche")}</div>
               {/* 72-09: German number format in m² instead of "18.5k m²" (English decimal point). */}
               <div className="text-xs font-semibold text-slate-700">{projectArea(project) > 0 ? fmtArea(projectArea(project)) : "—"}</div>
             </div>
@@ -118,6 +144,19 @@ function ProjectCard({ project, delay, onPick }) {
               <div className="text-xs font-semibold text-slate-700">{project.completion_date ? new Date(project.completion_date).getFullYear() : "—"}</div>
             </div>
           </div>
+
+          {modellBgf && (
+            <div className="grid grid-cols-2 gap-2 text-center" data-testid="pc-modell-bgf">
+              <div className="rounded-lg bg-muted py-2" data-testid="pc-bgf-gesamt" data-m2={Math.round(modellBgf.gesamt_m2)}>
+                <div className="text-[11px] text-muted-foreground">{t(BGF_BEZEICHNUNG.gesamt)}</div>
+                <div className="text-xs font-semibold text-foreground">{fmtArea(modellBgf.gesamt_m2)}</div>
+              </div>
+              <div className="rounded-lg bg-muted py-2" data-testid="pc-bgf-oberirdisch" data-m2={Math.round(modellBgf.oberirdisch_m2)}>
+                <div className="text-[11px] text-muted-foreground">{t(BGF_BEZEICHNUNG.oberirdisch)}</div>
+                <div className="text-xs font-semibold text-foreground">{fmtArea(modellBgf.oberirdisch_m2)}</div>
+              </div>
+            </div>
+          )}
 
           {(project.energy_target || project.sustainability_rating) && (
             <div className="flex flex-wrap gap-1">

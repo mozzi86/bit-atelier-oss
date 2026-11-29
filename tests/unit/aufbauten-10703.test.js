@@ -495,3 +495,14 @@ describe("107-03 Review-Fixes", () => {
     assert.match(code, /tragwerk:\s*statikLayer/);
   });
 });
+
+describe("108-03 follow-up: project build-up keeps its slab-edge shell", () => {
+  it("normalisiereProjektAufbauten carries deckenrand_m (m) when it is a number ≥ 0, drops anything else", async () => {
+    const { normalisiereProjektAufbauten } = await import("@core/lib/bauteil/aufbauten.js");
+    const skins = [{ name: "Hochlochziegel dämmgefüllt", material: "hlz", thickness: 365 }];
+    const [a, b, c] = normalisiereProjektAufbauten({ aufbauten: { a: { name: "A", deckenrand_m: 0.12, skins }, b: { name: "B", deckenrand_m: "x", skins }, c: { name: "C", skins } } });
+    assert.equal(a.deckenrand_m, 0.12);
+    assert.equal("deckenrand_m" in b, false);
+    assert.equal("deckenrand_m" in c, false);
+  });
+});

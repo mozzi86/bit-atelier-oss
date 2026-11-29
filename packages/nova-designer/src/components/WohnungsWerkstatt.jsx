@@ -12,7 +12,7 @@ import { NumberField } from "@core/components/Field";
 import { STATUS_STYLE } from "@designer/lib/compliance";
 import { useI18n, englischErgaenzen } from "@core/lib/i18n";
 import { useBuildingProgram, polygonAreaM } from "@core/lib/useBuildingProgram";
-import { geschosseAus, okfObersterGeschoss } from "@core/lib/bauteil/hoehen.js"; // 107-02: storey table and the one top-storey level
+import { geschosseAus, okfObersterGeschoss, geschosshoehe } from "@core/lib/bauteil/hoehen.js"; // 107-02: storey table and the one top-storey level
 import { useProject } from "@core/lib/ProjectContext";
 import { oeffnungsTyp } from "@core/lib/bauteil/oeffnungen.js";
 import { autoEnvOpenings, fensterJeRaum, raeumeOhneRegelfenster } from "@designer/lib/autoOpenings";
@@ -30,8 +30,9 @@ import {
   stufeSchluessel, STUFEN,
 } from "@designer/lib/tesselierung";
 import {
-  WERKSTATT_TYPEN, validiereTyp, woflvFlaeche, mfgFlaeche, belichtungJeWE,
+  WERKSTATT_TYPEN, validiereTyp, woflvFlaeche, mfgFlaeche, belichtungJeWE, KONSTRUKTIONS_AUFBAU,
 } from "@designer/lib/wohnungsTypen";
+import { woflvAusRaeumen, hatRaumZonen, einheitKennzahlen } from "@designer/lib/woflvRaeume"; // run-B review round 3: WoFlV from the net rooms
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/components/ui/tabs";
 import { kellerLayout, kellerChecks, kellerOptionen, eindeutigeWEs, footprintBBox } from "@designer/lib/keller";
 import { tiefgarageLayout, tiefgarageChecks, tiefgarageOptionen, rampeLaenge, TG_STPL_B, TG_ZUSCHLAG_WAND } from "@designer/lib/tiefgarage";
@@ -45,7 +46,7 @@ import { usePlanHoehe } from "@designer/lib/usePlanHoehe";
 import { personenFuerTyp } from "@designer/lib/wohnMoebel";
 // 75-14: room-quality checks per unit (hall/doors/access, 10 m², ratio, wardrobe
 // wall) — computed HERE once, the focus gets its unit's record as a prop.
-import { pruefeAlle, wohnungsRegeln } from "@designer/lib/raumQualitaet";
+import { pruefeAlle, wohnungsRegeln, raumQualitaetVorgabe } from "@designer/lib/raumQualitaet";
 import ZonenTueren from "./ZonenTueren";
 import { kurzRaumname } from "@designer/lib/massstab";
 // 86-05b: building proposals — tab panel (Worker + cards) and the stale check of the stored one.
@@ -70,9 +71,14 @@ import RaumGriffe from "./RaumGriffe";
 import RaumInfo from "./RaumInfo";
 import { EN as EN_RAEUME_11512 } from "@core/lib/i18nTeile/raeume-115-12.js";
 
+import { EN as EN_DATEN_SYNC } from "@core/lib/i18nTeile/projekt-daten-sync.js";
+import { werkstattProjektAbgleich, efhUmstellenPatch } from "@designer/lib/werkstattProjektAbgleich";
+import ProjektTypologie from "./ProjektTypologie";
+
 englischErgaenzen(EN_RAEUME_10711);
 englischErgaenzen(EN_EFH_108); // 108-02: knee wall from the building model
 englischErgaenzen(EN_RAEUME_11512);
+englischErgaenzen(EN_DATEN_SYNC); // fix/projekt-daten-sync: project dwellings vs workshop units
 
 const de1 = (n) => (Number(n) || 0).toLocaleString("de-DE", { maximumFractionDigits: 1 });
 /** 115-12: metres / m² with two decimals and decimal comma (room sizes). @param {number} n */
@@ -138,8 +144,13 @@ const RAUM_ARTEN = [
  * @param {boolean} [props.speicherbar] Entwurf hat Name + Standort („Entwurf speichern" möglich)
  * @param {{lat?: number, lng?: number}|null} [props.standort] 91-02: site location (complexData.location) —
  *   the rainwater figures use the same precipitation as the drainage planner
+ * @param {number|null} [props.wohneinheitenProjekt] fix/projekt-daten-sync (issue 3): dwellings the project declares
+ *   (BuildingComplex.kennzahlen_hand.wohneinheiten, null = not declared) — compared with the units of the tessellation,
+ *   see lib/werkstattProjektAbgleich.js
+ * @param {string|null} [props.typologieProjekt] PROPOSAL: project typology (lib/projektTypologie.js)
+ * @param {string|null} [props.typologieQuelle] where the dwellings come from (projektTypologie().quelle)
  */
-export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblierungChange, speicherbar, standort = null } = {}) {
+export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblierungChange, speicherbar, standort = null, wohneinheitenProjekt = null, typologieProjekt = null, typologieQuelle = null } = {}) {
   const { t } = useI18n();
   const { project } = useProject();
   const plan = usePlanModel(project?.id);
@@ -265,6 +276,10 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
   // 84-10 (D-P84-R): level of every unit — the mix entry gives the default, the switch of the
   // unit beats it. `schluesselJeWe` = key in cfg.stufeJeWe (type + position, not the unit number).
   const schluesselJeWe = useMemo(() => stufeSchluessel(ergebnis.weListe), [ergebnis.weListe]);
+  const projektAbgleich = useMemo(
+    () => werkstattProjektAbgleich({ typ: cfg.typ, weAnzahl: eindeutigeWEs(ergebnis.weListe).length, wohneinheitenProjekt, typologie: typologieProjekt }),
+    [cfg.typ, ergebnis.weListe, wohneinheitenProjekt, typologieProjekt]
+  );
   /** @param {string} we unit id @returns {string} level of the mix entry of this unit */
   const mixStufeVonWe = (we) => {
     const w = ergebnis.weListe.find((x) => x.we === we);
@@ -313,14 +328,16 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
     const stufeJeWe = Object.fromEntries(ergebnis.weListe.filter((w) => w.stufe).map((w) => [w.we, w.stufe]));
     return pruefeAlle(ergebnis.zonen, { bbox: { minX: bb.minX, maxX: bb.maxX, minZ: bb.minZ, maxZ: bb.maxZ }, regeln: effektiveRegeln(cfg.regeln), stufeJeWe });
   }, [wohnungsgrundrissAktiv, ergebnis.zonen, ergebnis.weListe, store.footprintM, cfg.regeln]);
+  // run-B review round 3: which preset the list is measured against (use per unit from the workshop types)
+  const qualitaetVorgabe = useMemo(() => raumQualitaetVorgabe(ergebnis.weListe.map((w) => (cfg.einheiten.find((e) => e.key === w.typKey)?.nutzung === "gewerbe" ? "gewerbe" : "wohnen"))), [ergebnis.weListe, cfg.einheiten]);
   const qualitaetZaehler = useMemo(() => qualitaetJeWe.reduce((s, q) => ({
     ok: s.ok + (q.zaehler.ok || 0), warn: s.warn + (q.zaehler.warn || 0), fail: s.fail + (q.zaehler.fail || 0),
   }), { ok: 0, warn: 0, fail: 0 }), [qualitaetJeWe]);
   // 75-07: Erschließungs-Empfehlung aus der kürzeren Footprint-Seite (Blatt 06).
   const empfehlung = useMemo(() => {
     const bb = footprintBBox(store.footprintM);
-    return empfehleErschliessung(Math.min(bb.w, bb.d));
-  }, [store.footprintM]);
+    return empfehleErschliessung(Math.min(bb.w, bb.d), { typologie: typologieProjekt, wohneinheiten: wohneinheitenProjekt });
+  }, [store.footprintM, typologieProjekt, wohneinheitenProjekt]);
   const setRegel = (k, v) => setCfg({ regeln: { ...cfg.regeln, [k]: v } });
 
   // 62-02: Tiefgarage im Kopfbereich des Footprints (level −1). Effective length:
@@ -561,14 +578,24 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
       // their storey, so the plain `we` match is the same set there.
       const alleZonen = ergebnis.zonen.filter((z) => z.we === w.we);
       // WoFlV §3 Abs. 3 Nr. 2: stairs with more than three risers (and their landings)
-      // do not count [CITED from memory — check against gesetze-im-internet.de].
+      // do not count (checked against gesetze-im-internet.de 12.11.2026).
       const raumZonen = alleZonen.filter((z) => z.raumart !== "balkon" && z.art !== "treppe");
       const balkonZonen = alleZonen.filter((z) => z.raumart === "balkon");
+      // run-B review round 3: with generated rooms the living area comes from their NET areas (walls deducted, stairs out, § 4 heights
+      // — lib/woflvRaeume.js); the zone sum ("Pauschale") is only the fallback for units without rooms. The zones tile the footprint,
+      // the outer line of the building, so summing them gave ~95 % of the BGF.
+      const netto = nutzung === "wohnen" && hatRaumZonen(alleZonen, w.we)
+        ? woflvAusRaeumen({ zonen: alleZonen, we: w.we, waende: bauteileAlle.waende, lichteHoehe: (l) => geschosshoehe(l, geschosseAus(store)) - KONSTRUKTIONS_AUFBAU })
+        : null;
+      const nettoJeName = new Map((netto?.raeume || []).map((r) => [r.name, r]));
       /** @type {Array<{name: string, flaeche_m2: number, dachschraege?: {unter1m_m2?: number, zwischen1und2m_m2?: number}}>} */
-      let raeume = raumZonen.map((z) => ({ name: z.name, flaeche_m2: num(z.flaeche_m2, polygonAreaM(z.points)) }));
-      // Gross zone area of the unit = what the Wohnungsplaner used to call
-      // "Wohnfläche" (the former flat assumption, shown next to WoFlV).
-      const brutto_m2 = raeume.reduce((s, r) => s + r.flaeche_m2, 0);
+      let raeume = netto
+        ? netto.raeume.map((r) => ({ name: r.name, flaeche_m2: r.flaeche_m2 }))
+        : raumZonen.map((z) => ({ name: z.name, flaeche_m2: num(z.flaeche_m2, polygonAreaM(z.points)) }));
+      // Gross zone area of the unit = what the Wohnungsplaner used to call "Wohnfläche" (the flat value, "Pauschale"); with rooms the
+      // zone sum incl. stairs, the start of the shown derivation.
+      const brutto_m2 = netto ? netto.brutto_m2 : raeume.reduce((s, r) => s + r.flaeche_m2, 0);
+      const methode = netto ? "raeume" : "pauschale";
       // Dachschrägen (CITED WoFlV §4 Abs. 2) — v1 [ASSUMED]: the partial areas
       // are entered per TYPE and apply to the unit as a whole in the top storey
       // only. They are booked once against the unit's total, not repeated per
@@ -582,7 +609,9 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
       if (nutzung === "wohnen" && w.level === oberstes && eintrag.dachschraege_quelle === "geometrie") {
         // 108-02 (D-EFH-01): ONE source — the knee wall of the building model when it has one, the unit type's own field only as fallback
         const dach = dachgeschossDach({ footprint: plan.model?.footprint, dachform: plan.dachform, dachneigung: plan.dachneigung, kniestock_m: modellKniestock ?? eintrag.kniestock_m });
-        raeume = dachschraegenJeRaum(raumZonen.map((z) => ({ name: z.name, flaeche_m2: num(z.flaeche_m2, polygonAreaM(z.points)), points: z.points })), dach);
+        raeume = dachschraegenJeRaum(raumZonen.map((z) => ({ name: z.name, flaeche_m2: num(z.flaeche_m2, polygonAreaM(z.points)), points: z.points })), dach)
+          // net area of the room (slopes handle the height, so the net area without the § 4 height factor)
+          .map((r) => (nettoJeName.has(r.name) ? { ...r, flaeche_m2: nettoJeName.get(r.name).netto_m2 } : r));
         dsGeometrie = {
           unter1m_m2: raeume.reduce((s, r) => s + num(r.dachschraege?.unter1m_m2), 0),
           zwischen1und2m_m2: raeume.reduce((s, r) => s + num(r.dachschraege?.zwischen1und2m_m2), 0),
@@ -590,11 +619,11 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
         };
       } else if (nutzung === "wohnen" && w.level === oberstes && ds
         && (num(ds.unter1m_m2) > 0 || num(ds.zwischen1und2m_m2) > 0)) {
-        raeume = [{ name: w.we, flaeche_m2: brutto_m2, dachschraege: ds }];
+        raeume = [{ name: w.we, flaeche_m2: netto ? netto.raeume.reduce((s, r) => s + r.netto_m2, 0) : brutto_m2, dachschraege: ds }];
       }
       if (nutzung === "gewerbe") {
         // any: the two branches return different WoFlV/MF-G shapes, readers use `|| 0`.
-        return /** @type {any} */ ({ we: w.we, nutzung, brutto_m2, ...mfgFlaeche({ raeume }) });
+        return /** @type {any} */ ({ we: w.we, nutzung, brutto_m2, methode, ...mfgFlaeche({ raeume }) });
       }
       // Balkon: 75-13 — GEOMETRY first: balcony zones of this unit (polygon area ×
       // anrechnung); without any balcony zone the old flat value stays as fallback
@@ -609,9 +638,11 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
         const balkonM2 = num(balkonCfg.m2, (eintrag.balkon?.anzahl || 0) > 0 ? num(eintrag.balkon?.m2, 8) : 0);
         balkone = balkonM2 > 0 ? [{ m2: balkonM2, anrechnung }] : [];
       }
-      return /** @type {any} */ ({ we: w.we, typKey: w.typKey, nutzung, brutto_m2, balkon_m2: balkone.reduce((s, b) => s + b.m2, 0), balkonGeometrie: balkonZonen.length > 0, dsGeometrie, ...woflvFlaeche({ raeume, balkone }) });
+      return /** @type {any} */ ({ we: w.we, typKey: w.typKey, nutzung, brutto_m2, methode, netto, balkon_m2: balkone.reduce((s, b) => s + b.m2, 0), balkonGeometrie: balkonZonen.length > 0, dsGeometrie, ...woflvFlaeche({ raeume, balkone }) });
     });
-  }, [ergebnis, cfg.einheiten, cfg.balkonJeTyp, maxLevel, plan.model?.footprint, plan.dachform, plan.dachneigung, modellKniestock]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- store.geschosse/storeyHeight are read via geschosseAus(store)
+  }, [ergebnis, cfg.einheiten, cfg.balkonJeTyp, maxLevel, plan.model?.footprint, plan.dachform, plan.dachneigung, modellKniestock, bauteileAlle.waende, store.geschosse, store.storeyHeight]);
+  const woflvMethode = woflvJeWe.length && woflvJeWe.every((w) => w.methode === "raeume") ? "raeume" : woflvJeWe.some((w) => w.methode === "raeume") ? "gemischt" : "pauschale";
   const wohnflaecheGesamt = woflvJeWe.reduce((s, w) => s + (w.wohnflaeche_m2 || 0), 0);
   const mfgGesamt = woflvJeWe.reduce((s, w) => s + (w.mfg_m2 || 0), 0);
   const bruttoGesamt = woflvJeWe.reduce((s, w) => s + (w.brutto_m2 || 0), 0);
@@ -957,6 +988,7 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-1">
+                <ProjektTypologie wert={{ typologie: typologieProjekt, wohneinheiten: wohneinheitenProjekt, quelle: typologieQuelle }} />
                 <div className="text-xs text-slate-500">{t("Erschließung")}</div>
                 <Select value={cfg.typ} onValueChange={(v) => setCfg({ typ: v })}>
                   <SelectTrigger aria-label={t("Erschließung")} data-testid="wt-typologie"><SelectValue /></SelectTrigger>
@@ -966,6 +998,26 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
                     ))}
                   </SelectContent>
                 </Select>
+                {projektAbgleich.abweichend && (
+                  <div className="mt-1 rounded border border-warnung-rand bg-warnung-flaeche px-2 py-1 text-[11px] text-warnung" data-testid="wt-projekt-abgleich"
+                    data-projekt={projektAbgleich.projekt} data-werkstatt={projektAbgleich.werkstatt}>
+                    {t("Projekt")}: {projektAbgleich.projekt} {t("WE")} · {t("Werkstatt")}: {projektAbgleich.werkstatt} {t("WE")}.
+                    {projektAbgleich.vorschlagTyp && (
+                      <button type="button" className="ml-1 underline underline-offset-2" data-testid="wt-auf-efh" onClick={() => setCfg(projektAbgleich.vorschlagTyp === "efh" ? efhUmstellenPatch() : { typ: projektAbgleich.vorschlagTyp })}>
+                        {projektAbgleich.vorschlagTyp === "efh" ? t("Auf Einfamilienhaus umstellen") : `${t("Umstellen auf")} ${ERSCHLIESSUNG[projektAbgleich.vorschlagTyp]?.label || projektAbgleich.vorschlagTyp}`}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {/* run-B review (finding 3): EFH chosen by hand without the house programme or without applying — one click makes the rooms */}
+                {cfg.typ === "efh" && (!cfg.angewendet || !cfg.einheiten.some((e) => (e.basisKey ?? e.key) === "efh-haus")) && (
+                  <div className="mt-1 rounded border border-warnung-rand bg-warnung-flaeche px-2 py-1 text-[11px] text-warnung" data-testid="wt-efh-ohne-raeume">
+                    {t("Einfamilienhaus ohne Räume im Modell.")}{" "}
+                    <button type="button" className="underline underline-offset-2" data-testid="wt-efh-raeume" onClick={() => setCfg(efhUmstellenPatch())}>
+                      {t("Grundriss mit Räumen erzeugen")}
+                    </button>
+                  </div>
+                )}
                 {/* 75-07: Empfehlung aus der Tiefe — Chip, kein Zwang. [ASSUMED] Blatt 06 */}
                 <div
                   className={`mt-1 rounded border px-2 py-1 text-[11px] ${empfehlung.typen.includes(cfg.typ) ? "border-erfolg-rand bg-erfolg-flaeche text-erfolg" : "border-amber-200 bg-amber-50 text-amber-900"}`}
@@ -1159,7 +1211,18 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
                   }`}
                 >
                   <span className="font-medium">{e.name}</span>
-                  <span className="text-slate-500"> · {e.zimmer || 0} {t("Zi")} · {de1(e.flaeche_m2)} m²{e.nutzung === "gewerbe" ? ` · ${t("Gewerbe")}` : ""}</span>
+                  {/* D-BW-02 follow-up: area and room count from the generated rooms (same WoFlV function as the WoFlV card); the
+                      catalogue values only without rooms, labelled */}
+                  {(() => {
+                    const k = einheitKennzahlen(e, woflvJeWe);
+                    return (
+                      <span className="text-muted-foreground" data-testid={`einheit-kennzahlen-${i}`} data-quelle={k.quelle} data-m2={Math.round(k.flaeche_m2 * 10) / 10} data-zimmer={k.zimmer}>
+                        {" "}· {k.zimmer || 0} {t("Zi")} · {k.we > 1 ? "Ø " : ""}{de1(k.flaeche_m2)} m²
+                        {" "}<span className="text-[10px]">{k.quelle === "raeume" ? t("WoFlV aus Räumen") : t("Katalogwert (ohne Räume)")}</span>
+                        {e.nutzung === "gewerbe" ? ` · ${t("Gewerbe")}` : ""}
+                      </span>
+                    );
+                  })()}
                   {(e.stufe === "R" || e.stufe === "B") && (
                     <span data-testid={`einheit-stufe-${i}`} className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">{e.stufe}</span>
                   )}
@@ -1875,14 +1938,14 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
                   <div key={h} className="mt-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="wt-hinweis">{h}</div>
                 ))}
                 {/* 89-02: the result as BIM components of the shown storey (walls/doors/rooms,
-                    classified, stable GUIDs) and the shell growth after D-BW-02 (zones stay clear,
-                    walls lie outside — the living area does not change). */}
+                    classified, stable GUIDs). D-BW-02 (decided 13.11.2026): the footprint is the outer edge, the walls lie
+                    inside — the living area is the zone area minus the walls (woflvRaeume.js). */}
                 {bauteileLevel && (
                   <div className="mt-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700" data-testid="wt-bauteile"
                     data-waende={bauteileLevel.waende} data-tueren={bauteileLevel.tueren} data-raeume={bauteileLevel.raeume} data-rohbau={bauteileLevel.rohbau?.rohbau_m2 ?? ""}>
                     <span className="font-semibold">{t("Bauteile")}</span> · {bauteileLevel.aussen} {t("Außenwand-Abschnitte (Hülle)")}, {bauteileLevel.tragend} {t("tragende Innen-/Trennwände (KS 24)")}, {bauteileLevel.leicht} {t("leichte Innenwände (KS 11,5)")}, {bauteileLevel.tueren} {t("Türen")}, {bauteileLevel.raeume} {t("Räume")}
                     {bauteileLevel.rohbau && (
-                      <> · {t("Rohbau")} {bauteileLevel.rohbau.rohbau_m2.toLocaleString("de-DE", { maximumFractionDigits: 0 })} m² {t("bei")} {bauteileLevel.rohbau.licht_m2.toLocaleString("de-DE", { maximumFractionDigits: 0 })} m² {t("lichter Fläche — Wände liegen außen, Wohnfläche unverändert (D-BW-02)")}</>
+                      <span data-testid="wt-bauteile-dbw02"> · {t("Grundriss")} {bauteileLevel.rohbau.licht_m2.toLocaleString("de-DE", { maximumFractionDigits: 0 })} m² {t("= Außenkante, Wände liegen innen; Wohnfläche nach Wandabzug (D-BW-02)")}</span>
                     )}
                   </div>
                 )}
@@ -1932,7 +1995,8 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
                   <span className="text-xs font-normal text-slate-500" data-testid="wt-qualitaet-zaehler">
                     {qualitaetZaehler.ok} ok · {qualitaetZaehler.warn} warn · {qualitaetZaehler.fail} fail
                   </span>
-                  <span className="text-[10px] font-normal text-slate-400">[ASSUMED {t("Büro-Vorgabe")}]</span>
+                  {/* run-B review round 3: the residential rule set, named as such (was the fixed "Büro-Vorgabe") */}
+                  <span className="text-[10px] font-normal text-muted-foreground" data-testid="wt-qualitaet-vorgabe" data-vorgabe={qualitaetVorgabe.key}>[ASSUMED {t(qualitaetVorgabe.label)}]</span>
                 </div>
               </div>
               <div className="px-6 pb-5 space-y-1">
@@ -2028,11 +2092,16 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
               <CardContent className="space-y-2">
                 <div className="flex items-center justify-between text-[10px] text-slate-400">
                   <span>{t("WE")}</span>
-                  <span>{t("Zonenfläche (Pauschale)")} → {t("angerechnet")}</span>
+                  <span>{woflvMethode === "pauschale" ? t("Zonenfläche (Pauschale)") : t("Zonenfläche")} → {t("angerechnet")}</span>
                 </div>
                 {woflvJeWe.map((w) => (
-                  <div key={w.we} className="flex items-center justify-between text-xs" data-testid="wt-woflv-zeile">
-                    <span>{w.we}{w.nutzung === "gewerbe" ? ` (${t("Gewerbe")})` : ""}</span>
+                  <div key={w.we} className="text-xs" data-testid="wt-woflv-zeile" data-methode={w.methode}
+                    data-wohnflaeche-m2={w.wohnflaeche_m2 != null ? Math.round(w.wohnflaeche_m2 * 10) / 10 : undefined}
+                    data-brutto-m2={Math.round(w.brutto_m2 * 10) / 10} data-wand-m2={w.netto ? Math.round(w.netto.wand_m2 * 10) / 10 : undefined}
+                    data-treppe-m2={w.netto ? Math.round(w.netto.treppe_m2 * 10) / 10 : undefined} data-hoehe-m2={w.netto ? Math.round(w.netto.hoehe_m2 * 10) / 10 : undefined}>
+                  <div className="flex items-center justify-between">
+                    <span>{w.we}{w.nutzung === "gewerbe" ? ` (${t("Gewerbe")})` : ""}
+                      <span className="ml-1 text-[10px] text-muted-foreground" data-testid="wt-woflv-methode">{w.methode === "raeume" ? t("aus Räumen (WoFlV)") : t("Pauschale")}</span></span>
                     <span>
                       <span className="text-slate-400">{de1(w.brutto_m2)} m² → </span>
                       <span className="font-medium" data-balkon-m2={w.balkon_m2 ? Math.round(w.balkon_m2 * 100) / 100 : undefined} data-balkon-geometrie={w.balkonGeometrie ? "1" : "0"}>
@@ -2046,12 +2115,20 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
                       )}
                     </span>
                   </div>
+                  {w.netto && (
+                    <div className="text-[10px] text-muted-foreground" data-testid="wt-woflv-herleitung">
+                      {t("Zonen")} {de1(w.netto.brutto_m2)} m² − {t("Wandanteile")} {de1(w.netto.wand_m2)} m² − {t("Treppe")} {de1(w.netto.treppe_m2)} m² ({t("über 3 Steigungen inkl. Podest, § 3 Abs. 3 Nr. 2 WoFlV")})
+                      {" "}− {t("Höhe < 2 m (§ 4 Nr. 1/2)")} {de1(w.netto.hoehe_m2)} m² = {de1(w.netto.wohnflaeche_m2)} m²{w.balkon_m2 > 0 ? ` + ${t("Balkon")}` : ""}
+                    </div>
+                  )}
+                  </div>
                 ))}
                 {woflvJeWe.length > 0 && (
-                  <div className="border-t border-slate-200 pt-2 flex items-center justify-between text-xs font-semibold">
-                    <span>{t("Gesamt")} ({woflvJeWe.length} {t("WE")})</span>
+                  <div className="border-t border-slate-200 pt-2 flex items-center justify-between text-xs font-semibold" data-testid="wt-woflv-gesamt" data-methode={woflvMethode}
+                    data-m2={Math.round(wohnflaecheGesamt * 10) / 10}>
+                    <span>{t("Gesamt")} ({woflvJeWe.length} {t("WE")}) · <span className="font-normal text-muted-foreground">{woflvMethode === "raeume" ? t("aus Räumen (WoFlV)") : woflvMethode === "gemischt" ? t("teils aus Räumen, teils Pauschale") : t("Pauschale")}</span></span>
                     <span>
-                      <span className="text-slate-400 font-normal">{de1(bruttoGesamt)} m² {t("Pauschale")} → </span>
+                      <span className="text-slate-400 font-normal">{de1(bruttoGesamt)} m² {woflvMethode === "pauschale" ? t("Pauschale") : t("Zonen")} → </span>
                       {wohnflaecheGesamt > 0 && `${de1(wohnflaecheGesamt)} m² ${t("Wohnfläche")}`}
                       {wohnflaecheGesamt > 0 && mfgGesamt > 0 && " · "}
                       {mfgGesamt > 0 && `${de1(mfgGesamt)} m² MF/G`}
@@ -2060,6 +2137,7 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
                 )}
                 <div className="text-[10px] text-slate-400">
                   {t("Balkon 25 % (max. 50 %), Dachschrägen 0/50/100 % — CITED WoFlV §4; MF/G [ASSUMED]. Dachschrägen-Eingabe je Typ nur fürs oberste Geschoss (v1).")}
+                  {woflvMethode !== "pauschale" && <> {t("Aus Räumen: lichte Maße (§ 3 Abs. 1) — Außenwand ganz, Innenwand zur Hälfte abgezogen, der Grundriss ist die Außenkante (D-BW-02); lichte Höhe = Geschosshöhe − 0,35 m [ASSUMED].")}</>}
                 </div>
               </CardContent>
             </Card>

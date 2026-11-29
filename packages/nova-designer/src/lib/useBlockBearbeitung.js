@@ -41,6 +41,7 @@ const KLICK_PX = 4;
 /**
  * @param {{buildings: any[], mpp: number, onChange: (b: any[]) => void, aktiv: boolean,
  *   grenzeM?: P[]|null, baufelderM?: P[][], containerRef?: {current: HTMLElement|null},
+ *   grundstueckM2?: number|null,
  *   zusatzDichte?: {grundflaeche: number, bgf: number}|null, schluessel?: string|null,
  *   verlauf?: {rueckgaengig: () => any, wiederholen: () => any, kannZurueck: boolean, kannVor: boolean}|null}} opt
  *   grenzeM = plot polygon in site metres, baufelderM = building envelopes in site metres,
@@ -49,7 +50,7 @@ const KLICK_PX = 4;
  *   verlauf (115-05d) = the page's history of the site data ({rueckgaengig, wiederholen, kannZurueck, kannVor}); with it the hook
  *   keeps no stack of its own — every change of the blocks is a step of that history, in one order with plot and envelopes
  */
-export function useBlockBearbeitung({ buildings, mpp, onChange, aktiv, grenzeM = null, baufelderM = [], containerRef, zusatzDichte = null, schluessel = null, verlauf = null }) {
+export function useBlockBearbeitung({ buildings, mpp, onChange, aktiv, grenzeM = null, baufelderM = [], containerRef, zusatzDichte = null, schluessel = null, verlauf = null, grundstueckM2 = null }) {
   const [auswahl, setAuswahl] = useState(/** @type {string[]} */ ([]));
   const [live, setLive] = useState(/** @type {any[]|null} */ (null));
   const [rahmen, setRahmen] = useState(/** @type {{a: P, b: P, sa: P, sb: P, modus: 'fenster'|'kreuzen'}|null} */ (null));
@@ -73,7 +74,8 @@ export function useBlockBearbeitung({ buildings, mpp, onChange, aktiv, grenzeM =
 
   const anzeige = live || buildings;
   const bloecke = useMemo(() => anzeige.filter((b) => Number(b?.width) > 0 && Number(b?.height) > 0).map((b) => alsBlock(b, mpp)), [anzeige, mpp]);
-  const pruefung = useMemo(() => pruefen(bloecke, { grenze: grenzeM, zusatz: zusatzDichte }), [bloecke, grenzeM, zusatzDichte]);
+  // fix/projekt-daten-sync: grundstueckM2 = authoritative plot area (GRZ/GFZ), the polygon stays the boundary
+  const pruefung = useMemo(() => pruefen(bloecke, { grenze: grenzeM, zusatz: zusatzDichte, grundstueckM2 }), [bloecke, grenzeM, zusatzDichte, grundstueckM2]);
   // Selection of ids that no longer exist (deleted elsewhere, undo) is dropped silently.
   const gueltig = useMemo(() => auswahl.filter((id) => bloecke.some((k) => k.id === id)), [auswahl, bloecke]);
 

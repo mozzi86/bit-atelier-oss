@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { usePanelState } from "@core/lib/usePanelState";
+import { grundstuecksFlaecheM2 } from "@designer/lib/grundstuecksFlaeche";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/card";
 import { Badge } from "@core/components/ui/badge";
 import { Button } from "@core/components/ui/button";
@@ -58,7 +59,7 @@ export default function LandscapePlanner({ complexData } = {}) {
   const [weDirty, setWeDirty] = usePanelState("landscape:weDirty", false);
 
   // Plot defaults to the parcel area reported by SiteDesigner (KD-11) when the project has one.
-  const [plot, setPlot] = usePanelState("landscape:plot", Number(complexData?.site_area) > 0 ? Math.round(Number(complexData.site_area)) : 3500);
+  const [plot, setPlot] = usePanelState("landscape:plot", grundstuecksFlaecheM2(complexData) != null ? Math.round(/** @type {number} */ (grundstuecksFlaecheM2(complexData))) : 3500); // fix/projekt-daten-sync: authoritative area first
 
   // KFZ-Stellplätze
   const [kfzSchluessel, setKfzSchluessel] = usePanelState("landscape:kfzSchluessel", DEFAULT_KFZ_SCHLUESSEL);

@@ -438,10 +438,16 @@ export function elementFuerApi(r) {
  * How many drawn elements sit on one storey. Openings count with their wall's storey.
  * Hull openings count on their own level. The numbers are for that storey only.
  * @param {Pick<ZeichenModell, "customWalls"|"customColumns"|"customWindows"|"envOpenings"|"customZones"|"customSlabs"|"customRoofs">} modell
+ * fix/projekt-daten-sync (issue 5): `decken`/`daecher` stay the DRAWN counts. With `modellHuelle` the generated building model is
+ * counted as well (`decken_huelle`, `daecher_huelle`) — before, a model with storey ceilings and a 42° gable roof read
+ * "Decken 0 · Dächer 0". Model slab convention (createBuildingModel): slab `level` L = ceiling on top of storey L, the
+ * lowest slab = ground slab, counted on the storey above it. The global roof counts on the top storey.
  * @param {number} level storey index (0 = ground floor)
- * @returns {{ level: number, bereich: "geschoss", waende: number, stuetzen: number, fenster: number, tueren: number, oeffnungen: number, raeume: number, decken: number, daecher: number }}
+ * @param {{ slabs?: Array<{level?: number}>, dach?: {ok?: boolean}|null, oberstesGeschoss?: number }} [modellHuelle] model slabs, the
+ *   global roof (globalesDach) and the index of the top storey; omitted = no hull fields
+ * @returns {{ level: number, bereich: "geschoss", waende: number, stuetzen: number, fenster: number, tueren: number, oeffnungen: number, raeume: number, decken: number, daecher: number, decken_huelle?: number, daecher_huelle?: number }}
  */
-export function zaehleGeschoss(modell, level) {
+export function zaehleGeschoss(modell, level, modellHuelle) {
   const lvl = Math.round(Number(level) || 0);
   const waende = (modell.customWalls || []).filter((w) => (w.level ?? 0) === lvl);
   const ids = new Set(waende.map((w) => w._idx));
@@ -460,7 +466,24 @@ export function zaehleGeschoss(modell, level) {
     raeume: (modell.customZones || []).filter((z) => (z.level ?? 0) === lvl).length,
     decken: (modell.customSlabs || []).filter((s) => (s.level ?? 0) === lvl).length,
     daecher: (modell.customRoofs || []).filter((r) => (r.level ?? 0) === lvl).length,
+    ...(modellHuelle ? huellenZahl(modellHuelle, lvl) : {}),
   };
+}
+
+/**
+ * Generated hull elements on one storey (see zaehleGeschoss).
+ * @param {{ slabs?: Array<{level?: number}>, dach?: {ok?: boolean}|null, oberstesGeschoss?: number }} huelle
+ * @param {number} lvl
+ * @returns {{ decken_huelle: number, daecher_huelle: number }}
+ */
+function huellenZahl(huelle, lvl) {
+  const slabs = Array.isArray(huelle.slabs) ? huelle.slabs : [];
+  const stufen = slabs.map((sl) => Math.round(Number(sl.level ?? 0)));
+  const unterste = stufen.length ? Math.min(...stufen) : null;
+  const decken_huelle = stufen.filter((l) => l === lvl || (l === unterste && l === lvl - 1)).length;
+  const oben = Number.isFinite(Number(huelle.oberstesGeschoss)) ? Math.round(Number(huelle.oberstesGeschoss)) : null;
+  const daecher_huelle = huelle.dach && huelle.dach.ok && oben === lvl ? 1 : 0;
+  return { decken_huelle, daecher_huelle };
 }
 
 /**

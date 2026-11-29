@@ -44,7 +44,7 @@ import { treppeSymbol } from "@core/lib/plan/treppeSymbol.js";
 import { istUTreppe } from "@core/lib/bauteil/treppeU.js"; // 115-13: two-flight stair with landing
 import { treppeUPlan } from "@core/lib/plan/treppeUSymbol.js";
 import { gaubeBerechnen } from "@core/lib/bauteil/gauben.js"; // 108-13: dormer outline in the top storey
-import { vordachBerechnen } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopy outline in its storey
+import { vordachBerechnen, vordachImSchnitt } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopy outline in its storey and in the section
 import { tuerSymbol, tuerFelder } from "@core/lib/plan/tuerSymbol.js"; // 108-05: one door symbol for screen, PDF and DXF
 import { planDarstellung, schraffur45 } from "@core/lib/plan/brillen.js";
 import { profilFlaechen, profilAussen, ERDBAU_FARBE } from "@core/lib/massing/gelaendeEbenen.js"; // 108-10: cut and fill areas between two terrain profiles
@@ -478,7 +478,7 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
  * vertical axis is stored as z = -height so vektorPlanPdf (y down) draws it upright without a second path.
  * 115-02: the level marks (left) and the height chains (right: detail, storeys, overall) come from schnittMasse.js — the same
  * layout as the screen section, no text on another one; numbers of the vertical chains carry `drehung_grad: -90`.
- * @param {{model: any, storeyHeight?: number, layerVis?: Record<string, boolean>|null, brille?: any, huelleStatus?: string|null, sw?: boolean, massstab?: number, schnittFlaechen?: Array<{schluessel: string, schicht?: number, ringe: Array<Array<{x: number, h: number}>>}>|null, ansicht?: {strukturdarstellung?: string}|null, dach?: any, achse?: "x"|"z"|null, gelaende?: {bestand?: Array<{s_m: number, h_m: number}>|null, neu?: Array<{s_m: number, h_m: number}>|null, annahme?: boolean}|null}} e
+ * @param {{model: any, storeyHeight?: number, layerVis?: Record<string, boolean>|null, brille?: any, huelleStatus?: string|null, sw?: boolean, massstab?: number, schnittFlaechen?: Array<{schluessel: string, schicht?: number, ringe: Array<Array<{x: number, h: number}>>}>|null, ansicht?: {strukturdarstellung?: string}|null, dach?: any, achse?: "x"|"z"|null, gelaende?: {bestand?: Array<{s_m: number, h_m: number}>|null, neu?: Array<{s_m: number, h_m: number}>|null, annahme?: boolean}|null, vordaecher?: any[], geschosse?: any}} e
  *   dach (108-01): global roof form (dachGeometrie.globalesDach) — the cut roof plate on layer "dach" and the marks "Traufe" / "First"
  *   instead of "OK Dach"; achse (108-01): "z" = section B-B (model turned by referenz.modellImSchnitt), "x"/null = A-A as before.
  *   Without both the output is byte-identical to before.
@@ -487,10 +487,12 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
  *   Without it the flat line at ±0,00 stays, byte-identical.
  *   schnittFlaechen (107-09): cut layers of the intersected walls (x and height in m); with hull entries they replace the hull wall rectangles
  *   ansicht (107-12): structure display of the view filters the cut layers by function (whole hull rectangles are not split), null = as before
+ *   vordaecher, geschosse (W-1118-29): canopies of the model and the storey table — plate and brackets in the section (vordach.vordachImSchnitt);
+ *   without canopies the output is byte-identical.
  * @returns {ReturnType<typeof planGrafik>}  markiert is always empty (106-11 review): the section marks no element, so the note
  *   on the sheet says "0 von n Bauteilen auf diesem Blatt markiert" instead of staying silent about it.
  */
-export function schnittGrafik({ model: modellRoh, storeyHeight = 3, layerVis = null, brille = null, huelleStatus = null, sw = false, massstab = 100, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null }) {
+export function schnittGrafik({ model: modellRoh, storeyHeight = 3, layerVis = null, brille = null, huelleStatus = null, sw = false, massstab = 100, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null, vordaecher = [], geschosse = null }) {
   const model = modellImSchnitt(modellRoh, achse); // 108-01: B-B turns the model, A-A is the model itself
   const lg = linienGruppe(massstab);
   const zeige = (/** @type {string} */ id) => !layerVis || layerVis[id] !== false;
@@ -565,9 +567,19 @@ export function schnittGrafik({ model: modellRoh, storeyHeight = 3, layerVis = n
   if (zeige("shell")) {
     for (const s of model.slabs || []) {
       const lage = deckenLage(s, undefined, "huelle");
-      // 108-02: the collar-beam floor only where its clipped outline crosses the section line
-      const sp = s.kehlbalkenlage ? umrissSpanneBeiZ(s.polygon, 0) : { von_m: x0, bis_m: x1 };
+      // 108-02: the collar-beam floor only where its clipped outline crosses the section line; 108-03 follow-up: every slab over its
+      // own outline at the cut (a hull slab ends behind the slab-edge shell / insulation, deckenRand.js — the footprint as fallback)
+      const sp = umrissSpanneBeiZ(s.polygon, 0) || (s.kehlbalkenlage ? null : { von_m: x0, bis_m: x1 });
       if (sp) geschnitten(rechteck(sp.von_m, sp.bis_m, lage.unterkante_m, lage.oberkante_m), null, "decke");
+    }
+    // W-1118-29 follow-up: canopies in the section from the one projection of @core (vordachImSchnitt, the same as the screen
+    // section) — a cut glass plate as an outline in cut weight, cut brackets filled, everything else in elevation weight; ebene
+    // "vordach" (DXF A_VORDACH). The raw model: the canopy hangs on an edge of the unturned footprint.
+    for (const v of Array.isArray(vordaecher) ? vordaecher : []) {
+      for (const b of vordachImSchnitt(vordachBerechnen(v, modellRoh, geschosse ?? undefined), achse)) {
+        const pts = rechteck(b.s_von_m, b.s_bis_m, b.h_unten_m, b.h_oben_m);
+        el.push({ art: "poly", pts, fill: b.geschnitten && b.teil === "konsole" ? POCHE : null, stroke: "#18181b", breite_mm: b.geschnitten ? lg.schnitt : lg.ansicht, ebene: "vordach" });
+      }
     }
     // 107-09: intersected hull walls layer by layer (solid or bands); their whole rectangles would cover the layers. Review 107-09: a
     // rectangle is left out only where layers replace it (same side, above / below ground) — the basement walls of the standard hull

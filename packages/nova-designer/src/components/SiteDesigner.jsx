@@ -19,7 +19,12 @@ import { useFangEinstellungen, useFangTasten, fangEinstellungen, fangKontextEint
 import { lageplanFangSegmente, lageplanUrsprungM, LAGEPLAN_FANG_PX, QUELLE_GRUNDSTUECK, QUELLE_ENTWURF } from "@designer/lib/lageplanFang";
 import { baufeldAufforderung } from "@core/lib/befehlszeile";
 import { mittelklickZaehler } from "@core/lib/mittelklick";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_DATEN_SYNC } from "@core/lib/i18nTeile/projekt-daten-sync.js"; // lazy part (plot area / bodies texts)
+import { useBuildingProgram, programMetrics } from "@core/lib/useBuildingProgram";
+import { bgfAusBloecken, BGF_BEZEICHNUNG, GFZ_BASIS_HINWEIS } from "@core/lib/massing/bgfKennzahlen.js";
+import { grundstuecksFlaeche, massgeblicheFlaeche } from "@designer/lib/grundstuecksFlaeche";
+import { baukoerperAbgleich, polygonFlaechenJeTyp } from "@designer/lib/baukoerperAbgleich";
 import { baukoerperDefaults, baukoerperAusZug, baukoerperKennwerte } from "@designer/lib/siteParcel";
 // 75-06 Task 2 (D-P75-04): GeoJSON parcel import — pure parse, no dependency.
 // 101-03: DXF parcels (own reader) and the union of several parcels into one plot boundary.
@@ -42,6 +47,8 @@ import {
   elevColor,
 } from "@designer/lib/mapDraw";
 import MapLibreMap from "./MapLibreMap";
+
+englischErgaenzen(EN_DATEN_SYNC);
 
 /**
  * 101-02: official parcel boundaries of Bavaria as a map layer — WMS "ALKIS-Parzellarkarte", layer
@@ -75,14 +82,14 @@ function vertexElement({ filled = false, cursor = "grab" } = {}) {
 }
 
 /**
- * 101-04: building label on the site plan, two lines: "3 Geschosse" / "900 m² BGF" (was "3G").
+ * 101-04: building label on the site plan, two lines: "3 Geschosse" / "900 m² BGF oberirdisch" (was "3G"; run-B review: named).
  * @param {any} b building (canvas units)
  * @param {any} parcel site_parcel (scale)
  * @param {(s: string) => string} t i18n
  */
 function baukoerperText(b, parcel, t) {
   const k = baukoerperKennwerte(b, parcel);
-  return `${k.geschosse} ${t(k.geschosse === 1 ? "Geschoss" : "Geschosse")}\n${k.bgfM2.toLocaleString("de-DE")} m² ${t("BGF")}`;
+  return `${k.geschosse} ${t(k.geschosse === 1 ? "Geschoss" : "Geschosse")}\n${k.bgfM2.toLocaleString("de-DE")} m² ${t(BGF_BEZEICHNUNG.oberirdisch)}`;
 }
 
 /**
@@ -92,7 +99,7 @@ function baukoerperText(b, parcel, t) {
  * @param {(s: string) => string} t i18n
  */
 function riegelText(r, k, t) {
-  return `${t(r.geschlossen ? "Blockrand" : "Riegel")} · ${k.geschosse} ${t("Geschosse")}\n${k.wohnungen} ${t("WE")} · ${Math.round(k.bgf).toLocaleString("de-DE")} m² ${t("BGF")}`;
+  return `${t(r.geschlossen ? "Blockrand" : "Riegel")} · ${k.geschosse} ${t("Geschosse")}\n${k.wohnungen} ${t("WE")} · ${Math.round(k.bgf).toLocaleString("de-DE")} m² ${t(BGF_BEZEICHNUNG.oberirdisch)}`;
 }
 
 /** Mean of the path points (label position; for a ring the middle of the courtyard). */
@@ -854,6 +861,8 @@ export default function SiteDesigner({ complexData, onBuildingsChange, onAreasCh
   const dragRef = useRef(null);   // { areaId, idx }
   const movedRef = useRef(false);
   const parcel = complexData?.site_parcel;
+  // fix/projekt-daten-sync (issue 2): the main body of the building model, compared with the blocks of this plan
+  const programm = useBuildingProgram();
   // 95-02: metres per canvas unit of THIS parcel — map, areas, buildings and map clicks all use it.
   const mpp = Number(parcel?.m_per_px) > 0 ? Number(parcel.m_per_px) : undefined;
   const loc = complexData?.location;
@@ -951,7 +960,14 @@ export default function SiteDesigner({ complexData, onBuildingsChange, onAreasCh
     buildings, mpp: mSite, onChange: (next) => onBuildingsChange?.(next), aktiv: mode === "auswahl",
     grenzeM, baufelderM, containerRef: planRef, zusatzDichte: riegelSumme, schluessel: complexData?.id ?? null,
     verlauf, // 115-05d: the page's one history of the site data (plot, envelopes, blocks, bars) instead of a stack of the blocks only
+    grundstueckM2: massgeblicheFlaeche(complexData)?.m2 ?? null,
   });
+  // fix/projekt-daten-sync: role of a block (garage / carport / nebenanlage may be privileged, BayBO Art. 6 Abs. 7) — one undo step
+  const rolleSetzen = (/** @type {string} */ id, /** @type {string} */ rolle) => bb.commit(buildings.map((b) => {
+    if (b.id !== id) return b;
+    const { rolle: _alt, ...rest } = b;
+    return rolle ? { ...rest, rolle } : rest;
+  }));
   const nummer = useMemo(() => Object.fromEntries(buildings.map((b, i) => [b.id, i + 1])), [buildings]);
   // 104-06: the site plan as DXF R12 (metres around the project location, y north; the
   // location travels in a comment so the own parcel import can read the boundary back).
@@ -1354,6 +1370,17 @@ export default function SiteDesigner({ complexData, onBuildingsChange, onAreasCh
     (s, b) => s + pxAreaToM2((b.width || 0) * (b.height || 0), parcel) * (b.floors || 1), 0,
   );
   const polyTotalM2 = areas.reduce((s, a) => s + polygonAreaM2(a.points, parcel), 0);
+  // fix/projekt-daten-sync: envelope (baufeld) and body footprint apart — the one total mixed both roles
+  const polyJeTyp = polygonFlaechenJeTyp(areas, parcel);
+  const pmHaupt = programMetrics(programm);
+  const abgleich = baukoerperAbgleich({ buildings, parcel, hauptFootprintM2: pmHaupt.footArea, hauptGeschosse: pmHaupt.storeys });
+  // run-B review (finding 1): both BGF figures from the shared calculation — above ground = the bodies here, gesamt = + the basement
+  // of the building model under the main body (massing/bgfKennzahlen.js); the massing studio shows the same two numbers.
+  const bgfBaufeld = bgfAusBloecken(
+    bb.anzeige.map((b) => ({ grundM2: pxAreaToM2((b.width || 0) * (b.height || 0), parcel), geschosse: b.floors || 1 })),
+    { kgGrundflaeche_m2: bb.anzeige.length ? pmHaupt.footArea : 0, untergeschosse: programm?.untergeschosse },
+  );
+  const flaecheInfo = grundstuecksFlaeche(complexData);
   const draftM2 = draft.length >= 3 ? polygonAreaM2(draft, parcel) : 0;
 
   // Toolbar wirkt je Modus auf den passenden Draft (Karte vs. SVG-Fallback).
@@ -1647,16 +1674,51 @@ export default function SiteDesigner({ complexData, onBuildingsChange, onAreasCh
                 ? `Grundstück ~${bboxWm.toLocaleString("de-DE")} × ${bboxHm.toLocaleString("de-DE")} m (gezeichnet)`
                 : `Grundstück ~${bboxWm.toLocaleString("de-DE")} × ${bboxHm.toLocaleString("de-DE")} m (geschätzt)`}
             </Badge>
-            <div className="text-sm text-slate-600">
-              Grundstücksfläche: <b>{parcelAreaM2.toLocaleString("de-DE")} m²</b>
-            </div>
+            {flaecheInfo.quelle === "massgeblich" ? (
+              <div className="text-sm text-foreground" data-testid="sd-grundstueck-massgeblich" data-m2={flaecheInfo.m2}>
+                {t("Grundstücksfläche")}: <b>{Number(flaecheInfo.m2).toLocaleString("de-DE")} m²</b> ({t("maßgeblich")}: {flaecheInfo.quelleText})
+              </div>
+            ) : (
+              <div className="text-sm text-slate-600">
+                Grundstücksfläche: <b>{parcelAreaM2.toLocaleString("de-DE")} m²</b>
+              </div>
+            )}
+            {flaecheInfo.abweichungen.length > 0 && (
+              <div className="rounded border border-warnung-rand bg-warnung-flaeche px-2 py-1 text-[11px] text-warnung" data-testid="sd-flaeche-abweichung">
+                {t("Andere Werte für dieses Grundstück")}:{" "}
+                {flaecheInfo.abweichungen.map((a) => `${a.quelle === "flurstuecke" ? t("Flurstücke") : a.quelle === "parzelle" ? t("Gezeichnete Parzelle") : t("zuletzt gespeicherte Fläche")} ${a.m2.toLocaleString("de-DE")} m²`).join(" · ")}
+                {" — "}{flaecheInfo.quelle === "massgeblich" ? t("GRZ/GFZ rechnen mit der maßgeblichen Fläche.") : t("gerechnet wird mit der gezeichneten Grundstücksgrenze; welche Fläche stimmt, bitte prüfen.")}
+              </div>
+            )}
             <div className="text-[11px] text-slate-400">
               Bezug für GRZ/GFZ und Dichte in Raumprogramm, Compliance und Generativ.
             </div>
-            <div className="text-sm text-slate-600">Baukörper: <b>{buildings.length}</b></div>
+            <div className="text-sm text-slate-600" data-testid="sd-baukoerper-anzahl" data-anzahl={buildings.length}>Baukörper: <b>{buildings.length}</b></div>
             <div className="text-sm text-slate-600">Footprint-Polygone: <b>{areas.length}</b></div>
-            <div className="text-sm text-slate-600">Polygon-Fläche gesamt: <b>{polyTotalM2.toLocaleString("de-DE")} m²</b></div>
-            <div className="text-sm text-slate-600">≈ BGF (Baukörper): <b>{Math.round(gfaApprox).toLocaleString("de-DE")} m²</b></div>
+            <div className="text-sm text-slate-600">Polygon-Fläche gesamt: <b>{polyTotalM2.toLocaleString("de-DE")} m²</b>
+              {polyTotalM2 > 0 && (
+                <span className="block text-[11px] text-muted-foreground" data-testid="sd-polygon-je-typ">
+                  {t("davon Baufeld")} {polyJeTyp.baufeld.toLocaleString("de-DE")} m² · {t("Baukörper-Grundfläche")} {polyJeTyp.footprint.toLocaleString("de-DE")} m²
+                  {polyJeTyp.sonstige > 0 ? ` · ${t("sonstige")} ${polyJeTyp.sonstige.toLocaleString("de-DE")} m²` : ""}
+                </span>
+              )}
+            </div>
+            <div className="text-sm text-slate-600" data-testid="sd-bgf" data-m2={Math.round(gfaApprox)} data-gesamt-m2={Math.round(bgfBaufeld.gesamt_m2)} data-abweichend={abgleich.abweichend ? "ja" : "nein"}>
+              ≈ {t(BGF_BEZEICHNUNG.oberirdisch)} ({t("Baukörper")}): <b>{Math.round(gfaApprox).toLocaleString("de-DE")} m²</b>
+              <span className="block text-[11px] text-muted-foreground" data-testid="sd-bgf-gesamt">
+                {t(BGF_BEZEICHNUNG.gesamt)}: <b>{Math.round(bgfBaufeld.gesamt_m2).toLocaleString("de-DE")} m²</b>
+                {bgfBaufeld.untergeschoss_m2 > 0 ? ` · ${t("davon KG")} ${Math.round(bgfBaufeld.untergeschoss_m2).toLocaleString("de-DE")} m²` : ""}
+              </span>
+            </div>
+            {abgleich.abweichend && (
+              <div className="rounded border border-warnung-rand bg-warnung-flaeche px-2 py-1 text-[11px] text-warnung" data-testid="sd-baukoerper-abgleich"
+                data-baufeld-bgf={abgleich.baufeld.bgfM2} data-massing-bgf={abgleich.massing.bgfM2} data-weitere={abgleich.weitere.length}>
+                {t("Massing / Gebäudemodell rechnet mit dem Hauptbaukörper")}: {pmHaupt.footArea.toLocaleString("de-DE", { maximumFractionDigits: 0 })} m² × {pmHaupt.storeys} = <b>{abgleich.massing.bgfM2.toLocaleString("de-DE")} m² {t(BGF_BEZEICHNUNG.oberirdisch)}</b>.
+                {" "}{t("Hier")}: {abgleich.baufeld.anzahl} {t("Baukörper")} = <b>{abgleich.baufeld.bgfM2.toLocaleString("de-DE")} m² {t(BGF_BEZEICHNUNG.oberirdisch)}</b>.
+                {abgleich.weitere.length > 0 && <> {t("Nicht im Massing")}: {abgleich.weitere.map((w) => `${w.grundM2.toLocaleString("de-DE")} m² × ${w.geschosse}`).join(", ")}.</>}
+                {!abgleich.hauptBlockId && <> {t("Kein Baukörper hier entspricht dem Hauptbaukörper.")}</>}
+              </div>
+            )}
             {riegelLayouts.length > 0 && (
               <div className="text-sm text-muted-foreground" data-testid="sd-riegel-summe">
                 ≈ BGF ({t("Riegel/Blockrand")}): <b>{Math.round(riegelSumme.bgf).toLocaleString("de-DE")} m²</b> · {riegelSumme.wohnungen} {t("WE")}
@@ -1855,7 +1917,21 @@ export default function SiteDesigner({ complexData, onBuildingsChange, onAreasCh
                 <button type="button" className="text-left flex-1" data-testid="sd-block-eintrag"
                   onClick={(e) => { setMode("auswahl"); bb.setAuswahl(e.shiftKey ? [...new Set([...bb.auswahl, b.id])] : [b.id]); }}>
                   Baukörper {i + 1} · {b.floors} Gesch.{b.drehung_grad ? ` · ${Math.round(b.drehung_grad)}°` : ""}
+                  {(() => {
+                    const pv = bb.pruefung.je[b.id]?.privileg;
+                    if (!pv) return null;
+                    return pv.privilegiert
+                      ? <span className="block text-[11px] text-erfolg" data-testid="sd-block-privileg" data-privilegiert="ja">{t("privilegiert (BayBO Art. 6 Abs. 7)")}</span>
+                      : <span className="block text-[11px] text-warnung" data-testid="sd-block-privileg" data-privilegiert={pv.privilegiert === false ? "nein" : "offen"}>{t("nicht privilegiert")}: {pv.gruende.map((g) => t(PRIVILEG_GRUND[g] || g)).join(", ")}</span>;
+                  })()}
                 </button>
+                <select value={b.rolle || ""} aria-label={t("Rolle")} data-testid="sd-block-rolle" className="mx-1 rounded border bg-background px-1 py-0.5 text-xs"
+                  onChange={(e) => rolleSetzen(b.id, e.target.value)}>
+                  <option value="">{t("Hauptgebäude")}</option>
+                  <option value="garage">{t("Garage")}</option>
+                  <option value="carport">{t("Carport")}</option>
+                  <option value="nebenanlage">{t("Nebenanlage")}</option>
+                </select>
                 <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500" onClick={() => removeBuilding(b.id)} aria-label="Baukörper löschen">
                   <Trash2 className="w-3.5 h-3.5" />
                 </Button>
@@ -1867,6 +1943,14 @@ export default function SiteDesigner({ complexData, onBuildingsChange, onAreasCh
     </div>
   );
 }
+
+/** fix/projekt-daten-sync: reasons why a garage / carport / ancillary building is not privileged (grenzbebauung.js). */
+const PRIVILEG_GRUND = {
+  wandhoehe: "mittlere Wandhöhe über 3 m",
+  jeGrenze: "mehr als 9 m an einer Grundstücksgrenze",
+  gesamt: "mehr als 15 m Grenzbebauung insgesamt",
+  ohneGrenze: "ohne Grundstück nicht prüfbar",
+};
 
 /** Snap target name → short German label (UI). */
 function fangText(ziel, t) {
@@ -1888,6 +1972,7 @@ function BlockPruefung({ pruefung, nummer, t }) {
     if (j.grenzKonflikt) meldungen.push(`${t("Baukörper")} ${n}: ${t("Abstandsfläche reicht über die Grenze")}`);
     if (j.ueberlappt.length) meldungen.push(`${t("Baukörper")} ${n}: ${t("überlappt")} ${j.ueberlappt.map((o) => nummer[o] ?? "?").join(", ")}`);
     if (j.abstandZu.length) meldungen.push(`${t("Baukörper")} ${n}: ${t("Abstandsfläche trifft")} ${j.abstandZu.map((o) => nummer[o] ?? "?").join(", ")}`);
+    if (j.privileg?.privilegiert === false) meldungen.push(`${t("Baukörper")} ${n}: ${t("nicht privilegiert")} — ${j.privileg.gruende.map((g) => t(PRIVILEG_GRUND[g] || g)).join(", ")}`);
   }
   return (
     <div className="mt-2 space-y-1 rounded border border-border p-2 text-xs" data-testid="sd-pruefung">
@@ -1895,7 +1980,7 @@ function BlockPruefung({ pruefung, nummer, t }) {
       {pruefung.pruefbar ? (
         <div className="text-muted-foreground">
           GRZ <b className={pruefung.grzUeber ? "text-fehler" : ""}>{pruefung.grz.toFixed(2)}</b>
-          {" · "}GFZ <b className={pruefung.gfzHoch ? "text-warnung" : ""}>{pruefung.gfz.toFixed(2)}</b>
+          {" · "}<span title={t(GFZ_BASIS_HINWEIS)} data-testid="sd-gfz">{t("GFZ (Vollgeschosse)")} <b className={pruefung.gfzHoch ? "text-warnung" : ""}>{pruefung.gfz.toFixed(2)}</b></span>
           <span className="text-muted-foreground"> · {t("Richtwerte 0,4 / 1,2")}</span>
         </div>
       ) : (

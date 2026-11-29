@@ -10,7 +10,15 @@ import { useProject } from "@core/lib/ProjectContext";
 import { mitVerlauf } from "@core/lib/leistungsstand.js";
 import { heuteLokal } from "@core/lib/kalender/datum.js";
 import { CalendarClock, Minus, Plus, Save, RotateCcw, Eraser } from "lucide-react";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_DATEN_SYNC } from "@core/lib/i18nTeile/projekt-daten-sync.js";
+import { entprelltSpeichern } from "@designer/lib/entprelltSpeichern";
+
+englischErgaenzen(EN_DATEN_SYNC);
+
+// fix/projekt-daten-sync (issue 6): typed values are saved automatically after this wait (and at once on a tab or
+// project switch). Before, only the button saved and a tab switch dropped the values without a word.
+const AUTOSAVE_MS = 1500;
 
 // HOAI-Leistungsphasen 1–9. Der Fortschritt je LP wird eingegeben und
 // projektbezogen persistiert (Entität HoaiPlan, Muster wie SpaceProgram /
@@ -64,7 +72,7 @@ export default function ProjectPlanner({ selectedProject }) {
   const lp = aktuelleLp(project);
 
   const [progress, setProgress] = useState(() => vorbelegung(null));
-  const [recId, setRecId] = useState(null);
+  const [, setRecId] = useState(null); // the id itself lives per project in recIds (save queue)
   const [gespeichertAm, setGespeichertAm] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -73,6 +81,37 @@ export default function ProjectPlanner({ selectedProject }) {
   // history travels with every save so the project controlling can show the earned
   // value per month; this tab stays the only progress editor.
   const verlaufRef = useRef(/** @type {any[]} */ ([]));
+  // Save queue state per project (the queue may still write the previous project after a switch).
+  const recIds = useRef(/** @type {Map<string, string>} */ (new Map()));
+  const verlaeufe = useRef(/** @type {Map<string, any[]>} */ (new Map()));
+  const aktuellPid = useRef(projectId);
+  aktuellPid.current = projectId;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const ladenRef = useRef(false);
+  const [speichertAuto, setSpeichertAuto] = useState(false);
+  const warteschlange = useRef(/** @type {any} */ (null));
+  if (!warteschlange.current) {
+    warteschlange.current = entprelltSpeichern(async ({ pid, progress: werte }) => {
+      if (pid === aktuellPid.current) setSpeichertAuto(true);
+      try {
+        const verlauf = mitVerlauf(verlaeufe.current.get(pid) || [], werte, heuteLokal()).verlauf;
+        const payload = { project_id: pid, progress: werte, verlauf };
+        const id = recIds.current.get(pid);
+        const r = id ? await bitApi.entities.HoaiPlan.update(id, payload) : await bitApi.entities.HoaiPlan.create(payload);
+        if (r?.id) recIds.current.set(pid, r.id);
+        verlaeufe.current.set(pid, verlauf);
+        if (pid === aktuellPid.current) {
+          verlaufRef.current = verlauf;
+          if (r?.id) setRecId(r.id);
+          setGespeichertAm(r?.updated_date || r?.created_date || new Date().toISOString());
+          if (!warteschlange.current?.ausstehend()) setDirty(false);
+        }
+      } finally {
+        if (pid === aktuellPid.current) setSpeichertAuto(false);
+      }
+    }, AUTOSAVE_MS, { beiFehler: () => toast.error("Speichern fehlgeschlagen") });
+  }
 
   // Gespeicherten Stand des aktuellen Projekts laden; ohne Datensatz die
   // Vorbelegung aus der Projektphase zeigen (sichtbar als „Vorbelegung").
@@ -87,6 +126,7 @@ export default function ProjectPlanner({ selectedProject }) {
     };
     if (!projectId) { reset(); return undefined; }
     setLaden(true);
+    ladenRef.current = true;
     bitApi.entities.HoaiPlan.filter({ project_id: projectId })
       .then((rows) => {
         if (abgebrochen) return;
@@ -94,7 +134,9 @@ export default function ProjectPlanner({ selectedProject }) {
         if (r && Array.isArray(r.progress)) {
           const werte = Array.from({ length: 9 }, (_, i) => normWert(r.progress[i]));
           setRecId(r.id);
+          recIds.current.set(projectId, r.id);
           verlaufRef.current = Array.isArray(r.verlauf) ? r.verlauf : [];
+          verlaeufe.current.set(projectId, verlaufRef.current);
           setProgress(werte);
           setGespeichertAm(r.updated_date || r.created_date || null);
           setDirty(false);
@@ -103,13 +145,22 @@ export default function ProjectPlanner({ selectedProject }) {
         }
       })
       .catch(() => { if (!abgebrochen) reset(); })
-      .finally(() => { if (!abgebrochen) setLaden(false); });
-    return () => { abgebrochen = true; };
+      .finally(() => { if (!abgebrochen) { setLaden(false); ladenRef.current = false; } });
+    // tab switch (unmount) or project switch: write what is still waiting, now
+    return () => { abgebrochen = true; ladenRef.current = false; warteschlange.current?.jetzt(); };
   }, [projectId, lp]);
 
+  const planen = (/** @type {(number|null)[]} */ werte) => {
+    if (projectId) warteschlange.current?.planen({ pid: projectId, progress: werte });
+  };
+
   const setWert = (i, wert) => {
-    setProgress((p) => p.map((v, idx) => (idx === i ? wert : v)));
+    if (ladenRef.current) return; // the stored values are still loading; an edit now would be overwritten
+    const neu = progressRef.current.map((v, idx) => (idx === i ? wert : v));
+    progressRef.current = neu;
+    setProgress(neu);
     setDirty(true);
+    planen(neu);
   };
   const adjust = (i, delta) => setWert(i, clamp((progress[i] ?? 0) + delta));
   const eingabe = (i, raw) => setWert(i, raw === "" ? null : clamp(Number(raw) || 0));
@@ -128,28 +179,23 @@ export default function ProjectPlanner({ selectedProject }) {
     return ["Offen", "bg-slate-100 text-slate-600"];
   };
 
+  // The button writes at once through the same queue (one writer: no second HoaiPlan row from a parallel create).
   const speichern = async () => {
     if (!projectId) { toast.error("Kein Projekt gewählt — Fortschritt kann nicht gespeichert werden"); return; }
     setBusy(true);
-    try {
-      const payload = { project_id: projectId, progress, verlauf: mitVerlauf(verlaufRef.current, progress, heuteLokal()).verlauf };
-      const r = recId
-        ? await bitApi.entities.HoaiPlan.update(recId, payload)
-        : await bitApi.entities.HoaiPlan.create(payload);
-      if (r?.id) setRecId(r.id);
-      verlaufRef.current = payload.verlauf;
-      setGespeichertAm(r?.updated_date || r?.created_date || new Date().toISOString());
-      setDirty(false);
-      toast.success("HOAI-Fortschritt gespeichert");
-    } catch {
-      toast.error("Speichern fehlgeschlagen");
-    }
+    planen(progressRef.current);
+    await warteschlange.current?.jetzt();
+    if (!warteschlange.current?.ausstehend()) toast.success("HOAI-Fortschritt gespeichert");
     setBusy(false);
   };
 
   const zuruecksetzen = () => {
-    setProgress(vorbelegung(lp));
+    if (ladenRef.current) return;
+    const neu = vorbelegung(lp);
+    progressRef.current = neu;
+    setProgress(neu);
     setDirty(true);
+    planen(neu);
   };
 
   const gespeichertText = deDateTime(gespeichertAm);
@@ -190,8 +236,8 @@ export default function ProjectPlanner({ selectedProject }) {
           {!projectId
             ? "ohne Projekt keine Speicherung"
             : gespeichertText
-              ? `gespeichert am ${gespeichertText}${dirty ? " · nicht gespeicherte Änderungen" : ""}`
-              : "noch nicht gespeichert — Werte sind eine Vorbelegung aus der Projektphase"}
+              ? `gespeichert am ${gespeichertText}${speichertAuto ? ` · ${t("speichert …")}` : dirty ? ` · ${t("Änderungen werden automatisch gespeichert")}` : ""}`
+              : dirty ? t("Änderungen werden automatisch gespeichert") : "noch nicht gespeichert — Werte sind eine Vorbelegung aus der Projektphase"}
         </p>
       </CardHeader>
       <CardContent className="space-y-3">

@@ -1,6 +1,7 @@
 // Project build-ups in the BIT-BIM inspector (phase 107-03 task 5, D-BK-22): the rows under the "Aufbau" select of a wall.
 // Not a second editor — the same inspector; the data lives in the fachlayer `aufbauten_layer`
-// ({ aufbauten: { "<id>": { name, skins[{name, material, thickness (mm), color, hatch, schicht?, funktion?, prioritaet?}] } } },
+// ({ aufbauten: { "<id>": { name, deckenrand_m?, skins[{name, material, thickness (mm), color, hatch, schicht?, funktion?, prioritaet?}] } } },
+// deckenrand_m = slab-edge shell in m, where a hull slab ends (108-03 follow-up, deckenRand.js); not edited here, kept by every edit (…alt)
 // @core/lib/bauteil/aufbauten.js). The three fixed build-ups stay as they are; "Als Projektaufbau kopieren" makes an editable copy of the
 // wall's current build-up (or of its single thickness) in the layer and selects it for the wall. A project build-up lists its layers
 // (material, thickness in mm, remove) and can be renamed or extended. Layer function and priority are NOT edited here: they are

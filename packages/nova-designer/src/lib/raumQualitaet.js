@@ -109,7 +109,7 @@ export function mindestflaeche(raum, wr) {
   const ok = f >= wr.raumMin_m2 - 1e-6;
   return {
     stufe: ok ? "ok" : "fail", regel: "raumMin", raum: String(raum.name), wert: Math.round(f * 100) / 100,
-    text: ok ? `${fmt(f)} m²` : `${fmt(f)} m² < ${fmt(wr.raumMin_m2)} m² Aufenthaltsraum-Minimum [ASSUMED Büro-Vorgabe] — zusammenlegen oder als Abstellraum ausweisen`,
+    text: ok ? `${fmt(f)} m²` : `${fmt(f)} m² < ${fmt(wr.raumMin_m2)} m² Aufenthaltsraum-Minimum [ASSUMED Wohn-Vorgabe] — zusammenlegen oder als Abstellraum ausweisen`,
   };
 }
 
@@ -444,6 +444,23 @@ export function pruefeAlle(zonen, ctx = {}) {
   // 84-10: ctx.stufeJeWe = { "<we>": "standard"|"B"|"R" } — the level of each unit (switch > mix),
   // so the bath/door rules of an R unit are measured against R. Without it ctx.stufe applies to all.
   return wes.map((we) => pruefeWohnung(zonen, { ...ctx, we, stufe: ctx?.stufeJeWe?.[we] ?? ctx?.stufe }));
+}
+
+/**
+ * Which preset the room-quality list is measured against (run-B review round 3, finding 2). The rules are always the residential ones
+ * (tesselierung WOHNUNGS_REGELN: 10 m² habitable room, aspect ratio, 3 m wardrobe wall, 2,40 m bedroom width, hall) — there is no
+ * office/commercial rule set. The workshop used to print the fixed "[ASSUMED Büro-Vorgabe]" (meant: the architecture office's rule of
+ * thumb), which read as "office use" over a single-family house. Now the label names the residential preset and says when it is
+ * applied to commercial units as well.
+ * @param {string[]} nutzungen use per unit ("wohnen" | "gewerbe")
+ * @returns {{key: "wohnen"|"gemischt"|"gewerbe", label: string}}
+ */
+export function raumQualitaetVorgabe(nutzungen) {
+  const n = Array.isArray(nutzungen) ? nutzungen : [];
+  const gewerbe = n.filter((x) => x === "gewerbe").length;
+  if (!gewerbe) return { key: "wohnen", label: "Wohn-Vorgabe" };
+  if (gewerbe === n.length) return { key: "gewerbe", label: "Wohn-Vorgabe — keine eigene Gewerbe-Vorgabe hinterlegt" };
+  return { key: "gemischt", label: "Wohn-Vorgabe — auch auf Gewerbeeinheiten angewendet" };
 }
 
 /** Re-export for callers that want the table without importing tesselierung. */

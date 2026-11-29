@@ -257,11 +257,13 @@ import { useBuildingProgram, buildingProgram, fmtLen } from "@core/lib/useBuildi
 import { werkstattBauteile } from "@core/lib/werkstattBauteile";
 import { istGeneriert } from "@designer/lib/apartments";
 import { istWerkstattZone } from "@designer/lib/tesselierung";
+import { EN as EN_DATEN_SYNC } from "@core/lib/i18nTeile/projekt-daten-sync.js";
 
 // 107-11: English texts of the room plan, merged once when this chunk loads (not on the start path)
 englischErgaenzen(EN_RAEUME_10711);
 englischErgaenzen(EN_ANSICHT_10712);
 englischErgaenzen(EN_UEB_55);
+englischErgaenzen(EN_DATEN_SYNC); // fix/projekt-daten-sync: hull counts in the status bar
 englischErgaenzen(EN_EFH_108);
 englischErgaenzen(EN_GRUNDRISS); // Grundriss-Bedienung part 1: hints of the wall-end drag, snap names, selection
 englischErgaenzen(EN_STANDSCHUTZ); // 115-05a: labels of the lists merged live, notes of the stand protection
@@ -3631,7 +3633,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
         huelleStatus: zeigtStatus(brille, huelleStatus) ? huelleStatus : null, sw: ansicht.sw, massstab: ansicht.scale,
         // 108-01: the cut layers exist for A-A only; B-B falls back to the wall rectangles (as on the screen)
         schnittFlaechen: schnittAchse === "x" ? schnittMitSeoFuer(seoSchnittFuer(sw, vSchnittExport), vSchnittExport) : null,
-        ansicht: ansichtVon(ansicht, ansicht === aktiverAusschnitt), dach: globalDach, achse: schnittAchse, gelaende: gelaendeSchnitt })
+        ansicht: ansichtVon(ansicht, ansicht === aktiverAusschnitt), dach: globalDach, achse: schnittAchse, gelaende: gelaendeSchnitt,
+        vordaecher, geschosse: gs }) // W-1118-29: canopy in the section
       : grafik;
     // 107-13: name by level; 108-01: the section names its axis ("Schnitt A-A" / "Schnitt B-B")
     const planinhalt = view === "schnitt" ? `Schnitt ${schnittAchse === "z" ? "B-B" : "A-A"}` : `Grundriss ${ebeneName(model, lvl)}`.trim();
@@ -3696,7 +3699,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
           huelleStatus: zeigtStatus(brille, huelleStatus) ? huelleStatus : null, sw: basis.sw, massstab: scale,
           // as in the single sheet: cut layers exist for A-A only, the terrain profile for the section axis shown on screen
           schnittFlaechen: achse === "x" ? schnittMitSeoFuer(seoSchnittFuer(sw, abl.flaechen.schnitt), abl.flaechen.schnitt) : null,
-          ansicht: ansichtP, dach: globalDach, achse, gelaende: achse === schnittAchse ? gelaendeSchnitt : null }),
+          ansicht: ansichtP, dach: globalDach, achse, gelaende: achse === schnittAchse ? gelaendeSchnitt : null,
+          vordaecher, geschosse: gs }), // W-1118-29: canopy in the section
         planinhalt: `Schnitt ${achse === "z" ? "B-B" : "A-A"}`, massstab: scale, ableitungsVermerk: achse === "x" && abl.rueckfall ? RUECKFALL_VERMERK : null });
       }
       const satz = await plansatzPdf(blaetter, { projekt: project?.name || "", brille, datum: new Date().toLocaleDateString("de-DE"), modellstand: aus.st });
@@ -4265,7 +4269,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     rueckgaengig: () => historieApiRef.current.zurueck(),
     wiederholen: () => historieApiRef.current.vor(),
     grundriss: () => (footprintEdit || model.footprint || []).map((/** @type {any} */ p) => ({ x: p.x, z: p.z })),
-    zaehlen: (/** @type {number} */ level) => zaehleGeschoss(modellNehmen(), level),
+    // fix/projekt-daten-sync (issue 5): decken/daecher = drawn, decken_huelle/daecher_huelle = generated model + global roof
+    zaehlen: (/** @type {number} */ level) => zaehleGeschoss(modellNehmen(), level, { slabs: model.slabs, dach: globalDach, oberstesGeschoss: storeys - 1 }),
     level: () => ebeneKlemmen(model, planLevel),
   };
   const befehle = useMemo(() => {
@@ -5127,10 +5132,13 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       // 5 cm below ±0,00: the ground floor slab and the terrain do not fight where they meet
       mesh.position.y = -0.05; mesh.receiveShadow = true; mesh.renderOrder = ebene === "bestand" && beide ? 1 : 0;
       mesh.userData.layer = layerId; mesh.userData.gelaende = ebene;
+      // W-1118-28 follow-up: the offline stand-in of the elevation model is invented terrain (gelaendeDemo) — marked, so the exposé
+      // picture leaves it out by this mark instead of guessing it from its height (it lay 250 m below a real house, 22.11.2026)
+      if (ebene === "bestand" && gelaendeDemo) mesh.userData.demo = true;
       mesh.visible = layersRef.current.find((l) => l.id === layerId)?.visible ?? true;
       t.terrainGroup.add(mesh);
     }
-  }, [gelaende, renderMode]);
+  }, [gelaende, gelaendeDemo, renderMode]);
 
   // ---- Building from shared model ----
   useEffect(() => {
@@ -7156,13 +7164,15 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
           <span>Geschoss: <b className="text-slate-700">{ebeneName(model, ebeneKlemmen(model, planLevel))}</b></span>
           <span>Werkzeug: <b className="text-slate-700">{PALETTE.flatMap((c) => c.items).find((i) => i.id === tool)?.label || "Pfeil"}</b></span>
           {(() => {
-            const z = zaehleGeschoss({ customWalls, customColumns, customWindows, envOpenings, customZones, customSlabs, customRoofs }, ebeneKlemmen(model, planLevel));
+            const z = zaehleGeschoss({ customWalls, customColumns, customWindows, envOpenings, customZones, customSlabs, customRoofs }, ebeneKlemmen(model, planLevel), { slabs: model.slabs, dach: globalDach, oberstesGeschoss: storeys - 1 });
+            const dH = z.decken_huelle ?? 0, rH = z.daecher_huelle ?? 0;
             const treppen = customStairs.filter((t) => (t.level ?? 0) === z.level).length;
             return (
-              <span data-testid="bim-zaehler" data-bereich="geschoss" data-geschoss={z.level} data-waende={z.waende} data-stuetzen={z.stuetzen} data-fenster={z.fenster} data-tueren={z.tueren} data-raeume={z.raeume} data-decken={z.decken}>
+              <span data-testid="bim-zaehler" data-bereich="geschoss" data-geschoss={z.level} data-waende={z.waende} data-stuetzen={z.stuetzen} data-fenster={z.fenster} data-tueren={z.tueren} data-raeume={z.raeume} data-decken={z.decken} data-daecher={z.daecher} data-decken-huelle={dH} data-daecher-huelle={rH}>
                 {tz("dieses Geschoss")}: {tz("Wände")} <b>{z.waende}</b> · {tz("Stützen")} <b>{z.stuetzen}</b> · {tz("Fenster")} <b>{z.fenster}</b> · {tz("Türen")} <b>{z.tueren}</b>
                 {z.oeffnungen > 0 && <> · {tz("Öffnungen")} <b>{z.oeffnungen}</b></>}
-                {" "}· {tz("Räume")} <b>{z.raeume}</b> · {tz("Decken")} <b>{z.decken}</b> · {tz("Dächer")} <b>{z.daecher}</b>
+                {" "}· {tz("Räume")} <b>{z.raeume}</b> · {tz("Decken")} <b>{z.decken}</b>{dH > 0 && <span title={tz("Erzeugt aus dem Gebäudemodell, nicht gezeichnet")}> (+{dH} {tz("Modell")})</span>}
+                {" "}· {tz("Dächer")} <b>{z.daecher}</b>{rH > 0 && <span title={tz("Erzeugt aus dem Gebäudemodell, nicht gezeichnet")}> (+{rH} {tz("Modell")})</span>}
                 {treppen > 0 && <> · {tz("Treppen")} <b>{treppen}</b></>}
                 {gauben.length > 0 && <> · {tz("Gauben")} <b>{gauben.length}</b></>}
                 {vordaecher.length > 0 && <> · {tz("Vordächer")} <b>{vordaecher.length}</b></>}

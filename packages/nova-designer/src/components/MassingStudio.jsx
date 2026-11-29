@@ -14,7 +14,8 @@ import { useProject } from "@core/lib/ProjectContext";
 import { useOsmBuildings } from "@designer/lib/useOsmBuildings";
 import { metersPerPixel } from "@core/lib/geo";
 import { kennzahlenJeTyp, nufFuerKennzahlen, handZahl } from "@designer/lib/kennzahlen";
-import { flaechenKennzahlen, geschossHoehenUebersicht, reglerGeschosshoehe, koerperHoehe_m } from "@core/lib/massing/flaechenKennzahlen.js"; // 108-12: BGF (DIN 277) vs. GFZ area, heights per storey
+import { flaechenKennzahlen, geschossHoehenUebersicht, reglerGeschosshoehe, koerperHoehe_m } from "@core/lib/massing/flaechenKennzahlen.js";
+import { BGF_BEZEICHNUNG, GFZ_BASIS_HINWEIS } from "@core/lib/massing/bgfKennzahlen.js"; // run-B review: one BGF wording // 108-12: BGF (DIN 277) vs. GFZ area, heights per storey
 import { vollgeschossAusDach } from "@core/lib/bauteil/vollgeschoss.js"; // 108-12 review: full-storey rule of the attic for the GF of the GFZ
 import { dachEbenen } from "@core/lib/bauteil/dachGeometrie.js";
 import { geschossLabel } from "@core/lib/bauteil/ebenen.js";
@@ -52,6 +53,9 @@ import { tesseliere, RETTUNGSWEG_INNEN_NAEHERUNG } from "@designer/lib/tesselier
 import ZonenTueren from "./ZonenTueren";
 import { nordwinkelFuer } from "@designer/lib/nordwinkel";
 import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_DATEN_SYNC } from "@core/lib/i18nTeile/projekt-daten-sync.js";
+import { baukoerperAbgleich } from "@designer/lib/baukoerperAbgleich";
+import { massgeblichQuelleText } from "@designer/lib/grundstuecksFlaeche";
 import { EN as EN_EFH_108 } from "@core/lib/i18nTeile/efh-108.js"; // 108-08: lazy part of phase 108 (key figure "außerhalb")
 
 englischErgaenzen(EN_ZEICHNEN);
@@ -61,9 +65,9 @@ englischErgaenzen(EN_ZEICHNEN);
 import { sunPosition, SONNEN_PRESETS, planAzimut } from "@designer/lib/sonnenstand";
 
 // 75-16: compact tile (p-2, text-base) for the fixed 280–320 px key-figure column.
-/** @param {{icon: any, label: string, value: any, sub?: any, tint?: string, testid?: string}} props */
-const KPI = ({ icon: Icon, label, value, sub, tint, testid }) => (
-  <div className="rounded-lg bg-slate-50 px-2 py-1.5 min-w-0" data-testid={testid}>
+/** @param {{icon: any, label: string, value: any, sub?: any, tint?: string, testid?: string, title?: string}} props title = tooltip of the whole tile */
+const KPI = ({ icon: Icon, label, value, sub, tint, testid, title = undefined }) => (
+  <div className="rounded-lg bg-slate-50 px-2 py-1.5 min-w-0" data-testid={testid} title={title}>
     <div className="flex items-center gap-1.5 text-slate-500 text-[11px] mb-0.5"><Icon className={`w-3 h-3 shrink-0 ${tint}`} /> <span className="truncate" title={label}>{label}</span></div>
     <div className="text-base font-bold text-slate-800 leading-tight break-words">{value}</div>
     {sub && <div className="text-[10px] leading-snug text-slate-400">{sub}</div>}
@@ -82,6 +86,7 @@ const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", 
 const KEINE = [];
 
 englischErgaenzen(EN_EFH_108); // 108-08: lazy i18n part of phase 108
+englischErgaenzen(EN_DATEN_SYNC); // fix/projekt-daten-sync: comparison with the blocks of the site planning
 
 // Massing studio: drag the footprint on the site, tune storeys,
 // see GRZ/GFZ/BGF and the shadow update live, plus a 3D massing preview.
@@ -112,6 +117,8 @@ export default function MassingStudio({
   stellplatzPlanung = null,
   kennzahlenHand = null,
   onKennzahlenHandChange = null,
+  // fix/projekt-daten-sync: authoritative plot area {m2, quelle, dokument, seite} (massgeblicheFlaeche) — wins over parcels/polygon
+  grundstueckMassgeblich = null,
 }) {
   // --- Gemeinsamer Store (eine Quelle der Wahrheit) ---
   const store = useBuildingProgram();
@@ -904,16 +911,21 @@ export default function MassingStudio({
   // 3. drawing field site.w * site.d (as before). Every KPI names its source.
   const grundstueckFlaecheM2 = grundstueckPts ? shoelace(grundstueckPts) : 0;
   const parzellenFlaecheM2 = parcelPts ? shoelace(parcelPts) : 0;
-  /** @type {"flurstuecke"|"parzelle"|"zeichenfeld"} */
-  const flaechenQuelle = grundstueckFlaecheM2 > 0 ? "flurstuecke" : parzellenFlaecheM2 > 0 ? "parzelle" : "zeichenfeld";
-  const siteArea = flaechenQuelle === "flurstuecke"
-    ? grundstueckFlaecheM2
-    : flaechenQuelle === "parzelle"
-      ? parzellenFlaecheM2
-      : site.w * site.d;
+  /** @type {"massgeblich"|"flurstuecke"|"parzelle"|"zeichenfeld"} */
+  const flaechenQuelle = grundstueckMassgeblich ? "massgeblich" : grundstueckFlaecheM2 > 0 ? "flurstuecke" : parzellenFlaecheM2 > 0 ? "parzelle" : "zeichenfeld";
+  const gezeichnetM2 = grundstueckFlaecheM2 > 0 ? grundstueckFlaecheM2 : parzellenFlaecheM2;
+  const siteArea = flaechenQuelle === "massgeblich"
+    ? grundstueckMassgeblich.m2
+    : flaechenQuelle === "flurstuecke"
+      ? grundstueckFlaecheM2
+      : flaechenQuelle === "parzelle"
+        ? parzellenFlaecheM2
+        : site.w * site.d;
   // ONE wording source for the KPI subtitle AND the sentence above the plan
   // (no second text block, 75-06 Task 5).
-  const flaechenQuelleText = flaechenQuelle === "flurstuecke"
+  const flaechenQuelleText = flaechenQuelle === "massgeblich"
+    ? `${t("maßgeblich")}: ${massgeblichQuelleText(grundstueckMassgeblich)}`
+    : flaechenQuelle === "flurstuecke"
     ? t("Flurstücke")
     : flaechenQuelle === "parzelle"
       ? t("gezeichnete Parzelle")
@@ -1452,7 +1464,7 @@ export default function MassingStudio({
             )}
             <div className="relative" ref={containerRef} onPointerMove={onContainerMove} onPointerLeave={() => setHover(null)}>
             {lod.zonen && zones.length === 0 && wtLayer?.angewendet !== true && (
-              <div className="absolute top-2 left-2 z-10 flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50/95 px-2 py-1 text-[11px] text-amber-800" role="status" data-msb9-hinweis>
+              <div className="absolute top-2 left-2 z-10 flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50/95 px-2 py-1 text-[11px] text-amber-800" role="status" data-msb9-hinweis data-testid="ms-keine-raeume">
                 <span>{t("Keine Raeume im Modell: Wohnungs-Werkstatt einmal oeffnen, dann erscheinen die WEs hier.")}</span>
                 <button type="button" onClick={() => navigate("/ComplexDesigner?tab=werkstatt")} className="rounded bg-amber-700 px-2 py-0.5 text-white">{t("Werkstatt oeffnen")}</button>
               </div>
@@ -1913,7 +1925,24 @@ export default function MassingStudio({
                 {flaechenQuelle === "zeichenfeld"
                   ? <>Kein Grundstück übernommen — Zeichenfeld {site.w} × {site.d} m [ASSUMED]. Standort im Baufeld-Reiter übernehmen.</>
                   : <>Grundstücksfläche ({flaechenQuelleText}): <b>{Math.round(siteArea).toLocaleString("de-DE")} m²</b> — GRZ/GFZ rechnen auf dieser Fläche.</>}
+                {flaechenQuelle === "massgeblich" && gezeichnetM2 > 0 && Math.abs(gezeichnetM2 - siteArea) >= 1 && (
+                  <div className="mt-1 text-warnung" data-testid="ms-flaeche-abweichung" data-gezeichnet-m2={Math.round(gezeichnetM2)}>
+                    {t("Gezeichnete Parzelle")}: {Math.round(gezeichnetM2).toLocaleString("de-DE")} m² ({t("Abweichung")} {Math.round(gezeichnetM2 - siteArea).toLocaleString("de-DE", { signDisplay: "always" })} m²)
+                  </div>
+                )}
               </div>
+              {/* fix/projekt-daten-sync (issue 2): the same comparison Baufeld-Planung shows — its blocks are a separate store */}
+              {(() => {
+                const a = baukoerperAbgleich({ buildings, parcel, hauptFootprintM2: footArea, hauptGeschosse: floors });
+                if (!a.abweichend) return null;
+                return (
+                  <div className="text-xs rounded-md border border-warnung-rand bg-warnung-flaeche px-2 py-1.5 text-warnung" data-testid="ms-baukoerper-abgleich"
+                    data-baufeld-bgf={a.baufeld.bgfM2} data-massing-bgf={a.massing.bgfM2} data-weitere={a.weitere.length}>
+                    {t("Baufeld-Planung")}: {a.baufeld.anzahl} {t("Baukörper")} = {a.baufeld.bgfM2.toLocaleString("de-DE")} m² BGF · {t("hier (Hauptbaukörper)")}: {a.massing.bgfM2.toLocaleString("de-DE")} m² BGF.
+                    {a.weitere.length > 0 && <> {t("Nicht im Massing")}: {a.weitere.map((w) => `${w.grundM2.toLocaleString("de-DE")} m² × ${w.geschosse}`).join(", ")}.</>}
+                  </div>
+                );
+              })()}
               <Slider label="Geschosse" value={floors} min={1} max={25} step={1} unit=" OG" set={setFloorsVonHand} />
               {/* 107-02: the slider sets ALL storeys (also the rows of an existing storey table), like the height input of the BIM studio */}
               {/* 108-12 (finding 15b): differing storey heights are listed per storey; the slider then sets ALL storeys only after the
@@ -2124,7 +2153,7 @@ export default function MassingStudio({
             <KPI icon={Building2} label="Bebaut (BF)" value={`${Math.round(footArea).toLocaleString("de-DE")} m²`} tint="text-muted-foreground" />
             <KPI icon={Layers} label="GRZ" value={grz.toFixed(2)} sub={`${grz > 0.4 ? "über Regelwert 0,4" : "≤ 0,4 ok"} · auf ${flaechenQuelleText}`} tint="text-muted-foreground" />
             {/* 108-12 (finding 15c): the GFZ counts the full storeys only (BauNVO § 20 Abs. 3) - with a basement its area is named, it differs from the BGF */}
-            <KPI icon={Layers} label="GFZ" value={gfz.toFixed(2)} testid="ms-kpi-gfz"
+            <KPI icon={Layers} label={t("GFZ (Vollgeschosse)")} value={gfz.toFixed(2)} testid="ms-kpi-gfz" title={t(GFZ_BASIS_HINWEIS)}
               sub={`${gfz > 1.2 ? "hoch" : "moderat"} · auf ${flaechenQuelleText}${gfUntertitel ? ` · ${gfUntertitel}` : ""}`} tint="text-muted-foreground" />
             {/* 75-06 Task 5 (MS-06): envelope violation as a number — only when
                 an envelope exists; concave envelopes honestly without m². */}
@@ -2162,10 +2191,13 @@ export default function MassingStudio({
               tint={proportion.status === "gruen" ? "text-erfolg" : "text-amber-500"}
             />
             {/* 108-12 (finding 15c): BGF after DIN 277 over ALL storeys, basements included; without a basement the old value and no subtitle */}
-            <KPI icon={Building2} label="BGF" value={`${Math.round(bgfDin277).toLocaleString("de-DE")} m²`} tint="text-muted-foreground" testid="ms-kpi-bgf"
+            {/* run-B review (finding 1): both BGF figures, named the same way in every view (massing/bgfKennzahlen.js BGF_BEZEICHNUNG) */}
+            <KPI icon={Building2} label={t(BGF_BEZEICHNUNG.gesamt)} title={t(BGF_BEZEICHNUNG.gesamt)} value={`${Math.round(bgfDin277).toLocaleString("de-DE")} m²`} tint="text-muted-foreground" testid="ms-kpi-bgf"
               sub={flaechen.untergeschosse > 0
                 ? t("DIN 277, alle Geschosse · davon Untergeschoss {{ug}} m²").replace("{{ug}}", Math.round(flaechen.untergeschossFlaeche_m2).toLocaleString("de-DE"))
-                : undefined} />
+                : t("DIN 277, alle Geschosse · kein Untergeschoss")} />
+            <KPI icon={Building2} label={t(BGF_BEZEICHNUNG.oberirdisch)} title={t(BGF_BEZEICHNUNG.oberirdisch)} value={`${Math.round(bgf).toLocaleString("de-DE")} m²`} tint="text-muted-foreground" testid="ms-kpi-bgf-oberirdisch"
+              sub={t("Geschosse über Gelände · {{n}} Geschosse").replace("{{n}}", String(flaechen.geschosse))} />
             {/* 108-11: with the roof of the building model the ridge height, the eaves as second value */}
             <KPI
               icon={Ruler}
@@ -2203,7 +2235,7 @@ export default function MassingStudio({
                 tint={kpi.icon === "car" ? "text-slate-500" : "text-amber-500"}
               />
             ))}
-            <KPI icon={Home} label="Räume" value={zones.length} sub={`Σ ${Math.round(zonesArea).toLocaleString("de-DE")} m²`} tint="text-muted-foreground" />
+            <KPI icon={Home} label="Räume" value={zones.length} sub={`Σ ${Math.round(zonesArea).toLocaleString("de-DE")} m²`} tint="text-muted-foreground" testid="ms-kpi-raeume" />
             <KPI
               icon={Maximize2}
               label="Abstandsflächen (Studie)"

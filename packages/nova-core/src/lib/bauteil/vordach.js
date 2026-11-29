@@ -19,7 +19,8 @@
 // The wall is NOT cut and carries no opening for the fixing (overlay, like the dormers).
 //
 // In:  canopy record, built model (footprint), storey table.
-// Out: vordachBerechnen (boxes, plan outline, dimensions, checks), neuesVordach, quaderDreiecke.
+// Out: vordachBerechnen (boxes, plan outline, dimensions, checks), vordachImSchnitt (the same boxes in section A-A / B-B),
+//      neuesVordach, quaderDreiecke.
 
 import { huellKante } from "./gauben.js";
 import { elevationOf } from "./hoehen.js";
@@ -144,6 +145,34 @@ export function quaderDreiecke(p8) {
     pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z);
   }
   return pos;
+}
+
+/**
+ * The plate and the brackets of a canopy in a section (W-1118-29 follow-up: the canopy was missing in section and sheet). ONE
+ * projection for the screen section (BimPlan2D) and the sheet / DXF (vektorPlan.schnittGrafik), from the boxes of vordachBerechnen.
+ * The section plane is the one of referenz.modellImSchnitt: A-A ("x" / null) is the plane z = 0 with s = x, B-B ("z") the plane
+ * x = 0 with s = z (the model turned by x' = z, z' = −x).
+ * A box whose plan extent crosses the plane is cut (`geschnitten`); every other box is drawn as seen in elevation. [ASSUMED] like
+ * the roof faces in the section (dachGeometrie.dachAnsichtImSchnitt) the elevation does not ask on which side of the plane the box
+ * lies; way to a decided value: a viewing direction per section.
+ * @param {VordachErgebnis|VordachFehler|null|undefined} erg vordachBerechnen
+ * @param {"x"|"z"|null|undefined} achse section axis
+ * @returns {Array<{teil: "platte"|"konsole", geschnitten: boolean, s_von_m: number, s_bis_m: number, h_unten_m: number, h_oben_m: number}>}
+ *   empty for a failed canopy
+ */
+export function vordachImSchnitt(erg, achse) {
+  if (!erg || !erg.ok) return [];
+  const B = achse === "z";
+  const s = (/** @type {Pkt3} */ p) => (B ? p.z : p.x);
+  const quer = (/** @type {Pkt3} */ p) => (B ? -p.x : p.z);
+  const kasten = (/** @type {Pkt3[]} */ p8, /** @type {"platte"|"konsole"} */ teil) => {
+    const ss = p8.map(s), qs = p8.map(quer), hs = p8.map((p) => p.y);
+    return {
+      teil, geschnitten: Math.min(...qs) <= 1e-9 && Math.max(...qs) >= -1e-9,
+      s_von_m: r3(Math.min(...ss)), s_bis_m: r3(Math.max(...ss)), h_unten_m: r3(Math.min(...hs)), h_oben_m: r3(Math.max(...hs)),
+    };
+  };
+  return [kasten(erg.platte, "platte"), ...erg.konsolen.map((k) => kasten(k, "konsole"))];
 }
 
 /**

@@ -77,6 +77,22 @@ function zufall(seed) {
 const V3 = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => new THREE.Vector3(x, y, z);
 
 /**
+ * 108-03 follow-up: do the hull slabs of the built model reach the outer face of the facade? They do where the envelope build-up
+ * states neither a slab-edge shell nor an insulation layer (deckenRand.js: no inset) — then their edge stands in front of every
+ * floor-length window as a light band, and the picture leaves the slabs out. With an inset the slabs end inside the wall and are drawn.
+ * Storey slabs = no id (the base slab "-1" keeps the footprint by rule) and no collar-beam floor.
+ * @param {any} model built model (createBuildingModel: footprint, slabs[].polygon in m)
+ * @returns {boolean}
+ */
+export function huellDeckenBisAussen(model) {
+  const fp = Array.isArray(model?.footprint) ? model.footprint : [];
+  const decken = (Array.isArray(model?.slabs) ? model.slabs : []).filter((/** @type {any} */ sl) => sl.id === undefined && !sl.kehlbalkenlage && Array.isArray(sl.polygon));
+  if (fp.length < 3 || !decken.length) return false;
+  const breite = (/** @type {Array<{x: number}>} */ pts) => Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x));
+  return decken.some((/** @type {any} */ sl) => breite(sl.polygon) > breite(fp) - 1e-3);
+}
+
+/**
  * Builds the additions of the exposé picture (see file head).
  * @param {object} e
  * @param {any} e.model built model (footprint, storeys)
@@ -92,6 +108,7 @@ const V3 = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number}
  * @returns {{gruppe: THREE.Group, ersetzt: (ud: Record<string, any>) => boolean, frei: () => void}}
  */
 export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [], layer = null, moebel = [], customWalls = [], hoehe, mat }) {
+  const deckenWeg = huellDeckenBisAussen(model); // 108-03 follow-up, see there
   const L = layer || {};
   const gruppe = new THREE.Group();
   /** @type {THREE.BufferGeometry[]} */
@@ -584,10 +601,10 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
   return {
     gruppe,
     // Studio meshes the picture leaves out. What the group draws itself: the roof plane (now a body), the dormer roof faces and
-    // panes, the placed hull windows and doors. And the hull slabs: in the model they reach to the OUTER face of the facade
-    // (without an envelope build-up, 108-03 follow-up), so their edge stands in front of every floor-length window as a light
-    // band; from outside they are otherwise invisible.
-    ersetzt: (ud) => ud?.kind === "slab" || (dachGebaut && (ud?.kind === "globalroof" || (ud?.kind === "gaube" && ud?.teil === "dach")))
+    // panes, the placed hull windows and doors. And the hull slabs, but only where they reach the OUTER face of the facade
+    // (huellDeckenBisAussen: envelope without slab-edge shell or insulation, 108-03) — their edge would stand in front of every
+    // floor-length window as a light band; with an inset they end inside the wall and stay in the picture.
+    ersetzt: (ud) => (deckenWeg && ud?.kind === "slab") || (dachGebaut && (ud?.kind === "globalroof" || (ud?.kind === "gaube" && ud?.teil === "dach")))
       || (ud?.kind === "gaube" && ud?.teil === "fenster") || (ud?.layer === "openings" && ud?.scope === "env" && (ud?.kind === "window" || ud?.kind === "door")),
     frei: () => { geos.forEach((g) => g.dispose()); gruppe.traverse((/** @type {any} */ o) => { o.customDepthMaterial?.dispose?.(); }); },
   };

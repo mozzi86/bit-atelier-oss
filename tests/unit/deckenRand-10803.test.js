@@ -43,3 +43,49 @@ describe("108-03 deckenRand", () => {
     void createBuildingModel;
   });
 });
+
+// 108-03 follow-up (user 23.11.2026, BV03): monolithic masonry has no insulation layer — the slab ends behind a slab-edge shell
+// (Deckenrandschale + Dämmstreifen). Build-up "Ziegel 36,5 dämmgefüllt": Außenputz 20 + Hochlochziegel dämmgefüllt 365 + Innenputz 15,
+// deckenrand_m 0.12 → slab 11.40 − 2 × 0.12 = 11.16 m wide, as with the cavity wall.
+describe("108-03 Deckenrandschale (monolithic masonry)", () => {
+  const MONO = { id: "p-mono", name: "Ziegel 36,5 dämmgefüllt", deckenrand_m: 0.12, skins: [
+    { name: "Außenputz", material: "kalkputz", thickness: 20 },
+    { name: "Hochlochziegel dämmgefüllt", material: "hlz", thickness: 365, schicht: "Mauerwerk" },
+    { name: "Innenputz", material: "gipsputz", thickness: 15 },
+  ] };
+  it("a filled brick is no insulation layer (the name says 'dämmgefüllt'), a real insulation layer still is", () => {
+    nah(daemmstaerke_m(MONO), 0, "filled brick");
+    nah(daemmstaerke_m({ skins: [{ name: "Ziegel mit Dämmfüllung", thickness: 365 }] }), 0, "brick with filling");
+    nah(daemmstaerke_m({ skins: [{ name: "Holzfaserdämmplatte", thickness: 60 }] }), 0.06, "insulation board");
+  });
+  it("deckenUmriss takes the slab-edge shell of the build-up; an explicit shell wins over the insulation layers", () => {
+    const u = deckenUmriss(EFH_108.footprintM, MONO);
+    nah(u.einzug_m, 0.12, "shell");
+    assert.deepEqual(u.polygon[0], { x: -5.58, z: -4.98 });
+    nah(deckenUmriss(EFH_108.footprintM, { ...compositeById("cavity"), deckenrand_m: 0.08 }).einzug_m, 0.08, "explicit wins");
+    nah(deckenUmriss(EFH_108.footprintM, { ...MONO, deckenrand_m: 0 }).einzug_m, 0, "0 = none");
+    nah(deckenUmriss(EFH_108.footprintM, { ...MONO, deckenrand_m: 0.5 }).einzug_m, 0.4, "capped at the wall thickness");
+  });
+});
+
+describe("108-03 follow-up: section and exposé read the inset slab", () => {
+  it("schnittGrafik: with an inset the ceiling ends 0.12 m inside the outer face on both axes; without, it spans the footprint", async () => {
+    const { schnittGrafik } = await import("@designer/lib/vektorPlan.js");
+    const spanne = (/** @type {any} */ m, /** @type {"x"|"z"} */ achse) => {
+      const decken = schnittGrafik({ model: m, storeyHeight: 2.9, achse }).elemente.filter((/** @type {any} */ e) => e.ebene === "decke");
+      return decken.map((/** @type {any} */ e) => [Math.min(...e.pts.map((/** @type {any} */ p) => p.x)), Math.max(...e.pts.map((/** @type {any} */ p) => p.x))]);
+    };
+    const mit = spanne(efhModell({ wallComposite: "cavity" }), "x");
+    assert.ok(mit.some(([a, b]) => Math.abs(a + 5.58) < 1e-6 && Math.abs(b - 5.58) < 1e-6), JSON.stringify(mit));
+    assert.ok(mit.some(([a, b]) => Math.abs(a + 5.7) < 1e-6 && Math.abs(b - 5.7) < 1e-6), "base slab keeps the footprint");
+    const mitB = spanne(efhModell({ wallComposite: "cavity" }), "z");
+    assert.ok(mitB.some(([a, b]) => Math.abs(a + 4.98) < 1e-6 && Math.abs(b - 4.98) < 1e-6), JSON.stringify(mitB));
+    for (const [a, b] of spanne(efhModell(), "x")) { nah(a, -5.7, "no inset from"); nah(b, 5.7, "no inset to"); }
+  });
+  it("huellDeckenBisAussen: true without build-up (picture leaves the slabs out), false with the inset", async () => {
+    const { huellDeckenBisAussen } = await import("@designer/lib/exposeSzene.js");
+    assert.equal(huellDeckenBisAussen(efhModell()), true);
+    assert.equal(huellDeckenBisAussen(efhModell({ wallComposite: "cavity" })), false);
+    assert.equal(huellDeckenBisAussen(null), false);
+  });
+});

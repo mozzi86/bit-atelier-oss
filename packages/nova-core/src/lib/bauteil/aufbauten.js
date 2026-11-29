@@ -208,7 +208,7 @@ let projektAufbautenQuelle = null;
  * usable layer is dropped. Missing colour/hatch/AVA bucket come from the material, a function or priority outside its range is
  * dropped (the layer then gets a proposal). Pure.
  * @param {any} layer stored fachlayer value (null/undefined = none)
- * @returns {Array<{id: string, name: string, rw?: number, skins: Skin[]}>} composites, skins in mm
+ * @returns {Array<{id: string, name: string, rw?: number, deckenrand_m?: number, skins: Skin[]}>} composites, skins in mm (deckenrand_m in m)
  */
 export function normalisiereProjektAufbauten(layer) {
   const roh = layer && typeof layer === "object" && layer.aufbauten && typeof layer.aufbauten === "object" ? layer.aufbauten : {};
@@ -231,7 +231,9 @@ export function normalisiereProjektAufbauten(layer) {
       skins.push(skin);
     }
     if (!skins.length) continue;
-    aus.push({ id, name: typeof e.name === "string" && e.name ? e.name : id, ...(Number.isFinite(e.rw) ? { rw: e.rw } : {}), skins });
+    // 108-03 follow-up: slab-edge shell in m (Deckenrandschale + insulation strip), where the slab ends — see deckenRand.deckenEinzug_m
+    const rand = typeof e.deckenrand_m === "number" && Number.isFinite(e.deckenrand_m) && e.deckenrand_m >= 0 ? { deckenrand_m: e.deckenrand_m } : {};
+    aus.push({ id, name: typeof e.name === "string" && e.name ? e.name : id, ...(Number.isFinite(e.rw) ? { rw: e.rw } : {}), ...rand, skins });
   }
   return aus;
 }

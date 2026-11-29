@@ -117,8 +117,8 @@ export function baukoerperKennwerte(b, parcel) {
  * Echte Parzelle: assumed:false, source:"gezeichnet" und EXPLIZITER Maßstab
  * m_per_px (1,25) — metersPerPixel leitet den Maßstab sonst aus der Bbox-Breite
  * ab und unterstellt 1000 m Kantenlänge, was nur fürs generische Quadrat galt.
- * Punkte werden wie im Bestand (SiteDesigner.closeDraft) auf ganze Canvas-Px
- * gerundet (1 px ≙ 1,25 m).
+ * Punkte werden auf 0,01 Canvas-Px gerundet (wie SiteDesigner.parcelSetzen; vorher ganze Px =
+ * 1,25 m, das verschob die Fläche kleiner Grundstücke).
  *
  * Generisches Quadrat (72-01 A-2): trägt JETZT ebenfalls ein explizites
  * m_per_px — die Canvas-Kante bleibt SITE_EDGE_PX (800 px), aber der Maßstab
@@ -136,7 +136,9 @@ export function buildSiteParcel(parcelRingLngLat, lat, lng, projekt = null) {
       assumed: false,
       source: "gezeichnet",
       m_per_px: DEFAULT_METERS_PER_PIXEL,
-      points: drawn.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
+      // fix/projekt-daten-sync: 0.01 canvas units like SiteDesigner.parcelSetzen — whole units (1.25 m) moved the
+      // area of a small plot by up to tens of m², see @designer/lib/grundstuecksFlaeche.
+      points: drawn.map((p) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 })),
     };
   }
   // KEINE Katasterfläche — Startquadrat aus der Gebäudefläche des Projekts

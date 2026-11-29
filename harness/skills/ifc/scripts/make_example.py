@@ -102,10 +102,6 @@ def deterministic_guids() -> Iterator[None]:
         ifcopenshell.guid.new = original
 
 
-# Decimals kept for IfcDirection ratios (see ModelBuilder.normalize).
-DIRECTION_DIGITS = 12
-
-
 def matrix(x: float = 0.0, y: float = 0.0, z: float = 0.0,
            direction: tuple[float, float, float] = (1.0, 0.0, 0.0)) -> np.ndarray:
     """4x4 placement matrix: local +X along `direction`, +Z up, origin at (x,y,z)."""
@@ -367,9 +363,15 @@ class ModelBuilder:
         )
 
         pitch = math.radians(ROOF_PITCH_DEG)
-        rafter = RIDGE_Y / math.cos(pitch)   # true length along the slope
+        # libm differs between Linux and macOS in the last ulp of cos/sin/tan,
+        # which broke the byte-for-byte drift test in CI. Rounding to 12
+        # decimals (far below construction tolerance, 1e-12 m) makes the
+        # output identical on every platform.
+        cos_p = round(math.cos(pitch), 12)
+        sin_p = round(math.sin(pitch), 12)
+        rafter = round(RIDGE_Y / cos_p, 12)   # true length along the slope, metres
         # H-5: extension so the upper faces meet on the ridge axis (see above).
-        ridge_ext = ROOF_THICKNESS * math.tan(pitch)
+        ridge_ext = round(ROOF_THICKNESS * round(math.tan(pitch), 12), 12)
         panel_length = rafter + ridge_ext
         panel_area = panel_length * LENGTH
         eave_z = 2 * STOREY_HEIGHT
@@ -379,7 +381,6 @@ class ModelBuilder:
         # add_slab_representation's x_angle only tilts the extrusion direction,
         # not the surface, so it cannot produce a pitched roof.
         # Ridge runs east-west at y = RIDGE_Y, so the panels face south and north.
-        cos_p, sin_p = math.cos(pitch), math.sin(pitch)
         for name, origin, x_axis, y_axis in (
             ("Dachflaeche-Sued", (LENGTH, 0.0, eave_z), (0.0, cos_p, sin_p), (-1.0, 0.0, 0.0)),
             ("Dachflaeche-Nord", (0.0, WIDTH, eave_z), (0.0, -cos_p, sin_p), (1.0, 0.0, 0.0)),
@@ -595,16 +596,6 @@ class ModelBuilder:
                         setattr(rel, attr, tuple(sorted(value, key=lambda e: e.GlobalId)))
         for assignment in f.by_type("IfcUnitAssignment"):
             assignment.Units = tuple(sorted(assignment.Units, key=lambda u: str(u)))
-        # Direction ratios come out of ifcopenshell's placement code, which divides by
-        # np.linalg.norm — a SIMD/BLAS kernel chosen per CPU. The last bit of a tilted
-        # axis (roof panels) therefore differed between machines and CI runners, and
-        # with it the bytes of efh.ifc (drift guard in tests/test_ifc_example.py).
-        # Rounding to DIRECTION_DIGITS decimals removes that noise; the ratios stay
-        # unit length far below any modelling tolerance.
-        for direction in f.by_type("IfcDirection"):
-            direction.DirectionRatios = tuple(
-                round(r, DIRECTION_DIGITS) + 0.0 for r in direction.DirectionRatios
-            )
 
     def freeze_header(self, filename: str) -> None:
         """Fixed header values — without this every write would differ."""

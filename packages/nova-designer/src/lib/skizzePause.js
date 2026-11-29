@@ -58,7 +58,7 @@ export function planAusDatensatz(satz) {
     model, storeyHeight, geschosse: satz.geschosse || null,
     customWalls: satz.customWalls || [], customColumns: satz.customColumns || [], customSlabs: satz.customSlabs || [],
     customRoofs: satz.customRoofs || [], zones: satz.customZones || [], customWindows: satz.customWindows || [],
-    envOpenings: satz.envOpenings || [], customStairs: satz.customStairs || [], gauben: satz.gauben || [],
+    envOpenings: satz.envOpenings || [], customStairs: satz.customStairs || [], gauben: satz.gauben || [], vordaecher: satz.vordaecher || [],
     dachform: satz.dachform || "flach", dachneigung: satz.dachneigung ?? 30,
   };
 }
@@ -66,7 +66,7 @@ export function planAusDatensatz(satz) {
 /**
  * The underlays of a project: one floor plan per storey (lowest first) and the sections A-A and B-B.
  * @param {any} plan read model (planAusDatensatz): model, customWalls, customColumns, customSlabs, customRoofs, zones,
- *   customWindows, envOpenings, customStairs, gauben, dachform, dachneigung (degrees), geschosse, storeyHeight (m)
+ *   customWindows, envOpenings, customStairs, gauben, vordaecher, dachform, dachneigung (degrees), geschosse, storeyHeight (m)
  * @returns {Pause[]} empty without a footprint
  */
 export function transparenzPausen(plan) {
@@ -84,13 +84,15 @@ export function transparenzPausen(plan) {
       customWalls: plan.customWalls || [], customColumns: plan.customColumns || [], customSlabs: plan.customSlabs || [],
       customRoofs: plan.customRoofs || [], customZones: plan.zones || [], customWindows: plan.customWindows || [],
       envOpenings: plan.envOpenings || [], customStairs: plan.customStairs || [], gauben: plan.gauben || [],
+      vordaecher: plan.vordaecher || [], // W-1118-29: canopy outline, as on the sheet
       dach: dachOk, geschosse: plan.geschosse || null,
     });
     out.push({ id: `grundriss:${level}`, art: "grundriss", geschoss: st.name || String(level), ...grafikZuPause(grafik) });
   }
   // both section axes of the studio: A-A (cut along x) and B-B (model turned, cut along z — the gable profile of a gable roof)
   for (const [id, name, achse] of /** @type {Array<[string, string, "x"|"z"]>} */ ([["schnitt", "A-A", "x"], ["schnitt-b", "B-B", "z"]])) {
-    const schnitt = schnittGrafik({ model, storeyHeight: plan.storeyHeight || 3, sw: true, massstab: 100, dach: dachOk, achse });
+    const schnitt = schnittGrafik({ model, storeyHeight: plan.storeyHeight || 3, sw: true, massstab: 100, dach: dachOk, achse,
+      vordaecher: plan.vordaecher || [], geschosse: plan.geschosse || null }); // W-1118-29: canopy in the section, as on the sheet
     out.push({ id, art: "schnitt", geschoss: name, ...grafikZuPause(schnitt) });
   }
   return out.filter((p) => p.linien.length);

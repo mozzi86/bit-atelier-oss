@@ -288,6 +288,29 @@ export const WERKSTATT_TYPEN = [
       R("Flur", ART.flur, 5, 10, false),
     ],
   },
+  // --- Gruppe "haus" — run-B review (finding 3) ---------------------------------
+  // Room programme of a single-family house over two storeys, split by tesselierung.hausGeschossProgramm: ground floor =
+  // living/dining, kitchen, utility room (HWR), the smaller bath (guest WC), hall + stair; upper floor = the bedrooms, the main bath, hall +
+  // stair. [ASSUMED] office rules of thumb (areas are ratios for the slicing, the footprint sets the real size); a basement
+  // (storage/technical) is not part of the programme — the cellar planning (keller.js) is a separate, optional step.
+  {
+    key: "efh-haus", name: "Einfamilienhaus (Regelgrundriss)", gruppe: "haus",
+    nutzung: "wohnen", zimmer: 4,
+    flaeche_m2: 140, min_m2: 110, max_m2: 180,
+    balkon: { anzahl: 0, m2: 0 },
+    raumartSchall: "wohnen",
+    raumprogramm: [
+      R("Wohnen/Essen", ART.aufenthalt, 30, 40, true),
+      R("Küche", ART.kueche, 10, 14, false),
+      R("HWR", ART.abstell, 6, 9, false), // Hauswirtschaftsraum; the short name fits the 2-m room label on the plan
+      R("Gäste-WC", ART.sanitaer, 2, 3, false),
+      R("Eltern", ART.aufenthalt, 13, 16, true),
+      R("Kind 1", ART.aufenthalt, 12, 15, true),
+      R("Kind 2", ART.aufenthalt, 12, 15, true),
+      R("Bad", ART.sanitaer, 8, 10, false),
+      R("Flur", ART.flur, 6, 10, false),
+    ],
+  },
 ];
 
 // --- validiereTyp -------------------------------------------------------------

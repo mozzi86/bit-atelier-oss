@@ -3,6 +3,7 @@
 // Raumprogramm, Machbarkeit und Kosten lesen/schreiben hier — „alles ist verbunden".
 import { useSyncExternalStore } from "react";
 import { footprintQuelleGezeichnet } from "./footprintQuelle.js";
+import { bgfAusProgramm } from "./massing/bgfKennzahlen.js";
 import { elevationOf, geschosseAus, okfObersterGeschoss, patchAlleGeschosshoehen, patchGeschosshoehe } from "./bauteil/hoehen.js";
 
 // footprintM: zentriertes Meter-Polygon [{x,z}] oder null (=> Default 20×14).
@@ -100,7 +101,10 @@ export function programMetrics(s) {
   const height = Array.isArray(s?.geschosse) && s.geschosse.length ? elevationOf(storeys, geschosseAus(s)) : storeys * storeyHeight;
   // OKF of the top storey (m): 107-02 review fix, was `(storeys − 1) × storeyHeight` inline in the planners and ignored the table
   const okf_m = okfObersterGeschoss(storeys, geschosseAus(s));
-  return { footArea, storeys, storeyHeight, bgf, ngf, height, okf_m };
+  // run-B review (finding 1): both BGF figures from the ONE calculation (massing/bgfKennzahlen.js) — bgfOberirdisch = bgf (above
+  // ground), bgfGesamt = DIN 277 incl. basements; every view labels them with BGF_BEZEICHNUNG.
+  const b = bgfAusProgramm(s);
+  return { footArea, storeys, storeyHeight, bgf, ngf, height, okf_m, bgfOberirdisch: bgf, bgfGesamt: b.gesamt_m2, untergeschosse: b.untergeschosse };
 }
 
 // Einheiten (Längen). Faktor von Metern + Nachkommastellen + Suffix.

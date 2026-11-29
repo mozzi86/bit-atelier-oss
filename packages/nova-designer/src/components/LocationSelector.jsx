@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
-import { TERRAIN_SOURCE, footprintToGeoJson, osmBuildingsToGeoJson, canvasPointToLngLat } from "@designer/lib/maplibreStyles";
+import { TERRAIN_SOURCE, footprintToGeoJson, osmBuildingsToGeoJson } from "@designer/lib/maplibreStyles";
 import { draftToGeoJson } from "@designer/lib/mapDraw";
-import { buildSiteParcel } from "@designer/lib/siteParcel";
-import { polygonAreaM2 } from "@core/lib/geo";
+import { parzelleAlsRing, standortParzellenVorschau, ringFuerUebernahme, massgeblicheFlaeche, massgeblichQuelleText } from "@designer/lib/grundstuecksFlaeche";
+import MassgeblicheFlaeche from "./MassgeblicheFlaeche";
 import { useOsmBuildings } from "@designer/lib/useOsmBuildings";
 import MapLibreMap from "./MapLibreMap";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/card";
@@ -18,7 +18,10 @@ import {
   SelectValue,
 } from "@core/components/ui/select";
 import { MapPin, ArrowRight, PenTool, Check, X, Undo2 } from "lucide-react";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_DATEN_SYNC } from "@core/lib/i18nTeile/projekt-daten-sync.js"; // lazy part (plot area texts)
+
+englischErgaenzen(EN_DATEN_SYNC);
 
 const PRESETS = [
   { label: "Nürnberg", lat: 49.4521, lng: 11.0767 },
@@ -48,11 +51,13 @@ function gespeicherterRing(complexData, ankerRef) {
   const p = complexData?.site_parcel, l = complexData?.location;
   if (!p || p.source !== "gezeichnet" || !Array.isArray(p.points) || p.points.length < 3 || typeof l?.lat !== "number") return [];
   ankerRef.current = { lat: l.lat, lng: l.lng };
-  return p.points.map((q) => /** @type {[number, number]} */ (canvasPointToLngLat(q, l.lat, l.lng, Number(p.m_per_px) > 0 ? Number(p.m_per_px) : undefined)));
+  return parzelleAlsRing(p, l);
 }
 
-export default function LocationSelector({ complexData, onLocationChange, onNameChange, projekt = null }) {
+// fix/projekt-daten-sync: onMassgeblichChange(record|null) stores the authoritative plot area (grundstueck_massgeblich).
+export default function LocationSelector({ complexData, onLocationChange, onNameChange, projekt = null, onMassgeblichChange = null }) {
   const { t } = useI18n();
+  const massgeblich = massgeblicheFlaeche(complexData);
   const init = complexData?.location;
   // 72-01 A-10 (Befund N-11): Projektdaten vorbefüllen, damit der Nutzer
   // Name/Standort nicht doppelt tippt. Projekt-Location ist Freitext („Stadt,
@@ -95,7 +100,15 @@ export default function LocationSelector({ complexData, onLocationChange, onName
   // the ring lived only in this component and was gone after a tab switch; "Standort übernehmen" then
   // had nothing to keep. A generic (estimated) parcel is not shown as a drawing.
   const ankerRef = useRef(/** @type {{lat: number, lng: number}|null} */ (null));
-  const [parcelRing, setParcelRing] = useState(() => gespeicherterRing(complexData, ankerRef));
+  // fix/projekt-daten-sync: the ring loaded from the saved parcel (identity). While parcelRing IS this array the map shows the
+  // stored plot unchanged — its area is the stored one and "Standort übernehmen" keeps the plot instead of re-deriving it.
+  const gespeicherterRingRef = useRef(/** @type {Array<[number, number]>|null} */ (null));
+  const ringLaden = () => {
+    const r = gespeicherterRing(complexData, ankerRef);
+    gespeicherterRingRef.current = r.length ? r : null;
+    return r;
+  };
+  const [parcelRing, setParcelRing] = useState(ringLaden);
   const [drawing, setDrawing] = useState(false);
   const drawingRef = useRef(false);
   drawingRef.current = drawing;
@@ -190,7 +203,7 @@ export default function LocationSelector({ complexData, onLocationChange, onName
   // The saved parcel may arrive after mount (record loads asynchronously): adopt it while nothing is drawn.
   useEffect(() => {
     if (drawingRef.current) return;
-    setParcelRing((cur) => (cur.length ? cur : gespeicherterRing(complexData, ankerRef)));
+    setParcelRing((cur) => (cur.length ? cur : ringLaden()));
   }, [complexData?.site_parcel, complexData?.location?.lat, complexData?.location?.lng]);
 
   // Zeichen-Klicks (volle Präzision über das Map-Event; onPick ist derweil stumm).
@@ -308,13 +321,12 @@ export default function LocationSelector({ complexData, onLocationChange, onName
 
   // Fertig gezeichnete Parzelle (offener [lng,lat]-Ring) — null solange gezeichnet wird.
   const fertigeParzelle = !drawing && parcelRing.length >= 3 ? parcelRing : null;
-  // m²-Vorschau über dieselbe Fabrik, die auch die Übernahme nutzt (Maßstab m_per_px).
-  const parzelleM2 = fertigeParzelle
-    ? (() => {
-        const p = buildSiteParcel(fertigeParzelle, lat, lng);
-        return polygonAreaM2(p.points, p);
-      })()
-    : 0;
+  // fix/projekt-daten-sync: the unchanged saved ring shows the STORED area (same value as Baufeld-Planung and Massing); a
+  // newly drawn ring shows its own area next to the stored one, so the person sees the difference before replacing the plot.
+  const ringGespeichert = !!fertigeParzelle && fertigeParzelle === gespeicherterRingRef.current;
+  const vorschau = fertigeParzelle
+    ? standortParzellenVorschau({ ring: fertigeParzelle, ringGespeichert, parcel: complexData?.site_parcel ?? null, ort: { lat, lng } })
+    : null;
 
   const apply = () => {
     onNameChange?.(name);
@@ -326,7 +338,7 @@ export default function LocationSelector({ complexData, onLocationChange, onName
       { lat, lng, address: address || `${lat}, ${lng}` },
       +zoom.toFixed(2),
       style,
-      fertigeParzelle
+      ringFuerUebernahme(fertigeParzelle, ringGespeichert)
     );
   };
 
@@ -411,6 +423,7 @@ export default function LocationSelector({ complexData, onLocationChange, onName
               </Button>
             ))}
           </div>
+          {onMassgeblichChange && <MassgeblicheFlaeche complexData={complexData} onChange={onMassgeblichChange} />}
           <Button onClick={apply} className="w-full bg-primary hover:bg-primary/90">
             Standort übernehmen & Gelände generieren <ArrowRight className="w-4 h-4 ml-2" />
           </Button>
@@ -507,10 +520,19 @@ export default function LocationSelector({ complexData, onLocationChange, onName
               Eckpunkte sind nachziehbar. Mit „Fertig" abschließen.
             </div>
           )}
-          {fertigeParzelle && (
-            <div className="absolute bottom-2 left-2 z-10 rounded bg-amber-50/95 border border-amber-200 px-2 py-1 text-[11px] text-amber-800 shadow">
-              Gezeichnete Parzelle: <b>{parzelleM2.toLocaleString("de-DE")} m²</b> — wird mit
-              „Standort übernehmen" als echtes Grundstück gesetzt (statt 1.000-m-Quadrat).
+          {vorschau && ringGespeichert && (
+            <div className="absolute bottom-2 left-2 z-10 rounded bg-card/95 border border-border px-2 py-1 text-[11px] text-foreground shadow" data-testid="ls-parzelle-flaeche" data-m2={vorschau.m2}>
+              {massgeblich
+                ? <>{t("Gezeichnete Parzelle")}: <b>{vorschau.m2.toLocaleString("de-DE")} m²</b> · {t("maßgeblich")}: <b>{massgeblich.m2.toLocaleString("de-DE")} m²</b> ({massgeblichQuelleText(massgeblich)})</>
+                : <>{t("Gespeichertes Grundstück")}: <b>{vorschau.m2.toLocaleString("de-DE")} m²</b> — {t("dieselbe Fläche wie Baufeld-Planung und Massing")}</>}
+            </div>
+          )}
+          {vorschau && !ringGespeichert && (
+            <div className="absolute bottom-2 left-2 z-10 rounded bg-warnung-flaeche/95 border border-warnung-rand px-2 py-1 text-[11px] text-warnung shadow" data-testid="ls-parzelle-flaeche" data-m2={vorschau.m2}>
+              {t("Neu gezeichnete Parzelle")}: <b>{vorschau.m2.toLocaleString("de-DE")} m²</b>
+              {vorschau.gespeichertM2 != null
+                ? <> · {t("gespeichert")}: <b>{vorschau.gespeichertM2.toLocaleString("de-DE")} m²</b> — {t("„Standort übernehmen“ ersetzt das gespeicherte Grundstück, ✕ verwirft die Zeichnung.")}</>
+                : <> — {t("wird mit „Standort übernehmen“ als Grundstück gesetzt.")}</>}
             </div>
           )}
         </div>

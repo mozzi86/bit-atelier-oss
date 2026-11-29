@@ -13,12 +13,14 @@
 // Massing-Studio uses). Pure module, no DOM.
 
 import { abstandsStreifen, dichte, konvexUeberlappen, polyFlaeche, punktInPoly } from "./baurecht.js";
-import { reihenFaktoren, ohneGuid } from "./massingModell.js"; // 107-07: the shared array core of typed "*n" / "/n"; 107-08: copies without stored guid
+import { reihenFaktoren, ohneGuid } from "./massingModell.js";
+import { grenzbebauungPruefen } from "./grenzbebauung.js"; // fix/projekt-daten-sync: BayBO Art. 6 Abs. 7 privilege // 107-07: the shared array core of typed "*n" / "/n"; 107-08: copies without stored guid
 
 /**
  * @typedef {{x: number, y: number}} P
- * @typedef {{id: string, cx: number, cy: number, breite: number, tiefe: number, drehung: number, geschosse: number}} Block
- *   centre / size in site metres, rotation in degrees, storeys
+ * @typedef {{id: string, cx: number, cy: number, breite: number, tiefe: number, drehung: number, geschosse: number, rolle?: string, wandhoehe?: number}} Block
+ *   centre / size in site metres, rotation in degrees, storeys; optional role ("garage" | "carport" | "nebenanlage" — may be
+ *   privileged, ./grenzbebauung.js) and mean wall height in m (stored as rolle / wandhoehe_m, only present when set)
  * @typedef {{a: P, b: P, abstaende?: number[], art?: string}} FangSegment
  *   snap target edge in metres; `abstaende` = distances (m) the moved corner may keep from the line
  */
@@ -36,7 +38,7 @@ const normWinkel = (w) => ((w % 360) + 360) % 360;
 
 /**
  * Stored building (canvas units) → Block in metres.
- * @param {{id: string, x: number, y: number, width: number, height: number, floors?: number, drehung_grad?: number}} b
+ * @param {{id: string, x: number, y: number, width: number, height: number, floors?: number, drehung_grad?: number, rolle?: string|null, wandhoehe_m?: number|null}} b
  * @param {number} mpp metres per canvas unit (site_parcel.m_per_px)
  * @returns {Block}
  */
@@ -48,6 +50,8 @@ export function alsBlock(b, mpp) {
     breite: w * mpp, tiefe: h * mpp,
     drehung: zahl(b.drehung_grad),
     geschosse: Math.max(1, zahl(b.floors) || 1),
+    ...(b.rolle ? { rolle: String(b.rolle) } : {}),
+    ...(Number(b.wandhoehe_m) > 0 ? { wandhoehe: Number(b.wandhoehe_m) } : {}),
   };
 }
 
@@ -344,6 +348,17 @@ export function fangKorrektur(punkte, ziele, fang) {
   return { dx, dy, ziel: k2 ? `${k1.ziel}+${k2.ziel}` : k1.ziel };
 }
 
+/** Distance of a point to the polygon boundary, m. */
+function randAbstand(/** @type {P} */ p, /** @type {P[]} */ g) {
+  let d = Infinity;
+  for (let i = 0; i < g.length; i++) {
+    const a = g[i], b = g[(i + 1) % g.length], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+    d = Math.min(d, Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)));
+  }
+  return d;
+}
+
 /**
  * Check after each move (95-06): GRZ/GFZ over all blocks, and per block: outside the plot,
  * overlapping another block, setback strip leaving the plot, setback strip on another block or
@@ -352,33 +367,43 @@ export function fangKorrektur(punkte, ziele, fang) {
  * Massing-Studio defaults. Overlapping footprints are NOT subtracted from the GRZ — they are
  * reported as a conflict instead.
  * @param {Block[]} bloecke
- * @param {{grenze?: P[]|null, faktor?: number, min?: number, geschossHoehe?: number, zusatz?: {grundflaeche?: number, bgf?: number}|null}} [opt]
+ * fix/projekt-daten-sync: blocks with a privileged role (garage / carport / nebenanlage) that meet BayBO Art. 6 Abs. 7
+ * (./grenzbebauung.js) have no own setback strips and may stand in other blocks' strips; one that exceeds a limit is
+ * checked like any block and carries the reason in `privileg`. `grundstueckM2` = authoritative plot area (wins over the
+ * polygon area for GRZ/GFZ; the polygon still decides what is "outside").
+ * @param {{grenze?: P[]|null, faktor?: number, min?: number, geschossHoehe?: number, zusatz?: {grundflaeche?: number, bgf?: number}|null, grundstueckM2?: number|null}} [opt]
  *   grenze = plot polygon in metres; zusatz = extra footprint / BGF in m² (bars of the site plan, 101-04)
- * @returns {{grundflaeche: number, bgf: number, grundstueck: number, grz: number, gfz: number, grzUeber: boolean, gfzHoch: boolean, je: Record<string, {streifen: Array<{pts: P[], conflict: boolean|null, depth: number}>, ausserhalb: boolean, grenzKonflikt: boolean, ueberlappt: string[], abstandZu: string[]}>, konflikte: number, pruefbar: boolean}}
+ * @returns {{grundflaeche: number, bgf: number, grundstueck: number, grz: number, gfz: number, grzUeber: boolean, gfzHoch: boolean, je: Record<string, {streifen: Array<{pts: P[], conflict: boolean|null, depth: number}>, ausserhalb: boolean, grenzKonflikt: boolean, ueberlappt: string[], abstandZu: string[], privileg: import("./grenzbebauung.js").Privileg|null}>, konflikte: number, pruefbar: boolean, grenzbebauung: {summeJeGrenze: Record<string, number>, gesamt_m: number}}}
  */
-export function pruefen(bloecke, { grenze = null, faktor = 0.4, min = 3, geschossHoehe = GESCHOSS_HOEHE_M, zusatz = null } = {}) {
+export function pruefen(bloecke, { grenze = null, faktor = 0.4, min = 3, geschossHoehe = GESCHOSS_HOEHE_M, zusatz = null, grundstueckM2 = null } = {}) {
   const pruefbar = Array.isArray(grenze) && grenze.length >= 3;
   const poly = Object.fromEntries(bloecke.map((k) => [k.id, ecken(k)]));
-  const streifen = Object.fromEntries(bloecke.map((k) => [k.id, abstandsStreifen(poly[k.id], k.geschosse * geschossHoehe, { faktor, min, grenze: pruefbar ? grenze : null })]));
+  const streifenRoh = Object.fromEntries(bloecke.map((k) => [k.id, abstandsStreifen(poly[k.id], (k.wandhoehe ?? k.geschosse * geschossHoehe), { faktor, min, grenze: pruefbar ? grenze : null })]));
+  const privileg = grenzbebauungPruefen({ bloecke, streifen: streifenRoh, grenze: pruefbar ? grenze : null, geschossHoehe });
+  const frei = (/** @type {string} */ id) => privileg.je[id]?.privilegiert === true;
+  // a privileged block keeps no setback area of its own (Art. 6 Abs. 7 S. 1)
+  const streifen = Object.fromEntries(bloecke.map((k) => [k.id, frei(k.id) ? [] : streifenRoh[k.id]]));
   /** @type {Record<string, any>} */
   const je = {};
   let konflikte = 0;
   for (const k of bloecke) {
-    const ausserhalb = pruefbar ? poly[k.id].some((p) => !punktInPoly(p, /** @type {P[]} */ (grenze))) : false;
+    // fix/projekt-daten-sync: a corner ON the boundary (within 1 cm, e.g. a border garage) is on the plot, not outside
+    const ausserhalb = pruefbar ? poly[k.id].some((p) => !punktInPoly(p, /** @type {P[]} */ (grenze)) && randAbstand(p, /** @type {P[]} */ (grenze)) > 0.01) : false;
     const grenzKonflikt = streifen[k.id].some((s) => s.conflict === true);
     const ueberlappt = [], abstandZu = [];
     for (const o of bloecke) {
       if (o.id === k.id) continue;
       if (konvexUeberlappen(poly[k.id], poly[o.id])) { ueberlappt.push(o.id); continue; }
+      if (frei(o.id)) continue; // allowed inside setback areas (Art. 6 Abs. 3 Nr. 3)
       const trifft = streifen[k.id].some((s) => konvexUeberlappen(s.pts, poly[o.id]) || streifen[o.id].some((t) => konvexUeberlappen(s.pts, t.pts)));
       if (trifft) abstandZu.push(o.id);
     }
     if (ausserhalb || grenzKonflikt || ueberlappt.length || abstandZu.length) konflikte++;
-    je[k.id] = { streifen: streifen[k.id], ausserhalb, grenzKonflikt, ueberlappt, abstandZu };
+    je[k.id] = { streifen: streifen[k.id], ausserhalb, grenzKonflikt, ueberlappt, abstandZu, privileg: privileg.je[k.id] ?? null };
   }
   // 101-04: bars / perimeter blocks of the site plan count into GRZ/GFZ (no setback check for them yet).
   const grundflaeche = bloecke.reduce((s, k) => s + k.breite * k.tiefe, 0) + (Number(zusatz?.grundflaeche) || 0);
   const bgf = bloecke.reduce((s, k) => s + k.breite * k.tiefe * k.geschosse, 0) + (Number(zusatz?.bgf) || 0);
-  const grundstueck = pruefbar ? polyFlaeche(/** @type {P[]} */ (grenze)) : 0;
-  return { grundflaeche, bgf, grundstueck, ...dichte(grundflaeche, bgf, grundstueck), je, konflikte, pruefbar };
+  const grundstueck = Number(grundstueckM2) > 0 ? Number(grundstueckM2) : pruefbar ? polyFlaeche(/** @type {P[]} */ (grenze)) : 0;
+  return { grundflaeche, bgf, grundstueck, ...dichte(grundflaeche, bgf, grundstueck), je, konflikte, pruefbar, grenzbebauung: { summeJeGrenze: privileg.summeJeGrenze, gesamt_m: privileg.gesamt_m } };
 }

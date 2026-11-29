@@ -10,6 +10,31 @@ zuerst unter **Unveröffentlicht** und wandern beim nächsten Release unter die 
 
 ## [Unveröffentlicht]
 
+## [1.17.0] - 2026-11-29
+
+### Neu
+
+- **Grenzgaragen und Carports nach BayBO Art. 6 Abs. 7:** Baukörper in der Baufeld-Planung bekommen eine Rolle (Garage, Carport, Nebenanlage). Erfüllen sie die Grenzen (mittlere Wandhöhe bis 3 m, je Grundstücksgrenze bis 9 m, insgesamt bis 15 m), brauchen sie keine eigenen Abstandsflächen und dürfen in fremden stehen; wer die Grenzen überschreitet, wird mit Grund markiert. Rollenwechsel und Entfernen lassen sich rückgängig machen.
+- **Maßgebliche Grundstücksfläche mit Quelle:** Im Reiter „Standort“ lässt sich die Grundstücksfläche mit Quelle (z. B. B-Plan, Dokument, Seite) festlegen. Sie gilt dann in Standort, Massing, Baufeld-Planung und für GRZ/GFZ; das gezeichnete Grundstück bleibt als Abweichung sichtbar. Eine Fläche ohne Quelle wird nicht angenommen.
+- **Typologie und Wohneinheiten am Projekt:** Haustyp (EFH, DHH, RH, MFH) und Zahl der Wohneinheiten werden einmal in der Werkstatt gepflegt; Werkstatt-Hinweis und Variantengenerator lesen sie von dort.
+- **Deckenrandschale bei monolithischem Mauerwerk:** Ein Wandaufbau kann das Maß der Deckenrandschale angeben; die Geschossdecke endet dann dahinter, auch ohne Dämmschicht im Aufbau. Schnitt und Exposé zeigen die eingerückte Decke. Ein dämmgefüllter Ziegel zählt nicht mehr als Dämmschicht.
+- **Vordach im Schnitt:** Das Vordach erscheint jetzt auch in den Schnitten A-A und B-B, am Bildschirm, im Plan und im DXF (Ebene A_VORDACH).
+
+### Geändert
+
+- **BGF überall gleich gerechnet und benannt:** Massing, Baufeld, Generativ und Projektübersicht zeigen „BGF gesamt (DIN 277, inkl. KG)“ und „BGF oberirdisch“ aus derselben Rechnung; die GFZ heißt „GFZ (Vollgeschosse)“. Weichen Baufeld- und Massing-BGF voneinander ab, sagt die App jetzt, welche Baukörper den Unterschied machen.
+- **Variantengenerator startet beim Projekt:** Geschosszahl, Nutzfläche und feste Wohneinheiten kommen aus dem Gebäudemodell und der Werkstatt statt aus festen Werkzeugwerten. Ein Einfamilienhaus bekommt eigene Strategien (Kubus/Stadtvilla, Langhaus mit Satteldach, Winkelhaus).
+- **Wohnfläche nach WoFlV aus den Räumen:** Die Werkstatt rechnet die Wohnfläche aus den lichten Raumflächen (Treppen mit mehr als drei Steigungen heraus, Höhenfaktoren nach § 4) statt aus der Summe der Raumzonen. Die Wohnungskarte zeigt dieselbe Fläche und zählt nur Wohnräume.
+- **„Auf Einfamilienhaus umstellen“** erzeugt das Haus mit Räumen (EG: Wohnen/Essen, Küche, HWR, Gäste-WC, Diele, Treppe; OG: Eltern, zwei Kinder, Bad, Diele, Treppe). Die Werkstatt vergleicht ihre Wohnungen mit den Wohneinheiten des Projekts und bietet den Wechsel an, statt still umzuschalten.
+- **Raumqualität:** Bei Wohnprojekten gilt die Wohn-Vorgabe statt der Büro-Vorgabe.
+
+### Behoben
+
+- **HOAI-Fortschritt geht nicht mehr verloren:** Eingaben im Planer werden automatisch und beim Reiterwechsel gespeichert.
+- **Grundstücksfläche:** Der Reiter „Standort & Karte“ rundet ein in der Baufeld-Planung bearbeitetes Grundstück nicht mehr auf 1,25-m-Raster und überschreibt es nicht mehr beim Übernehmen.
+- **Statusleiste im Gebäudemodell** zählt erzeugte Decken und das Gesamtdach mit (vorher „Decken 0 · Dächer 0“ bei einem Haus mit Satteldach).
+- **Exposé-Bild:** Das Ersatz-Gelände ohne Netz (Demo-Höhen) erscheint nicht mehr 250 m unter dem Haus.
+
 ## [1.16.0] - 2026-11-23
 
 Enthält auch alle Änderungen der Fassung 1.15.0, die nicht als Release erschienen ist (siehe unten).

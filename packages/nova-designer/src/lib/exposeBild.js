@@ -40,10 +40,41 @@ export const EXPOSE_BILD = Object.freeze({ breite: 3200, hoehe: 2000 });
 export const EXPOSE_SONNE = Object.freeze({ azimut_grad: 225, hoehe_grad: 36, farbe: "#FFF1DC", staerke: 3.7 });
 
 /**
- * Depth below the lowest point of the building from which a terrain mesh is taken as not belonging to the plot, m.
+ * Plausibility guard, m: a terrain mesh lying wholly this far below the lowest point of the building is not this plot's ground
+ * and is left out WITH a console warning (never silently). The known case — the invented offline stand-in of the elevation model
+ * 250 m below a house (22.11.2026) — is left out by its mark `userData.demo` (BitBimStudio terrain effect), not by this guard.
  * [ASSUMED] 20 m: far more than any basement or slope on one plot, far less than an elevation offset in metres above sea level.
  */
 export const GELAENDE_FERN_M = 20;
+
+/**
+ * three.js revision the GTAO hook (aoOhneGlas) was written and checked against. GTAOPass hides lines and points from its
+ * normal pass through the PRIVATE pair `_overrideVisibility` / `_visibilityCache` (three 0.186); a unit test pins this
+ * revision, so an update of three fails there and the hook is checked again instead of glass turning dark without a sound.
+ */
+export const GTAO_HAKEN_THREE = "186";
+
+/**
+ * Glass, leaves and the sky (`userData.ohneAO`) take no part in the ambient occlusion: they join the list of objects GTAOPass hides
+ * while it renders its normals. three has no public hook for that list (0.186: `setGBuffer` would mean rendering the whole normal
+ * and depth pass ourselves), so the private pair is used HERE only, checked for its shape first.
+ * @param {any} gtao GTAOPass instance
+ * @param {any} szene scene the pass renders
+ * @returns {boolean} true when hooked; false (with a console warning) when the private pair is missing — the picture is then
+ *   rendered with glass in the occlusion (darker behind glass, no failure)
+ */
+export function aoOhneGlas(gtao, szene) {
+  if (typeof gtao?._overrideVisibility !== "function" || !Array.isArray(gtao?._visibilityCache)) {
+    console.warn(`[exposeBild] GTAOPass ohne _overrideVisibility/_visibilityCache (three r${THREE.REVISION}, geprüft r${GTAO_HAKEN_THREE}): Glas zählt in der Verschattung mit`);
+    return false;
+  }
+  const sichtAlt = gtao._overrideVisibility.bind(gtao);
+  gtao._overrideVisibility = function ohneGlas() {
+    sichtAlt();
+    szene.traverse((/** @type {any} */ o) => { if (o.userData?.ohneAO && o.visible) { o.visible = false; gtao._visibilityCache.push(o); } });
+  };
+  return true;
+}
 
 /** Half edge of the ground surface around the building, m. [ASSUMED] 110 m: beyond the haze (fog ends at 260 m, the tree ring at 70 m). */
 export const BODEN_HALB_M = 110;
@@ -377,13 +408,17 @@ export async function exposeBildRendern(t3, { breite = EXPOSE_BILD.breite, hoehe
     if (box.isEmpty()) box.set(new THREE.Vector3(-10, 0, -10), new THREE.Vector3(10, 8, 10));
     const mitte = box.getCenter(new THREE.Vector3()), radius = Math.max(12, box.getSize(new THREE.Vector3()).length() * 0.75);
 
-    // 1. terrain of the model as a height function. A terrain mesh that lies wholly more than GELAENDE_FERN_M below the
-    //    building is not this plot's ground (seen 22.11.2026: offline demo heights of "Gelände Bestand" 250 m below the house).
+    // 1. terrain of the model as a height function. The invented offline terrain (userData.demo) is no ground for a picture; a mesh
+    //    wholly more than GELAENDE_FERN_M below the building is left out with a warning (plausibility guard, see there).
     /** @type {any[]} */
     const gelaende = [];
     const gBox = new THREE.Box3(), fern = new THREE.Box3();
     for (const kind of t3.terrainGroup?.visible !== false ? (t3.terrainGroup?.children || []) : []) {
-      if (kind.visible === false || fern.setFromObject(kind).isEmpty() || fern.max.y < box.min.y - GELAENDE_FERN_M) continue;
+      if (kind.visible === false || kind.userData?.demo || fern.setFromObject(kind).isEmpty()) continue;
+      if (fern.max.y < box.min.y - GELAENDE_FERN_M) {
+        console.warn(`[exposeBild] Geländenetz ${kind.userData?.gelaende ?? kind.name ?? "?"} liegt ${(box.min.y - fern.max.y).toFixed(1)} m unter dem Gebäude – im Bild ausgelassen`);
+        continue;
+      }
       kind.traverse((/** @type {any} */ o) => { if (o.isMesh && o.visible !== false) gelaende.push(o); });
       gBox.union(fern);
     }
@@ -558,14 +593,8 @@ export async function exposeBildRendern(t3, { breite = EXPOSE_BILD.breite, hoehe
     composer.setPixelRatio(1); composer.setSize(breite, hoehe);
     composer.addPass(new RenderPass(szene, kamera));
     const gtao = new GTAOPass(szene, kamera, breite, hoehe);
-    // The pass hides lines and points while it renders the normals and shows them again from its own list (three 0.186:
-    // _overrideVisibility / _visibilityCache). Glass, leaves and the sky join that list; without the hook they would darken
-    // what lies behind them. If a later three renames the hook, the occlusion simply includes them.
-    const g = /** @type {any} */ (gtao);
-    if (typeof g._overrideVisibility === "function" && Array.isArray(g._visibilityCache)) {
-      const sichtAlt = g._overrideVisibility.bind(gtao);
-      g._overrideVisibility = function ohneGlas() { sichtAlt(); szene.traverse((/** @type {any} */ o) => { if (o.userData?.ohneAO && o.visible) { o.visible = false; g._visibilityCache.push(o); } }); };
-    }
+    // glass, leaves and the sky take no part in the occlusion (aoOhneGlas: the one place that touches GTAOPass internals)
+    aoOhneGlas(gtao, szene);
     gtao.updateGtaoMaterial({ radius: innen ? 0.2 : 1, distanceExponent: innen ? 2 : 1, thickness: innen ? 0.25 : 1, scale: innen ? 1.1 : 1, samples: EXPOSE_QUALITAET.verschattung_proben, distanceFallOff: 1, screenSpaceRadius: false });
     // inside, the denoise stops harder at depth and normal steps and reaches less far: with the outdoor values the occlusion
     // of a shelf or a cupboard smeared over the white wall beside it

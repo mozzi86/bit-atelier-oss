@@ -514,10 +514,22 @@ export const RAUM_PRAEFERENZ = {
  * Erschließungs-Empfehlung aus der Gebäudetiefe [ASSUMED, Blatt 06]:
  * ≤ 13 m Zwei-/Punkthaus (spaenner, reihenhaus) · 13–17 m Mittelflur/MFH ·
  * > 17 m Mittelflur oder Laubengang nur mit Lichthof/Atrium.
+ * fix/projekt-daten-sync (PROPOSAL, open question 4/5): with the project typology "efh" or exactly 1 dwelling
+ * (lib/projektTypologie.js) "efh" is suggested first — the depth rule alone never suggested a single-family house.
  * @param {number} tiefeM kürzere Seite der Footprint-BBox, m
+ * @param {{typologie?: string|null, wohneinheiten?: number|null}} [projekt] typology / dwellings of the project
  * @returns {{ stufe: "flach"|"mittel"|"tief", typen: string[], text: string, lichthof: boolean }}
  */
-export function empfehleErschliessung(tiefeM) {
+export function empfehleErschliessung(tiefeM, projekt = {}) {
+  const r = empfehleNachTiefe(tiefeM);
+  if (projekt?.typologie === "efh" || Number(projekt?.wohneinheiten) === 1) {
+    return { ...r, typen: ["efh", ...r.typen.filter((x) => x !== "efh")], text: `Einfamilienhaus laut Projekt (1 WE) · ${r.text}` };
+  }
+  return r;
+}
+
+/** @param {number} tiefeM @returns {{ stufe: "flach"|"mittel"|"tief", typen: string[], text: string, lichthof: boolean }} */
+function empfehleNachTiefe(tiefeM) {
   const t = num(tiefeM);
   if (t <= 13) {
     return { stufe: "flach", typen: ["spaenner", "reihenhaus"], lichthof: false,
@@ -2340,7 +2352,7 @@ export function raumSlicing(weBand, raumprogramm, regeln = {}) {
       if (wr.raumMin_m2 > 0) {
         for (const z of /** @type {any[]} */ (zonen)) {
           if (z.art !== "aufenthalt" || z.we !== we || num(z.flaeche_m2) >= wr.raumMin_m2) continue;
-          warns.push(`„${z.name}" ${fmt1(z.flaeche_m2)} m² < ${fmt1(wr.raumMin_m2)} m² Aufenthaltsraum-Minimum [ASSUMED Büro-Vorgabe] — als Abstellraum ausgewiesen [75-14]`);
+          warns.push(`„${z.name}" ${fmt1(z.flaeche_m2)} m² < ${fmt1(wr.raumMin_m2)} m² Aufenthaltsraum-Minimum [ASSUMED Wohn-Vorgabe] — als Abstellraum ausgewiesen [75-14]`);
           z.name = eindeutigerName("Abstellraum");
           z.art = "abstell";
           z.fensterpflicht = false;

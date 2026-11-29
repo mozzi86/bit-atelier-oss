@@ -13,7 +13,7 @@ import { treppeSymbol } from "@core/lib/plan/treppeSymbol.js";
 import { istUTreppe } from "@core/lib/bauteil/treppeU.js"; // 115-13: two-flight stair with landing
 import { treppeUPlan } from "@core/lib/plan/treppeUSymbol.js";
 import { gaubeBerechnen } from "@core/lib/bauteil/gauben.js"; // 108-13: dormer outline in the top storey
-import { vordachBerechnen } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopy outline in its storey
+import { vordachBerechnen, vordachImSchnitt } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopy outline in its storey and in the section
 import { tuerSymbol, tuerFelder } from "@core/lib/plan/tuerSymbol.js"; // 108-05: ONE door symbol (DIN 1356-1) for screen, PDF and DXF
 import { innenSeiteVon } from "@core/lib/bauteil/grundrissBearbeiten.js"; // 108-05 inside rule, one place for plan symbol and door tool
 import { drehRahmen, drehePunkt, drehePunktZurueck, normiereDrehung, textWinkelImRahmen, nordpfeilWinkel, nordRichtung } from "@core/lib/plan/planDrehung.js"; // 115-04: plan turned in 90° steps (display only)
@@ -1076,7 +1076,7 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
 }
 
 // =====================  SCHNITT (z = 0)  ===================================
-function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH = 460, brille = null, huelleStatus = null, sw = false, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null }) {
+function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH = 460, brille = null, huelleStatus = null, sw = false, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null, vordaecher = null, geschosse = null }) {
   // 97-04b: the cut hull walls take the status look of the lens (null = today's hatch).
   const lk = planDarstellung(brille, huelleStatus, { sw });
   const { t } = useI18n();
@@ -1207,8 +1207,19 @@ function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH
           const sp = umrissSpanneBeiZ(s.polygon, 0);
           return sp ? <rect key={`s${i}`} x={X(sp.von_m)} y={Y(lage.oberkante_m)} width={(sp.bis_m - sp.von_m) * SCALE} height={lage.dicke_m * SCALE} fill="#9aa6b2" stroke="#64748b" strokeWidth="0.4" data-kehlbalkenlage="1" /> : null;
         }
-        return <rect key={`s${i}`} x={X(bb.minX)} y={Y(lage.oberkante_m)} width={wM * SCALE} height={lage.dicke_m * SCALE} fill="#9aa6b2" stroke="#64748b" strokeWidth="0.4" />;
+        // 108-03 follow-up: the slab over its own outline at the cut (a hull slab ends behind the slab-edge shell / insulation,
+        // deckenRand.js), as on the sheet (vektorPlan.schnittGrafik); the footprint as fallback
+        const sp = umrissSpanneBeiZ(s.polygon, 0) || { von_m: bb.minX, bis_m: bb.maxX };
+        return <rect key={`s${i}`} x={X(sp.von_m)} y={Y(lage.oberkante_m)} width={(sp.bis_m - sp.von_m) * SCALE} height={lage.dicke_m * SCALE} fill="#9aa6b2" stroke="#64748b" strokeWidth="0.4" />;
       })}
+      {/* W-1118-29 follow-up: canopies in the section — the one projection of @core (vordachImSchnitt), the same as the sheet
+          (vektorPlan.schnittGrafik); cut parts solid outline (brackets filled), the rest in elevation. Raw model: the canopy hangs on
+          an edge of the unturned footprint */}
+      {show("shell") && (vordaecher || []).flatMap((v, i) => vordachImSchnitt(vordachBerechnen(v, modellRoh, geschosse ?? undefined), achse).map((b, k) => (
+        <rect key={`vd${i}-${k}`} x={X(b.s_von_m)} y={Y(b.h_oben_m)} width={(b.s_bis_m - b.s_von_m) * SCALE} height={Math.max(0.6, (b.h_oben_m - b.h_unten_m) * SCALE)}
+          fill={b.geschnitten && b.teil === "konsole" ? "#64748b" : b.teil === "platte" ? "#bae6fd" : "none"} stroke={b.geschnitten ? "#0c4a6e" : "#64748b"}
+          strokeWidth={b.geschnitten ? "0.8" : "0.5"} data-vordach-schnitt={b.teil} data-geschnitten={b.geschnitten ? "1" : "0"} />
+      )))}
       {show("shell") && vSichtbar.map((f, i) => (
         <path key={`vs${i}`} d={f.ringe.map((/** @type {Array<{x: number, h: number}>} */ r) => r.map((p, k) => `${k ? "L" : "M"}${X(p.x)},${Y(p.h)}`).join(" ") + " Z").join(" ")} fillRule="evenodd"
           fill={lk ? (lk.leer ? "none" : lk.fill) : f.color || "url(#hatch)"} stroke={lk ? lk.stroke : "#1e293b"} strokeWidth="0.4" data-schnittschicht={`${f.schluessel}:${f.schicht}`} data-verschneidung={f.quelle} />
@@ -1484,7 +1495,7 @@ export default function BimPlan2D({ model, mode, level = 0, storeyHeight = 3, ed
   return (
     <div className="w-full bg-slate-50 flex items-center justify-center overflow-hidden" style={{ height }} data-bim-plan2d>
       {mode === "schnitt"
-        ? <Schnitt model={model} storeyHeight={storeyHeight} layerVis={layerVis} unit={unit} maxSvgH={maxSvgH} brille={brille} huelleStatus={huelleStatus} sw={sw} schnittFlaechen={schnittFlaechen} ansicht={ansicht} dach={dach} achse={achse} gelaende={gelaendeSchnitt} />
+        ? <Schnitt model={model} storeyHeight={storeyHeight} layerVis={layerVis} unit={unit} maxSvgH={maxSvgH} brille={brille} huelleStatus={huelleStatus} sw={sw} schnittFlaechen={schnittFlaechen} ansicht={ansicht} dach={dach} achse={achse} gelaende={gelaendeSchnitt} vordaecher={vordaecher} geschosse={geschosse} />
         : <Grundriss model={model} level={lvl} edit={editEff} layerVis={layerVis} envOpenings={envOpenings} customZones={customZones} customSlabs={customSlabs} customRoofs={customRoofs} unit={unit} focus={focus} overlay={overlay} overlayBounds={overlayBounds} maxSvgH={maxSvgH} readOnly={readOnly} massstab={massstab} fuellen={fuellen} brille={brille} huelleStatus={huelleStatus} sw={sw} werkstattWaende={werkstattWaende} schichtFlaechen={schichtFlaechen} ansicht={ansicht} detailMassstab={detailMassstab} eingang={eingang} baufeldUmriss={baufeldUmriss} baufeldMittig={baufeldMittig} customStairs={customStairs} gauben={gauben} vordaecher={vordaecher} geschosse={geschosse} dach={dach} drehung={drehung} />}
     </div>
   );
