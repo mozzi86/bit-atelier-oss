@@ -89,6 +89,14 @@ describe('appAusliefern — one port for app and API', () => {
     assert.match(await r.text(), /id="root"/);
   });
 
+  it('verschachtelte Client-Route → index.html; POST → 404', async () => {
+    const url = `${basis}/projekt/abc123/AVA`;
+    const r = await fetch(url);
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /id="root"/);
+    assert.equal((await fetch(url, { method: 'POST' })).status, 404);
+  });
+
   it('gehashte Assets: ein Jahr, immutable', async () => {
     const r = await fetch(`${basis}/assets/index-abc123.js`);
     assert.equal(r.status, 200);

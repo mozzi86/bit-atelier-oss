@@ -74,7 +74,7 @@ export function appAusliefern(app, distOrdner) {
   }));
 
   // 3. SPA fallback for client routes.
-  app.get('*', (req, res, next) => {
+  app.get('/{*splat}', (req, res, next) => {
     if (!istSpaPfad(req.path)) return next();
     res.sendFile(indexDatei, { cacheControl: false, headers: { 'Cache-Control': CACHE_KEIN } });
   });
