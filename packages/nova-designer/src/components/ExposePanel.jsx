@@ -7,7 +7,9 @@
 // Out: the panel. Side effects: only through the callbacks. All lengths in m, model axes (x east, y up, z south).
 
 import React, { useState } from "react";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_BEFUNDE_124 } from "@core/lib/i18nTeile/befunde-124.js"; // W-1118-07: chimney fields (lazy part of phase 124)
+englischErgaenzen(EN_BEFUNDE_124);
 import { DACH_BILD, AUSSENTREPPE_STANDARD } from "@designer/lib/exposeSzene.js";
 
 const feldCls = "w-16 rounded border border-border px-1 py-0.5 text-right bg-card";
@@ -30,8 +32,10 @@ function Zahl({ wert, vorgabe = 0, schritt = 0.05, min, max, label, testid, onCh
  * @param {Array<{edge: number, u: number}>} [p.tueren] hull doors of the ground floor (a new stair starts in front of the first)
  * @param {(blick: Record<string, any>|null) => void} p.onBild renders one picture (a stored view, or null = the current view)
  * @param {() => void} p.onSchliessen
+ * @param {Array<{level: number, name: string}>} [p.geschossListe] storeys for the chimney's first storey (W-1118-07)
+ * @param {string|null} [p.kaminHinweis] translated hint of the chimney mouth check (kamin.js kaminPruefung), null = none
  */
-export default function ExposePanel({ layer, onChange, kamera, tueren = [], onBild, onSchliessen }) {
+export default function ExposePanel({ layer, onChange, kamera, tueren = [], onBild, onSchliessen, geschossListe = [], kaminHinweis = null }) {
   const { t } = useI18n();
   const L = layer && typeof layer === "object" ? layer : {};
   const setze = (/** @type {Record<string, any>} */ teil) => onChange({ ...L, ...teil });
@@ -63,6 +67,14 @@ export default function ExposePanel({ layer, onChange, kamera, tueren = [], onBi
         {zeile(t("Lage x / z (m)"), <><Zahl wert={kamin.x} label={t("Lage x (m)")} onChange={(v) => setze({ kamin: { ...kamin, x: v } })} /><Zahl wert={kamin.z} label={t("Lage z (m)")} onChange={(v) => setze({ kamin: { ...kamin, z: v } })} /></>)}
         {zeile(t("Breite / Tiefe (m)"), <><Zahl wert={kamin.b_m} vorgabe={0.4} min={0.2} max={2} label={t("Breite (m)")} onChange={(v) => setze({ kamin: { ...kamin, b_m: v } })} /><Zahl wert={kamin.t_m} vorgabe={0.4} min={0.2} max={2} label={t("Tiefe (m)")} onChange={(v) => setze({ kamin: { ...kamin, t_m: v } })} /></>)}
         {zeile(t("über First (m)"), <Zahl wert={kamin.ueber_first_m} vorgabe={0.8} min={0.2} max={3} label={t("über First (m)")} onChange={(v) => setze({ kamin: { ...kamin, ueber_first_m: v } })} />)}
+        {/* W-1118-07: the same record is the chimney shaft of the model (plan, section, 3D, IFC) — first storey, flues */}
+        {zeile(t("ab Geschoss"), <select className={feldCls} value={Number.isFinite(Number(kamin.von_level)) && kamin.von_level !== null ? String(kamin.von_level) : ""} aria-label={t("ab Geschoss")} data-testid="expose-kamin-ab"
+          onChange={(e) => setze({ kamin: { ...kamin, von_level: e.target.value === "" ? undefined : Number(e.target.value) } })}>
+          <option value="">{t("unterstes")}</option>
+          {geschossListe.map((g) => <option key={g.level} value={String(g.level)}>{g.name}</option>)}
+        </select>)}
+        {zeile(t("Züge / Zug (m)"), <><Zahl wert={kamin.zuege} vorgabe={1} schritt={1} min={1} max={4} label={t("Züge")} onChange={(v) => setze({ kamin: { ...kamin, zuege: v } })} /><Zahl wert={kamin.zug_m} vorgabe={0.2} min={0.1} max={0.6} label={t("Zug (m)")} onChange={(v) => setze({ kamin: { ...kamin, zug_m: v } })} /></>)}
+        {kaminHinweis && <div className="text-warnung" data-testid="expose-kamin-hinweis">{kaminHinweis}</div>}
       </>}
 
       <div className="mb-1 mt-3 flex items-center justify-between font-semibold">{t("Außentreppen")}

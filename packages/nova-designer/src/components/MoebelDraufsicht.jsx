@@ -37,8 +37,11 @@ function clientToSvg(svg, e) {
 
 /**
  * Legende der Möbel-Darstellung (Farben wie oben) — geteilt von Raum-Karte und Geschossplan.
+ * W-1118-11: the floor plan draws the movement areas per object (DIN 18022 / 18040-2) and colours every collision, so it passes its own
+ * (translated) labels; without them the room card and the ASR sheet keep the ASR text as before.
+ * @param {{bewegung?: string|null, kollision?: string|null}} [p] label of the movement area / of the collision mark (null = hide the entry)
  */
-export function MoebelLegende() {
+export function MoebelLegende({ bewegung = "Bewegungsfläche frei (1,00 m, ASR A1.2)", kollision = "Überlappung" } = {}) {
   const eintrag = (fill, stroke, label, dash) => (
     <span className="inline-flex items-center gap-1.5" key={label}>
       <span
@@ -53,8 +56,8 @@ export function MoebelLegende() {
       {eintrag("#9ec5ff", "#0f62fe", "Schreibtisch / Tisch")}
       {eintrag("#e6edf3", "#afb8c1", "Stuhl")}
       {eintrag("#d8dee4", "#8b949e", "Möbel / Sanitär")}
-      {eintrag("rgba(45,164,78,.10)", "#2da44e", "Bewegungsfläche frei (1,00 m, ASR A1.2)", true)}
-      {eintrag("rgba(229,72,77,.18)", "#e5484d", "Überlappung", true)}
+      {bewegung && eintrag("rgba(45,164,78,.10)", "#2da44e", bewegung, true)}
+      {kollision && eintrag("rgba(229,72,77,.18)", "#e5484d", kollision, true)}
       {eintrag(OEFFNUNG_FARBE.window, OEFFNUNG_FARBE.window, "Fenster")}
       {eintrag(OEFFNUNG_FARBE.door, OEFFNUNG_FARBE.door, "Tür (mit Anschlag)")}
     </div>

@@ -1525,6 +1525,44 @@
      "rolle": "Inner finish"
     }
    ]
+  },
+  {
+   "schluessel": "hlz-gefuellt-36-5-cm-kalkzementputz",
+   "version": 1,
+   "rohling": false,
+   "kurzname_fest": "HLZ gefüllt 36,5 cm + KZ-Putz",
+   "ifc": {
+    "klasse": "IfcWall",
+    "predefined_type": "SOLIDWALL"
+   },
+   "klassifizierung": {
+    "din276": {
+     "kg": "331",
+     "norm": "DIN 276:2018-12"
+    },
+    "bsdd_klasse": "https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/class/IfcWall"
+   },
+   "pset_common": {
+    "IsExternal": true,
+    "LoadBearing": true
+   },
+   "schichten": [
+    {
+     "baustoff": "kalkzementputz-370",
+     "dicke_m": 0.02,
+     "rolle": "Outer finish"
+    },
+    {
+     "baustoff": "hochlochziegel-daemmgefuellt-640",
+     "dicke_m": 0.365,
+     "rolle": "LoadBearing"
+    },
+    {
+     "baustoff": "gipsputz-360",
+     "dicke_m": 0.015,
+     "rolle": "Inner finish"
+    }
+   ]
   }
  ]
 }

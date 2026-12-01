@@ -16,8 +16,11 @@
 // the building site keeps its battery).
 //
 // In:  host element (sized by the caller), the GLB as ArrayBuffer.
-// Out: a handle with `beenden()`. Side effects: one WebGL context and a canvas
-//      inside the host element until beenden() releases both.
+// Out: a handle with `beenden()` and — for the furniture layer of the portal
+//      (bauherrMoebel3d.js, W-1118-22 stage 2) — the scene, camera, controls,
+//      renderer, the loaded model and `zeichnen()` to draw once after a change.
+//      Side effects: one WebGL context and a canvas inside the host element
+//      until beenden() releases both.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -27,7 +30,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
  * Starts the viewer inside `el`.
  * @param {HTMLElement} el host element; the canvas fills its client width × height (CSS pixels)
  * @param {ArrayBuffer} puffer GLB of the studio scene (bauherrModell3d.js szeneAlsGlb)
- * @returns {Promise<{ beenden: () => void }>} beenden: removes the canvas, frees GPU and texture memory and listeners
+ * @returns {Promise<Betrachter>} beenden: removes the canvas, frees GPU and texture memory and listeners
  * @throws {Error} when the file cannot be read; WebGL errors of three pass through
  */
 export async function betrachterStarten(el, puffer) {
@@ -35,6 +38,8 @@ export async function betrachterStarten(el, puffer) {
   /** @type {Array<() => void>} */
   const aufraeumen = [];
   const beenden = () => { for (const f of aufraeumen.splice(0).reverse()) f(); };
+  /** @type {Betrachter|null} */
+  let handle = null;
   try {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -90,9 +95,17 @@ export async function betrachterStarten(el, puffer) {
     beobachter.observe(el);
     aufraeumen.push(() => beobachter.disconnect());
     groesse();
+    handle = { beenden, szene, kamera, steuerung, renderer, modell, zeichnen, aufraeumen: (f) => aufraeumen.push(f) };
   } catch (e) {
     beenden();
     throw e;
   }
-  return { beenden };
+  return /** @type {Betrachter} */ (handle);
 }
+
+/**
+ * Handle of a running viewer.
+ * @typedef {{ beenden: () => void, szene: THREE.Scene, kamera: THREE.PerspectiveCamera, steuerung: OrbitControls,
+ *   renderer: THREE.WebGLRenderer, modell: THREE.Object3D, zeichnen: () => void, aufraeumen: (f: () => void) => void }} Betrachter
+ *   aufraeumen: registers a clean-up step that beenden() runs (in reverse order, before the renderer is released)
+ */

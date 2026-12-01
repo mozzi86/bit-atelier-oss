@@ -513,7 +513,7 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
     // 75-13: window cap 1|2 (global + per room) rides on the same cfg object.
     const auto = fensterJeRaumAktiv
       ? fensterJeRaum(ergebnis.zonen, walls, { ...(plan.entranceCfg ? { entrance: plan.entranceCfg } : {}), fensterMax: cfg.regeln?.fensterMax === 2 ? 2 : 1, fensterMaxJeRaum: fensterMaxJeZone }, platziertKurz)
-      : autoEnvOpenings(walls, plan.entranceCfg ? { entrance: plan.entranceCfg } : {}, platziertKurz);
+      : autoEnvOpenings(walls, { ...(plan.entranceCfg ? { entrance: plan.entranceCfg } : {}), autoFenster: plan.autoFenster }, platziertKurz); // 108-04 (part)
     // Rename width/height → breite/hoehe unchanged so belichtungJeWE computes
     // WITHOUT any API change (only the input data gets better).
     // 107-04 review: an opening without a filling (kind "oeffnung") is a hole, it brings no glass area into the daylight calculation. It still
@@ -521,7 +521,7 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
     return [...platziert.filter((o) => o.kind !== "oeffnung"), ...auto].map((w) => ({
       level: w.level, edge: w.edge, u: w.u, breite: w.width, hoehe: w.height, raum: w.raum, hinweis: w.hinweis,
     }));
-  }, [plan.model, plan.envOpenings, plan.entranceCfg, fensterJeRaumAktiv, ergebnis.zonen, cfg.regeln?.fensterMax, fensterMaxJeZone]);
+  }, [plan.model, plan.envOpenings, plan.entranceCfg, plan.autoFenster, fensterJeRaumAktiv, ergebnis.zonen, cfg.regeln?.fensterMax, fensterMaxJeZone]);
 
   // 75-11 Task 3: rooms without a rule window (narrowed or none) — shown in the
   // existing hint box while the rule is ON. Empty when the rule is off.

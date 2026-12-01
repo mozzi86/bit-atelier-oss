@@ -181,14 +181,16 @@ describe("115-13 mitTreppenLoechern with a U stair in the test house", () => {
     const { model, loecher } = mitTreppenLoechern(efhModell(), [T], EFH_108.geschosse);
     assert.equal(loecher.length, 1);
     assert.equal(loecher[0].id, "treppe-9");
-    assert.equal(loecher[0].flaeche_m2, 6.005);
+    // 124-39 (115-13 part 2): measured from the top of the slab below → UK 2.65 m over the floor, d_v = 0.288824 · (0.65 / s − 1) = 0.812 m;
+    // the flight-1 part grows by 1.235 − 0.812 = 0.423 m × 1.0 m → 6.005 + 0.423 = 6.428 m²
+    assert.equal(loecher[0].flaeche_m2, 6.428);
     assert.equal(loecher[0].points.length, 6);
     assert.equal(deckeUeber(model, 0, EFH_108.geschosse).oeffnungen_abgeleitet.length, 1);
   });
-  it("a straight stair next to it: same rule (3.386 m², treppe-10806.test.js; before 3.177)", () => {
+  it("a straight stair next to it: same rule (3.809 m², treppe-10806.test.js; 124-39: before 3.386, 108-06: 3.177)", () => {
     const G = { _idx: 7, level: 0, art: "gerade", start: { x: -4.0, z: -2.0 }, richtung_grad: 0, breite_m: 1.0 };
     const { loecher } = mitTreppenLoechern(efhModell(), [G], EFH_108.geschosse);
-    assert.equal(loecher[0].flaeche_m2, 3.386);
+    assert.equal(loecher[0].flaeche_m2, 3.809);
     assert.equal(istUTreppe(G), false);
     assert.equal(istUTreppe({ ...G, art: undefined }), false);
     assert.equal(treppeBerechnen(G, 2.9).n, 17);

@@ -11,15 +11,25 @@
 // Kein zweiter Editor: Hülle, Öffnungen, Innenwände zeichnet BimPlan2D (`elements`);
 // die Möbel-Ebene selbst ist MoebelSchicht.jsx (75-09 Task 4) — geteilt mit dem
 // WohnungsFokus, Drag/Rendering leben dort an EINER Stelle.
+// W-1118-11 (work plan 3.2): movement areas PER OBJECT from the core module (@core/lib/bewegungsflaeche.js via
+// lib/moebelBewegung.js) instead of the flat 1,00 m ASR band — switchable ("Bewegungsflächen"), level standard / DIN 18040-2
+// B / R (stored as complexData.bewegung_stufe, the sheet reads it too); the warnings come from the same check (walls, door
+// swings, other bodies, side distances). Warnings only, never a block (see the core module).
 
 import React, { useMemo, useState } from "react";
 import { AlertTriangle, RotateCw, Trash2, LayoutGrid } from "lucide-react";
 import { Button } from "@core/components/ui/button";
 import { useI18n } from "@core/lib/i18n";
 import { polygonAreaM } from "@core/lib/useBuildingProgram";
+import { werkstattTueren } from "@core/lib/werkstattBauteile";
 import {
-  moebelById, moebelChecks, kollisionsWarnungen, verschiebeItem,
+  moebelById, verschiebeItem,
+  katalogFuerRaum, moebelMasseText, variantenVon, varianteTauschen,
 } from "@designer/lib/moebel";
+import {
+  bewegungsPruefung, bewegungsRechtecke, raumTueren, modellTuerFlaechen, innenWaende, BEWEGUNG_STUFEN_PLAN,
+} from "@designer/lib/moebelBewegung";
+import MoebelSymbolBild from "./MoebelSymbolBild";
 import BimPlan2D from "./BimPlan2D";
 import { ebenenLevels, levelKlemmen, geschossLabel } from "@core/lib/bauteil/ebenen.js";
 import KatalogPanel from "./KatalogPanel";
@@ -47,9 +57,12 @@ function zonenMitte(zone) {
  * @param {Array<object>} p.katalog Möbelkatalog ([{gruppe, typen}])
  * @param {string|null} p.aktivKey Schlüssel des aktiven Raums
  * @param {(key:string|null) => void} p.onAktivChange
+ * @param {"standard"|"B"|"R"} [p.bewegungStufe] W-1118-11: level of the movement areas (complexData.bewegung_stufe), default standard
+ * @param {(stufe: "standard"|"B"|"R") => void} [p.onBewegungStufeChange] writes the level; without it the choice is local only
  */
 export default function MoeblierungsPlan({
   plan, zones, level, onLevelChange, keyFuer, itemsFuer, onItemsChange, katalog, aktivKey, onAktivChange,
+  bewegungStufe = "standard", onBewegungStufeChange,
 }) {
   const { t } = useI18n();
   const storeys = Math.max(1, Math.round(plan?.storeys || 1));
@@ -66,19 +79,33 @@ export default function MoeblierungsPlan({
   const aktiv = aktivKey ? zoneZuKey(aktivKey) : null;
   const [sel, setSel] = useState(null); // { key, id } des gewählten Möbels
 
-  // Warnungen je Raum des Geschosses (moebelChecks + Überlappungen) — nur warn, nie fail.
+  // W-1118-11: level of the movement areas — stored in the project when the host passes a setter, else local
+  const [stufeLokal, setStufeLokal] = useState(/** @type {"standard"|"B"|"R"|null} */ (null));
+  const stufe = onBewegungStufeChange ? (BEWEGUNG_STUFEN_PLAN.includes(bewegungStufe) ? bewegungStufe : "standard") : stufeLokal || "standard";
+  const setzeStufe = (/** @type {"standard"|"B"|"R"} */ s) => (onBewegungStufeChange ? onBewegungStufeChange(s) : setStufeLokal(s));
+  const [zeigeBewegung, setZeigeBewegung] = useState(true);
+  // door swings and walls of this storey that the movement areas must keep clear of
+  const bauteilTueren = useMemo(() => werkstattTueren(zonenImLevel), [zonenImLevel]);
+  const modellTueren = useMemo(() => modellTuerFlaechen({ customWalls: plan?.customWalls, customWindows: plan?.customWindows, level: lvl }), [plan?.customWalls, plan?.customWindows, lvl]);
+  const waendeImLevel = useMemo(() => (plan?.customWalls || []).filter((/** @type {any} */ w) => (w?.level || 0) === lvl), [plan?.customWalls, lvl]);
+
+  // Warnungen je Raum des Geschosses — W-1118-11: one check per object (movement area vs walls, door swings, bodies; body vs the
+  // others' areas; side distances DIN 18022). Nur warn, nie fail (Haftung: Richtwerte zurückgezogener Normen, der Planer entscheidet).
   const warnungen = useMemo(() => {
     const out = [];
     const kollisionIds = new Set();
     zonenImLevel.forEach((z) => {
       const items = itemsFuer(z);
       if (!items.length) return;
-      const koll = kollisionsWarnungen(items);
-      koll.forEach((w) => w.itemIds.forEach((id) => kollisionIds.add(id)));
-      [...moebelChecks(items, z.points), ...koll].forEach((w) => out.push({ ...w, raum: z.name || t("Raum"), key: keyFuer(z) }));
+      const r = bewegungsPruefung(items, z, { stufe, tueren: raumTueren(z, items, { bauteilTueren, modellTueren }), waende: innenWaende(z, waendeImLevel) });
+      r.kollisionIds.forEach((id) => kollisionIds.add(id));
+      r.warnungen.forEach((w) => {
+        const text = t(w.schluessel).replace("{{name}}", w.werte.name).replace("{{anderes}}", w.werte.anderes).replace("{{quelle}}", t(w.werte.quelle));
+        out.push({ ...w, text, raum: z.name || t("Raum"), key: keyFuer(z) });
+      });
     });
     return { liste: out, kollisionIds };
-  }, [zonenImLevel, itemsFuer, keyFuer, t]);
+  }, [zonenImLevel, itemsFuer, keyFuer, t, stufe, bauteilTueren, modellTueren, waendeImLevel]);
 
   const patchItems = (zone, fn) => onItemsChange(zone, fn(itemsFuer(zone)));
   const moveTo = (key, id, x, y) => {
@@ -88,6 +115,11 @@ export default function MoeblierungsPlan({
   const rotate = (key, id) => {
     const z = zoneZuKey(key);
     if (z) patchItems(z, (items) => items.map((it) => (it.id === id ? { ...it, rot: ((it.rot || 0) + 90) % 360 } : it)));
+  };
+  // 115-11: swap the piece for another size of the same object (lib/moebel varianteTauschen keeps id, rotation, back edge)
+  const variante = (key, id, typId) => {
+    const z = zoneZuKey(key);
+    if (z) patchItems(z, (items) => items.map((it) => (it.id === id ? varianteTauschen(it, typId) || it : it)));
   };
   const remove = (key, id) => {
     const z = zoneZuKey(key);
@@ -169,11 +201,28 @@ export default function MoeblierungsPlan({
                   onMove={moveTo}
                   onRotate={rotate}
                   kollisionIds={warnungen.kollisionIds}
+                  bewegungFuer={(item) => (zeigeBewegung ? bewegungsRechtecke(item, stufe) : [])}
                 />
               )}
             />
           </div>
-          <MoebelLegende />
+          {/* W-1118-11: show / hide the movement areas, level of the norm */}
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground" data-testid="mp-bewegung-leiste">
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={zeigeBewegung} onChange={(e) => setZeigeBewegung(e.target.checked)} data-testid="mp-bewegung-zeigen" />
+              {t("Bewegungsflächen")}
+            </label>
+            <label className="inline-flex items-center gap-1">
+              {t("Maßstab der Bewegungsflächen")}
+              <select className="h-7 rounded border border-input bg-background px-1 text-xs" value={stufe} data-testid="mp-bewegung-stufe"
+                onChange={(e) => setzeStufe(/** @type {"standard"|"B"|"R"} */ (e.target.value))}>
+                <option value="standard">{t("Standard (DIN 18022 / DIN 18011)")}</option>
+                <option value="B">{t("Barrierefrei (DIN 18040-2, 1,20 m)")}</option>
+                <option value="R">{t("Rollstuhlgerecht (DIN 18040-2, 1,50 m)")}</option>
+              </select>
+            </label>
+          </div>
+          <MoebelLegende bewegung={zeigeBewegung ? t("Bewegungsfläche je Objekt") : null} kollision={t("Konflikt (Hinweis)")} />
           {selItem && (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1.5" data-testid="mp-aktionen">
               <span className="text-xs font-medium text-sky-800 mr-1">
@@ -182,6 +231,20 @@ export default function MoeblierungsPlan({
               <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => rotate(sel.key, sel.id)} data-testid="mp-drehen">
                 <RotateCw className="w-3.5 h-3.5 mr-1" /> 90°
               </Button>
+              {/* 115-11: size variants of the same object (washbasin 60/80/100/140 …); the back edge stays at the wall */}
+              {variantenVon(selItem.typ).length > 1 && (
+                <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  {t("Größe")}
+                  <select
+                    className="h-7 rounded border border-input bg-background px-1 text-xs"
+                    value={selItem.typ}
+                    data-testid="mp-variante"
+                    onChange={(e) => variante(sel.key, sel.id, e.target.value)}
+                  >
+                    {variantenVon(selItem.typ).map((v) => <option key={v.id} value={v.id}>{v.name} · {moebelMasseText(v)}</option>)}
+                  </select>
+                </label>
+              )}
               <Button type="button" variant="outline" size="sm" className="h-7 text-red-600" onClick={() => remove(sel.key, sel.id)} data-testid="mp-loeschen">
                 <Trash2 className="w-3.5 h-3.5 mr-1" /> {t("Löschen")}
               </Button>
@@ -212,11 +275,17 @@ export default function MoeblierungsPlan({
           ) : (
             <div className="text-[11px] text-amber-700" data-testid="mp-hinweis-raum">{t("Zuerst einen Raum im Plan anklicken.")}</div>
           )}
+          {/* 115-11: the group that fits the active room comes first; every tile shows the plan symbol as preview */}
           <KatalogPanel
             titel={t("Möbelkatalog")}
-            katalog={katalog}
+            katalog={katalogFuerRaum(katalog, aktiv?.name)}
             onAdd={aktiv ? addTyp : undefined}
-            chipTitle={(ty) => `${ty.name} (${ty.b.toLocaleString("de-DE")} × ${ty.t.toLocaleString("de-DE")} m)`}
+            chipTitle={(ty) => `${ty.name} (${moebelMasseText(ty)})`}
+            renderChip={(ty) => (
+              <span className="inline-flex items-center gap-1" data-katalog-typ={ty.id}>
+                <MoebelSymbolBild typ={ty} groesse={22} />{ty.name}
+              </span>
+            )}
           />
         </div>
       </div>

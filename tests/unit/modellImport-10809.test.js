@@ -92,7 +92,7 @@ test("enums: kind, anschlag, aufschlag, dachform", () => {
   assert.match(fehlerBei(r, "dachform"), /flach, sattel, walm, pult/);
 });
 
-test("warnings, not errors: stair outside the step rule, opening too big for its wall, unknown and not yet supported fields", () => {
+test("warnings, not errors: stair outside the step rule, opening too big for its wall, unknown fields; autoFenster is taken over (108-04)", () => {
   const r = modellPruefen(efh((j) => {
     j.customStairs[0].breite_m = 0.7;
     j.customWindows[0].width = 11;
@@ -104,10 +104,11 @@ test("warnings, not errors: stair outside the step rule, opening too big for its
   const bei = (/** @type {string} */ p) => r.warnungen.filter((/** @type {any} */ w) => w.pfad === p).map((/** @type {any} */ w) => w.text);
   assert.deepEqual(bei("customStairs[0]"), ["Treppe 11: Nutzbare Laufbreite unter 0,80 m (DIN 18065 Tab. 1)."]);
   assert.match(bei("customWindows[0]")[0], /^Tür 4: 11\.00×2\.01 m \(Brüstung 0\.00 m\) passt nicht in die Wand/);
-  assert.match(bei("autoFenster")[0], /108-04/);
+  assert.deepEqual(bei("autoFenster"), [], "108-04 (part): the switch of the rule windows is a known field now");
+  assert.deepEqual(r.normalisiert.autoFenster, { aus: true });
   assert.deepEqual(bei("farbe"), ["Unbekanntes Feld „farbe“ — wird nicht übernommen."]);
   assert.match(bei("programm.achseM")[0], /Unbekanntes Programmfeld/);
-  assert.ok(!("autoFenster" in r.normalisiert) && !("farbe" in r.normalisiert) && !("achseM" in r.normalisiert), "dropped from the stored form");
+  assert.ok(!("farbe" in r.normalisiert) && !("achseM" in r.normalisiert), "dropped from the stored form");
 });
 
 test("a hull window in the gable of the attic is measured against the roof profile, not the plain storey height", () => {

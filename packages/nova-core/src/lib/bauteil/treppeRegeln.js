@@ -11,7 +11,7 @@
 //
 // In:  nothing. Out: constants (m), `r3`, `regelWarnungen` (riser / going / step rule / width), `treppenTextAus`, `deckeUeber`.
 
-import { elevationOf } from "./hoehen.js";
+import { elevationOf, deckenLage } from "./hoehen.js";
 
 /** Target riser height in m. [ASSUMED] 17.5 cm — the usual design value of dwelling stairs; way to a decided value: the planner's office standard. */
 export const SOLL_STEIGUNG_M = 0.175;
@@ -113,4 +113,28 @@ export function treppenTextAus(n, s, a) {
 export function deckeUeber(model, level, gs) {
   const boden = elevationOf(level, gs);
   return (Array.isArray(model?.slabs) ? model.slabs : []).find((s) => Math.round(Number(s.level)) === Math.round(level) && s.id !== "-1" && Number(s.elevation) > boden + 1e-6) || null;
+}
+
+/**
+ * 124-39 (B-115-13-2): the floor a stair stands on and the slab above it, measured from the TOP OF THE SLAB BELOW (the structural floor
+ * the first riser starts from), not from the storey level. The hull slabs of createBuildingModel lie with their underside on the storey
+ * level (hoehen.DECKEN_STANDARD.huelle, bezug "unten", 0.25 m), so the floor of storey L is the top of the slab whose plane is elevation(L)
+ * (the ceiling of L − 1, or the base slab). Before, every stair started at the storey level: it stood 0.25 m deep in the slab below and
+ * ended 0.25 m under the floor above. With equal slabs the climbed height stays the storey height (hoehen.geschosshoehe) — the step
+ * counts of stored stairs do not change, only the placement in 3D / IFC / section and the slab opening (now 0.25 m lower headroom).
+ * [ASSUMED] carcass levels: the stair climbs from structural floor to structural floor; the floor finish is not modelled (way to a
+ * decided value: a floor build-up per storey, then the finished floor here).
+ * Without a slab below (model without hull slabs) the floor is the storey level, as before.
+ * @param {any} model built model (createBuildingModel)
+ * @param {number} level storey the stair starts on
+ * @param {import("./hoehen.js").Geschosse} [gs]
+ * @returns {{boden_m: number, decke: any|null, uk_m: number|null}} boden_m = absolute height of the floor the stair starts on (m);
+ *   uk_m = underside of the slab above, m above that floor (null without a slab above)
+ */
+export function treppenBezug(model, level, gs) {
+  const ebene = elevationOf(level, gs);
+  const unten = (Array.isArray(model?.slabs) ? model.slabs : []).find((s) => !s.kehlbalkenlage && Math.abs(Number(s.elevation) - ebene) < 1e-6);
+  const boden = unten ? deckenLage(unten, gs, "huelle").oberkante_m : ebene;
+  const decke = deckeUeber(model, level, gs);
+  return { boden_m: boden, decke, uk_m: decke ? deckenLage(decke, gs, "huelle").unterkante_m - boden : null };
 }

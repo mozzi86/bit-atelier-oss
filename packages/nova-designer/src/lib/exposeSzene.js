@@ -11,13 +11,20 @@
 //
 // `expose_layer` (every key optional):
 //   dach:          {traufueberstand_m, ortgangueberstand_m, rinne: boolean}
-//   kamin:         {x, z, b_m, t_m, ueber_first_m}
+//   kamin:         {x, z, b_m, t_m, ueber_first_m, material}   material: "putz" (default) | "blech" (clad chimney head)
+//   gaube_material: "holz" (default) | "blech" | "putz"   cladding of dormer front and cheeks
+//   gaube_dach_material: "ziegel"                         roof of a shed dormer covered like the main roof (default: zinc, or sheet metal with "blech");
+//                                                         a dormer's own `dach_material` (building model, 108-13d) wins over this layer value
+//   115-06: both dormer keys and the tile look of the main roof are FALLBACKS — the building model's material assignment
+//   (`materialien` = the record's material_layer, dormer fields material_front/_wangen/_dach, bauteil/materialZuweisung.js) is read first
 //   aussentreppen: [{edge, u_von_m, u_bis_m, level, podest_tiefe_m, steigung_m, auftritt_m, gelaender}]   steps run outwards
+//   (hull windows and dormer windows may carry `felder`, `felder_oben`, `riegel_m`: casement division, see `teilung`)
 //   umfeld:        {flaechen: [{art, x0, x1, z0, z1}], bordsteine: [{x0, x1, z0, z1}], hecken: [{x0, x1, z0, z1, hoehe_m}],
 //                   (a surface with `oberkante_m` is a level slab, e.g. a terrace), kuebel: [{x, z, b_m, hoehe_m, y_m?}],
 //                   sitzgruppen: [{x, z, y_m?, laengs: "x"|"z"}], mauern: [{x0, x1, z0, z1, hoehe_m}], baeume: [{x, z, hoehe_m, krone_m, seed}],
 //                   straeucher: [{x, z, r_m, hoehe_m, seed}], baumring: {x, z, r_min_m, r_max_m, anzahl, frei: [{x0, x1, z0, z1}]},
-//                   nachbarn: [{x0, x1, z0, z1, traufe_m, neigung_grad, first: "x"|"z", dach: "rot"|"grau"}]}
+//                   nachbarn: [{x0, x1, z0, z1, traufe_m, neigung_grad, first: "x"|"z", dach: "rot"|"grau"}],
+//                   carports: [{x0, x1, z0, z1, hoehe_m}]   timber carport: posts and a flat roof plate, hoehe_m = top of the roof above the highest ground
 //   blicke:        [{name, pos: [x, y, z], ziel: [x, y, z], fov_grad, augenhoehe_m?}]
 //   innen:         {pflanzen: [{x, z, level, hoehe_m, y_m?}], borde: [{x0, x1, z0, z1, level, hoehe_m}]}   pot plants (on the floor, or
 //                  on a worktop with y_m above the floor) and wall shelves with a few jars
@@ -32,8 +39,10 @@
 
 import * as THREE from "three";
 import { huellKante, gaubeBerechnen } from "@core/lib/bauteil/gauben.js";
-import { elevationOf } from "@core/lib/bauteil/hoehen.js";
+import { elevationOf, deckenLage } from "@core/lib/bauteil/hoehen.js";
 import { moebelKoerper, moebelPunkt } from "./exposeMoebel.js";
+import { baustoff } from "@core/lib/bauteil/erscheinung.js";
+import { exposeStil, gaubeMaterial as gaubeMaterialModell, huellMaterial } from "@core/lib/bauteil/materialZuweisung.js";
 
 /** Roof body of the picture, m. [ASSUMED] 0.30 m build-up (rafters, insulation, battens, tiles), overhangs as usual on a rendered house. */
 export const DACH_BILD = Object.freeze({ aufbau_m: 0.3, traufueberstand_m: 0.5, ortgangueberstand_m: 0.25, rinne_r_m: 0.075, fallrohr_r_m: 0.05, first_r_m: 0.115 });
@@ -53,6 +62,15 @@ export function texturKoordinaten(p, n) {
   if (hl < 0.2) return [p.x, p.z];
   const hx = n.x / hl, hz = n.z / hl;
   return [-p.x * hz + p.z * hx, p.y / hl];
+}
+
+/**
+ * Material key for dormer front and cheeks from `expose_layer.gaube_material`.
+ * @param {unknown} wert "holz" | "blech" | "putz"; anything else = wood
+ * @returns {string} key of materialien().mat
+ */
+export function exposeGaubeMaterial(wert) {
+  return wert === "blech" ? "rinne" : wert === "putz" ? "putz" : "holz";
 }
 
 /**
@@ -99,17 +117,27 @@ export function huellDeckenBisAussen(model) {
  * @param {any} e.dach globalesDach result (or null / not ok)
  * @param {any} e.gs storey table
  * @param {any[]} [e.gauben]
- * @param {any[]} [e.envOpenings] hull openings; `y_unten_m` (absolute lower edge of the hole) leads over level + sill
+ * @param {any[]} [e.envOpenings] hull openings; `y_unten_m` (absolute lower edge of the hole) leads over level + sill. 108-04: the studio
+ *   passes ALL hull openings (placed and rule openings incl. the entrance, huellOeffnungen.js) with `riegel_m` (transom above the bottom, m)
  * @param {Record<string, any>|null} [e.layer] the model's `expose_layer`
  * @param {Array<{x: number, z: number, rot: number, level: number, def: any}>} [e.moebel] furniture of the model with storey and type (exposeMoebel.moebelAufloesen)
  * @param {any[]} [e.customWalls] drawn walls {a, b, level, thickness, height} — a low wall (parapet, counter back) gets a cap
  * @param {(x: number, z: number) => number} e.hoehe terrain height at a plan point, m
  * @param {Record<string, THREE.Material>} e.mat materials of the look (exposeBild.materialien)
- * @returns {{gruppe: THREE.Group, ersetzt: (ud: Record<string, any>) => boolean, frei: () => void}}
+ * @param {Record<string, any>|null} [e.materialien] 115-06: the model's material_layer (read before the exposé layer keys)
+ * @returns {{gruppe: THREE.Group, gaubeMaterial: string, gaubeTeil: (ud: Record<string, any>) => string|null, ersetzt: (ud: Record<string, any>) => boolean, frei: () => void}}
  */
-export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [], layer = null, moebel = [], customWalls = [], hoehe, mat }) {
+export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [], layer = null, moebel = [], customWalls = [], hoehe, mat, materialien = null }) {
   const deckenWeg = huellDeckenBisAussen(model); // 108-03 follow-up, see there
   const L = layer || {};
+  // 115-06: the look of a catalogue material of the model; cladding (front, cheeks) shows metal as the sheet look "rinne", a tile
+  // or slate cladding has no wall look in the picture (null → the default)
+  const stilVon = (/** @type {string|null} */ schl) => exposeStil(baustoff(schl));
+  const wandStil = (/** @type {string|null} */ schl) => { const s = stilVon(schl); return s === "zink" ? "rinne" : s === "ziegel" ? null : s; };
+  const dachTop = stilVon(huellMaterial(materialien, "dach")) === "zink" ? "zink" : "ziegel"; // main roof: model covering, else tiles
+  const gaubeMat = wandStil(gaubeMaterialModell({}, "front", materialien)) || exposeGaubeMaterial(L.gaube_material);
+  /** per dormer (_idx): front and cheek look from the model, else the global one */
+  const gaubeStil = (/** @type {any} */ g, /** @type {"front"|"wangen"} */ teil) => wandStil(gaubeMaterialModell(g, teil, materialien)) || gaubeMat;
   const gruppe = new THREE.Group();
   /** @type {THREE.BufferGeometry[]} */
   const geos = [];
@@ -174,8 +202,25 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
     }
   };
 
+  // ------------------------------------------------------------------ casement division (30.11.2026)
+  /**
+   * Posts of a window from its record: `felder` equal fields over the full height, `felder_oben` fields above the transom
+   * (only with a transom). Without `felder`: 4 fields from 3.00 m, 2 from `zwei_ab_m`, else 1 — the same rule as the plan set.
+   * @returns {{voll: Array<[number, number]>, oben: Array<[number, number]>}} [position along the window, bar width] in m
+   */
+  const teilung = (/** @type {number} */ b, /** @type {any} */ o, zwei_ab_m = 1.2) => {
+    const n = Number(o?.felder) > 0 ? Math.round(Number(o.felder)) : b >= 3 ? 4 : b >= zwei_ab_m ? 2 : 1;
+    const no = Number(o?.felder_oben) > 0 ? Math.round(Number(o.felder_oben)) : n;
+    /** @type {Array<[number, number]>} */ const voll = [];
+    /** @type {Array<[number, number]>} */ const oben = [];
+    for (let i = 1; i < n; i += 1) voll.push([(b * i) / n, n === 2 && no > n ? 0.11 : 0.08]);
+    for (let i = 1; i < no; i += 1) if ((i * n) % no) oben.push([(b * i) / no, 0.07]);
+    return { voll, oben };
+  };
+
   // ------------------------------------------------------------------ roof body, gutters, ridge (derived)
   let dachGebaut = false;
+  let kaminGebaut = false; // W-1118-07: the chimney head was drawn here (gable roof), see `ersetzt`
   const fp = model?.footprint || [];
   /** dormers the library accepts, with their record */
   const gaubenErg = /** @type {Array<{g: any, erg: any}>} */ (gauben.map((g) => ({ g, erg: dach && dach.ok ? gaubeBerechnen(g, model, dach, gs) : null })).filter((x) => x.erg && x.erg.ok));
@@ -203,7 +248,7 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
       const dR = dT + 0.08, yR = yOben(dT) - 0.13;
       for (const st of stuecke) {
         hexa([P(st.von, st.dBis, yOben(st.dBis) - tv, s), P(st.von, 0, yOben(0) - tv, s), P(st.bis, 0, yOben(0) - tv, s), P(st.bis, st.dBis, yOben(st.dBis) - tv, s),
-          P(st.von, st.dBis, yOben(st.dBis), s), P(st.von, 0, yOben(0), s), P(st.bis, 0, yOben(0), s), P(st.bis, st.dBis, yOben(st.dBis), s)], { bottom: "untersicht", top: "ziegel", side: "dachrand" });
+          P(st.von, st.dBis, yOben(st.dBis), s), P(st.von, 0, yOben(0), s), P(st.bis, 0, yOben(0), s), P(st.bis, st.dBis, yOben(st.dBis), s)], { bottom: "untersicht", top: dachTop, side: "dachrand" });
         if (L.dach?.rinne !== false && st.frei) stab(P(st.von, dR, yR, s), P(st.bis, dR, yR, s), DACH_BILD.rinne_r_m, "rinne", 14);
       }
       if (L.dach?.rinne !== false) {
@@ -217,13 +262,14 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
     stab(P(a0, 0, yOben(0) - 0.06, 1), P(a1, 0, yOben(0) - 0.06, 1), DACH_BILD.first_r_m, "dachrand", 16);
     dachGebaut = true;
 
-    // chimney (layer): a rendered shaft from inside the roof to above the ridge, dark cover plate on four short posts
+    // chimney (layer): a rendered (or, with material "blech", sheet-metal clad) shaft from inside the roof to above the ridge, dark cover plate on four short posts
     const k = L.kamin;
     if (k && Number.isFinite(Number(k.x)) && Number.isFinite(Number(k.z))) {
+      kaminGebaut = true;
       const b = Number(k.b_m) || 0.5, t = Number(k.t_m) || 0.5, x0 = Number(k.x) - b / 2, z0 = Number(k.z) - t / 2;
       const dQ = Math.abs((Number(k.x) - R.mitte.x) * R.v.x + (Number(k.z) - R.mitte.z) * R.v.z);
       const yFirst = yOben(0), top = yFirst + (Number(k.ueber_first_m) > 0 ? Number(k.ueber_first_m) : 0.8);
-      box("putz", x0, x0 + b, yOben(Math.min(R.halbB_m, dQ + Math.max(b, t))) - 0.4, top, z0, z0 + t);
+      box(k.material === "blech" ? "rinne" : "putz", x0, x0 + b, yOben(Math.min(R.halbB_m, dQ + Math.max(b, t))) - 0.4, top, z0, z0 + t);
       for (const [px, pz] of [[x0 + 0.04, z0 + 0.04], [x0 + b - 0.1, z0 + 0.04], [x0 + 0.04, z0 + t - 0.1], [x0 + b - 0.1, z0 + t - 0.1]]) box("dachrand", px, px + 0.06, top, top + 0.16, pz, pz + 0.06);
       box("dachrand", x0 - 0.06, x0 + b + 0.06, top + 0.16, top + 0.2, z0 - 0.06, z0 + t + 0.06);
     }
@@ -238,7 +284,7 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
       const oben = fl.punkte3d.map((/** @type {any} */ c) => V3(c.x, c.y + 0.04, c.z)), unten = oben.map((/** @type {THREE.Vector3} */ c) => V3(c.x, c.y - tvF, c.z));
       const mitteF = oben.reduce((/** @type {THREE.Vector3} */ a, /** @type {THREE.Vector3} */ c) => a.add(c), V3(0, 0, 0)).multiplyScalar(1 / oben.length);
       const innen = V3(mitteF.x, mitteF.y - tvF / 2, mitteF.z);
-      for (let i = 1; i + 1 < oben.length; i += 1) { quad("ziegel", oben[0], oben[i], oben[i + 1], oben[i + 1], innen); quad("untersicht", unten[0], unten[i], unten[i + 1], unten[i + 1], innen); }
+      for (let i = 1; i + 1 < oben.length; i += 1) { quad(dachTop, oben[0], oben[i], oben[i + 1], oben[i + 1], innen); quad("untersicht", unten[0], unten[i], unten[i + 1], unten[i + 1], innen); }
       for (let i = 0; i < oben.length; i += 1) { const j = (i + 1) % oben.length; quad("dachrand", unten[i], unten[j], oben[j], oben[i], innen); }
     }
     dachGebaut = true;
@@ -247,23 +293,45 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
   // ------------------------------------------------------------------ dormers: roof plate with overhang, window frame (derived)
   for (const { g, erg } of gaubenErg) {
     const dFl = erg.flaechen.find((/** @type {any} */ f) => f.id === "dach");
-    if (dFl) {
+    if (g?.typ === "zwerch") {
+      // cross gable: two tiled roof bodies of the main build-up. Each face is eave point – ridge front – ridge end – valley start;
+      // it gets a verge overhang in front of the facade and an eave overhang beyond its side wall (hidden inside the main roof at the valley).
+      const ortgang = Number(L.dach?.ortgangueberstand_m) >= 0 ? Number(L.dach.ortgangueberstand_m) : DACH_BILD.ortgangueberstand_m; // m
+      const traufe = 0.3; // m, [ASSUMED] eave overhang of the cross gable beyond its side walls
+      for (const fl of erg.flaechen.filter((/** @type {any} */ f) => String(f.id).startsWith("dach"))) {
+        const [e0, m0, r0, v0] = fl.punkte3d.map((/** @type {any} */ p) => V3(p.x, p.y + 0.04, p.z));
+        const aus = V3(e0.x - v0.x, 0, e0.z - v0.z).normalize();                       // out of the facade
+        const quer = V3(e0.x - m0.x, 0, e0.z - m0.z), halb = quer.length(); quer.normalize(); // from the ridge to the eave, horizontal
+        const tanZ = halb > 1e-6 ? (m0.y - e0.y) / halb : 0;
+        const tvZ = DACH_BILD.aufbau_m * Math.sqrt(1 + tanZ * tanZ);                     // vertical thickness of the roof body, m
+        const runter = V3(0, -traufe * tanZ, 0);
+        const oben = [e0.clone().addScaledVector(aus, ortgang).addScaledVector(quer, traufe).add(runter), m0.clone().addScaledVector(aus, ortgang), r0.clone(), v0.clone().addScaledVector(quer, traufe).add(runter)];
+        hexa([...oben.map((p) => V3(p.x, p.y - tvZ, p.z)), ...oben], { bottom: "untersicht", top: dachTop, side: "dachrand" });
+      }
+    } else if (dFl) {
       const [f0, f1, g1, g0] = dFl.punkte3d.map((/** @type {any} */ p) => V3(p.x, p.y, p.z));
       const a = new THREE.Vector3().subVectors(f1, f0).normalize(), s = new THREE.Vector3().subVectors(g0, f0).normalize();
       const th = V3(0, 0.2, 0), vor = 0.15, seit = 0.08;
       const u = [f0.clone().addScaledVector(a, -seit).addScaledVector(s, -vor), f1.clone().addScaledVector(a, seit).addScaledVector(s, -vor), g1.clone().addScaledVector(a, seit), g0.clone().addScaledVector(a, -seit)];
-      hexa([...u, ...u.map((p) => p.clone().add(th))], { bottom: "untersicht", top: "zink", side: "zink" });
+      // roof covering of the shed dormer: the dormer's own choice in the building model (108-13d `dach_material`) wins, else tiles when
+      // the layer asks for it, else zinc (sheet metal with "blech")
+      // 115-06: a catalogue material of the model (dormer field, model default; "ziegel" = like the main roof) comes first
+      const modellDach = gaubeMaterialModell(g, "dach", materialien);
+      const wahl = modellDach ? (stilVon(modellDach) === "ziegel" ? "ziegel" : "zink")
+        : g?.dach_material === "ziegel" || g?.dach_material === "zink" ? g.dach_material : L.gaube_dach_material;
+      const gDach = wahl === "ziegel" ? (modellDach ? "ziegel" : dachTop) : wahl === "zink" ? "zink" : gaubeMat === "rinne" ? "rinne" : "zink";
+      hexa([...u, ...u.map((p) => p.clone().add(th))], { bottom: "untersicht", top: gDach, side: gDach === "ziegel" ? "dachrand" : gDach });
     }
     if (dachGebaut) {
       // where the roof is left out in front of the dormer, its front and cheeks continue below the roof plane down to the wall crown
       const [f0, f1, g1, g0] = erg.grundriss.map((/** @type {any} */ c) => V3(c.x, 0, c.z));
       const yK = dach.traufhoehe_m, quer = new THREE.Vector3().subVectors(f1, f0).normalize().multiplyScalar(0.12), tief = new THREE.Vector3().subVectors(g0, f0).normalize().multiplyScalar(0.12);
       const hoch = (/** @type {THREE.Vector3} */ q, /** @type {number} */ y) => V3(q.x, y, q.z);
-      hexa([hoch(f0, yK), hoch(f1, yK), hoch(f1.clone().add(tief), yK), hoch(f0.clone().add(tief), yK), hoch(f0, erg.y_dach_m), hoch(f1, erg.y_dach_m), hoch(f1.clone().add(tief), erg.y_dach_m), hoch(f0.clone().add(tief), erg.y_dach_m)], "holz");
+      hexa([hoch(f0, yK), hoch(f1, yK), hoch(f1.clone().add(tief), yK), hoch(f0.clone().add(tief), yK), hoch(f0, erg.y_dach_m), hoch(f1, erg.y_dach_m), hoch(f1.clone().add(tief), erg.y_dach_m), hoch(f0.clone().add(tief), erg.y_dach_m)], gaubeStil(g, "front"));
       for (const [vorn, hinten, nach] of /** @type {Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]>} */ ([[f0, g0, quer], [f1, g1, quer.clone().negate()]])) {
         // top edge = the main roof plane, rising from the front to the inner end of the dormer
         const yPlan = erg.y_dach_m + new THREE.Vector3().subVectors(hinten, vorn).length() * Math.tan((dach.neigung_grad * Math.PI) / 180);
-        hexa([hoch(vorn, yK), hoch(hinten, yK), hoch(hinten.clone().add(nach), yK), hoch(vorn.clone().add(nach), yK), hoch(vorn, erg.y_dach_m), hoch(hinten, yPlan), hoch(hinten.clone().add(nach), yPlan), hoch(vorn.clone().add(nach), erg.y_dach_m)], "holz");
+        hexa([hoch(vorn, yK), hoch(hinten, yK), hoch(hinten.clone().add(nach), yK), hoch(vorn.clone().add(nach), yK), hoch(vorn, erg.y_dach_m), hoch(hinten, yPlan), hoch(hinten.clone().add(nach), yPlan), hoch(vorn.clone().add(nach), erg.y_dach_m)], gaubeStil(g, "wangen"));
       }
     }
     if (erg.fenster) {
@@ -281,11 +349,15 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
         hexa([p(s0, 0.03, y0), p(s1, 0.03, y0), p(s1, 0.09, y0), p(s0, 0.09, y0), p(s0, 0.03, y1), p(s1, 0.03, y1), p(s1, 0.09, y1), p(s0, 0.09, y1)], "rahmen");
       };
       riegel(0, fw, yu, yo); riegel(b - fw, b, yu, yo); riegel(fw, b - fw, yu, yu + fw); riegel(fw, b - fw, yo - fw, yo);
-      // casement posts: one for a window from 1.20 m, three from 3.00 m (the picture so far)
-      const teiler = b >= 3 ? [[b / 2, 0.11], [b / 4, 0.08], [(3 * b) / 4, 0.08]] : b >= 1.2 ? [[b / 2, 0.09]] : [];
-      for (const [sv, w] of teiler) riegel(sv - w / 2, sv + w / 2, yu + fw, yo - fw);
-      // floor-length casement: fixed lower light up to 0.90 m as fall protection (transom)
-      if (Number(erg.fenster.bruestung_m) < 0.05 && yo - yu > 1.4) riegel(fw, b - fw, yu + 0.9 - 0.035, yu + 0.9 + 0.035);
+      // casement posts from the record (teilung); floor-length: fixed lower light up to 0.90 m (or `riegel_m`) as fall protection
+      const gf = g?.fenster || {};
+      const tr = Number(gf.riegel_m) > 0 ? Number(gf.riegel_m) : Number(erg.fenster.bruestung_m) < 0.05 && yo - yu > 1.4 ? 0.9 : null;
+      const tg = teilung(b, gf);
+      for (const [sv, w] of tg.voll) riegel(sv - w / 2, sv + w / 2, yu + fw, yo - fw);
+      if (tr != null) {
+        riegel(fw, b - fw, yu + tr - 0.035, yu + tr + 0.035);
+        for (const [sv, w] of tg.oben) riegel(sv - w / 2, sv + w / 2, yu + tr + 0.035, yo - fw);
+      }
       const gp = (/** @type {number} */ sv, /** @type {number} */ y) => V3(w0.x + a.x * sv + aus.x * 0.05, y, w0.z + a.z * sv + aus.z * 0.05);
       quad("glas", gp(fw, yu + fw), gp(b - fw, yu + fw), gp(b - fw, yo - fw), gp(fw, yo - fw), null);
     }
@@ -306,7 +378,14 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
       hexa([p(s0, t0, ya), p(s1, t0, ya), p(s1, t1, ya), p(s0, t1, ya), p(s0, t0, yb), p(s1, t0, yb), p(s1, t1, yb), p(s0, t1, yb)], mk);
     const fw = 0.065, y1 = y0 + h;
     teil("rahmen", 0, fw, y0, y1, 0.12, 0.2); teil("rahmen", b - fw, b, y0, y1, 0.12, 0.2); teil("rahmen", fw, b - fw, y0, y0 + fw, 0.12, 0.2); teil("rahmen", fw, b - fw, y1 - fw, y1, 0.12, 0.2);
-    if (b >= (lvl < 0 ? 2 : 1.2)) teil("rahmen", b / 2 - 0.045, b / 2 + 0.045, y0 + fw, y1 - fw, 0.12, 0.2);
+    const tg = teilung(b, o, lvl < 0 ? 2 : 1.2);
+    for (const [sv, w] of tg.voll) teil("rahmen", sv - w / 2, sv + w / 2, y0 + fw, y1 - fw, 0.12, 0.2);
+    // 108-04 / 124-10: transom of a fall-protecting fixed lower glazing (`riegel_m` above the opening bottom, from the studio's hull list)
+    const riegel = Number(o.riegel_m);
+    if (o.riegel_m != null && Number.isFinite(riegel) && riegel > fw && riegel < h - fw) {
+      teil("rahmen", fw, b - fw, y0 + riegel - 0.035, y0 + riegel + 0.035, 0.12, 0.2);
+      for (const [sv, w] of tg.oben) teil("rahmen", sv - w / 2, sv + w / 2, y0 + riegel + 0.035, y1 - fw, 0.12, 0.2);
+    }
     quad("glas", p(fw - 0.01, 0.16, y0 + fw - 0.01), p(b - fw + 0.01, 0.16, y0 + fw - 0.01), p(b - fw + 0.01, 0.16, y1 - fw + 0.01), p(fw - 0.01, 0.16, y1 - fw + 0.01), null);
     if (sill > 0.05) teil("rahmen", 0, b, y0 - 0.015, y0 + 0.02, -0.05, 0.125); // outer sill, 5 cm proud of the wall
   }
@@ -436,6 +515,19 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
   for (const b of Array.isArray(U.bordsteine) ? U.bordsteine : []) aufGelaende("bordstein", Math.min(b.x0, b.x1), Math.max(b.x0, b.x1), Math.min(b.z0, b.z1), Math.max(b.z0, b.z1), 0.1, 0.25);
   for (const h of Array.isArray(U.hecken) ? U.hecken : []) aufGelaende("hecke", Math.min(h.x0, h.x1), Math.max(h.x0, h.x1), Math.min(h.z0, h.z1), Math.max(h.z0, h.z1), Number(h.hoehe_m) || 1.6);
   for (const m of Array.isArray(U.mauern) ? U.mauern : []) aufGelaende({ side: "naturstein", top: "bordstein", bottom: "naturstein" }, Math.min(m.x0, m.x1), Math.max(m.x0, m.x1), Math.min(m.z0, m.z1), Math.max(m.z0, m.z1), Number(m.hoehe_m) || 0.7, 0.9);
+  // carports (30.11.2026): timber posts 0.12 m square at the corners and every <= 3 m on the long sides, roof plate 0.20 m with
+  // 0.15 m overhang and a dark edge; the drawing sizes are [ASSUMED] (no product chosen)
+  for (const c of Array.isArray(U.carports) ? U.carports : []) {
+    const x0 = Math.min(c.x0, c.x1), x1 = Math.max(c.x0, c.x1), z0 = Math.min(c.z0, c.z1), z1 = Math.max(c.z0, c.z1);
+    const oben = Math.max(hoehe(x0, z0), hoehe(x1, z0), hoehe(x0, z1), hoehe(x1, z1)) + (Number(c.hoehe_m) || 2.6), p = 0.12, ue = 0.15;
+    const nx = Math.max(1, Math.ceil((x1 - x0) / 3)), nz = Math.max(1, Math.ceil((z1 - z0) / 3));
+    for (let i = 0; i <= nx; i += 1) for (let k = 0; k <= nz; k += 1) {
+      if (i > 0 && i < nx && k > 0 && k < nz) continue;   // posts on the outline only
+      const px = x0 + ((x1 - x0 - p) * i) / nx, pz = z0 + ((z1 - z0 - p) * k) / nz;
+      box("holz", px, px + p, hoehe(px + p / 2, pz + p / 2) - 0.05, oben - 0.2, pz, pz + p);
+    }
+    box({ bottom: "holz", top: "dachrand", side: "dachrand" }, x0 - ue, x1 + ue, oben - 0.2, oben, z0 - ue, z1 + ue);
+  }
   for (const b of Array.isArray(U.baeume) ? U.baeume : []) baum(Number(b.x), Number(b.z), Number(b.hoehe_m) || 9, Number(b.krone_m) || 3.2, Number(b.seed) || 101);
   (Array.isArray(U.straeucher) ? U.straeucher : []).forEach((/** @type {any} */ s, /** @type {number} */ i) => {
     const r = Number(s.r_m) || 0.5, hg = Number(s.hoehe_m) || 0.9;
@@ -479,8 +571,10 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
 
   // ------------------------------------------------------------------ interior (derived): floors and ceilings, furniture
   // The hull slabs are left out of the picture (see `ersetzt`), so each storey gets a floor and — below another storey — a
-  // ceiling inside the hull walls. [ASSUMED] 0.36 m inset (hull wall), 0.30 m slab and floor build-up, oak floor above ground,
-  // screed in a basement; the stair opening is not cut.
+  // ceiling inside the hull walls. [ASSUMED] 0.36 m inset (hull wall), oak floor above ground, screed in a basement; the stair
+  // opening is not cut. Where the hull slabs stay in the picture (slab-edge shell, see `ersetzt`), floor and ceiling lie on the
+  // slab faces (deckenLage: a slab "unten" stands ON its plane, "oben" hangs below it) — else the grey slab covered the oak floor
+  // or the white ceiling (user 30.11.2026, exposé picture "Wohnen"). Without such a slab: 0.30 m slab and floor build-up [ASSUMED].
   if (fp.length >= 3 && Array.isArray(model?.storeys)) {
     const n = fp.length, kanten = fp.map((/** @type {any} */ _, /** @type {number} */ i) => huellKante(fp, i));
     if (kanten.every(Boolean)) {
@@ -494,7 +588,11 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
       });
       const ebenen = model.storeys.map((/** @type {any} */ s) => Number(s.level)).filter(Number.isFinite), ganzOben = Math.max(...ebenen);
       for (const lvl of ebenen) {
-        const yB = elevationOf(lvl, gs) + 0.004, yD = elevationOf(lvl + 1, gs) - 0.3;
+        const huelle = (/** @type {number} */ l) => (deckenWeg ? null : (Array.isArray(model.slabs) ? model.slabs : [])
+          .find((/** @type {any} */ sl) => sl.level === l && sl.id === undefined && !sl.kehlbalkenlage));
+        const unter = huelle(lvl - 1), ueber = huelle(lvl);
+        const yB = Math.max(elevationOf(lvl, gs), unter ? deckenLage(unter, gs, "huelle").oberkante_m : -Infinity) + 0.004;
+        const yD = ueber ? deckenLage(ueber, gs, "huelle").unterkante_m - 0.004 : elevationOf(lvl + 1, gs) - 0.3;
         for (let i = 1; i + 1 < n; i += 1) {
           quad(lvl < 0 ? "beton" : "eiche", V3(ring[0].x, yB, ring[0].z), V3(ring[i].x, yB, ring[i].z), V3(ring[i + 1].x, yB, ring[i + 1].z), V3(ring[i + 1].x, yB, ring[i + 1].z), V3(ring[0].x, yB - 1, ring[0].z));
           if (lvl < ganzOben) quad("untersicht", V3(ring[0].x, yD, ring[0].z), V3(ring[i].x, yD, ring[i].z), V3(ring[i + 1].x, yD, ring[i + 1].z), V3(ring[i + 1].x, yD, ring[i + 1].z), V3(ring[0].x, yD + 1, ring[0].z));
@@ -600,11 +698,20 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
   }
   return {
     gruppe,
+    gaubeMaterial: gaubeMat,
+    // 115-06: the look of a studio dormer face (front / cheek) of ONE dormer, from the model; null = gaubeMaterial
+    gaubeTeil: (/** @type {Record<string, any>} */ ud) => {
+      if (ud?.kind !== "gaube" || (ud.teil !== "front" && !String(ud.teil).startsWith("wange"))) return null;
+      const g = gauben.find((/** @type {any} */ x) => x?._idx === ud.id);
+      return g ? gaubeStil(g, ud.teil === "front" ? "front" : "wangen") : null;
+    },
     // Studio meshes the picture leaves out. What the group draws itself: the roof plane (now a body), the dormer roof faces and
     // panes, the placed hull windows and doors. And the hull slabs, but only where they reach the OUTER face of the facade
     // (huellDeckenBisAussen: envelope without slab-edge shell or insulation, 108-03) — their edge would stand in front of every
     // floor-length window as a light band; with an inset they end inside the wall and stay in the picture.
-    ersetzt: (ud) => (deckenWeg && ud?.kind === "slab") || (dachGebaut && (ud?.kind === "globalroof" || (ud?.kind === "gaube" && ud?.teil === "dach")))
+    // W-1118-07: over a gable roof this scene draws the rendered chimney itself — the studio's plain shaft box (kind "kamin") is hidden then
+    ersetzt: (ud) => (deckenWeg && ud?.kind === "slab") || (dachGebaut && (ud?.kind === "globalroof" || (ud?.kind === "gaube" && String(ud?.teil).startsWith("dach"))))
+      || (kaminGebaut && ud?.kind === "kamin")
       || (ud?.kind === "gaube" && ud?.teil === "fenster") || (ud?.layer === "openings" && ud?.scope === "env" && (ud?.kind === "window" || ud?.kind === "door")),
     frei: () => { geos.forEach((g) => g.dispose()); gruppe.traverse((/** @type {any} */ o) => { o.customDepthMaterial?.dispose?.(); }); },
   };

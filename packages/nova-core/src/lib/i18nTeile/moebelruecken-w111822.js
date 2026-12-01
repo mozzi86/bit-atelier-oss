@@ -37,4 +37,16 @@ export const EN = {
   "Dieses Möbel gibt es in der freigegebenen Möblierung nicht.": "This piece does not exist in the released furnishing.",
   "Das Möbel stünde außerhalb seines Raums.": "The piece would stand outside its room.",
   "Für dieses Projekt ist kein Entwurf gespeichert.": "No design is stored for this project.",
+  // stage 2 (work plan 3.3): size bar, neighbour snapping, 3D
+  "Möbel antippen und ziehen. Sie bleiben im Raum und rasten an Wand und Nachbarmöbeln ein. Gespeichert wird nichts — erst „Vorschlag senden“ schickt Ihre Fassung ans Büro.": "Tap a piece of furniture and drag it. It stays inside its room and snaps to walls and neighbouring furniture. Nothing is saved — only “Send proposal” sends your version to the office.",
+  "In dieser Größe passt das Möbel hier nicht in den Raum — erst verschieben.": "In this size the piece does not fit into the room here — move it first.",
+  "Möbel ändern": "Change furniture",
+  "Ansicht": "View",
+  "Kleiner": "Smaller",
+  "Größer": "Larger",
+  "Ein Möbel antippen, um es zu drehen oder seine Größe zu ändern.": "Tap a piece of furniture to turn it or change its size.",
+  "Möbel in 3D": "Furniture in 3D",
+  "Möbel antippen und ziehen; auf freier Fläche ziehen dreht die Ansicht, zwei Finger zoomen.": "Tap and drag furniture; dragging on free floor turns the view, two fingers zoom.",
+  "Größe getauscht": "size swapped",
+  "Diese Größe hat das Büro für dieses Möbel nicht angeboten.": "The office did not offer this size for this piece.",
 };

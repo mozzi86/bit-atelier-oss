@@ -4,7 +4,7 @@ The builder is elmonkey-core 0.3.0 (extra `[katalog]`): `elmonkey.katalog` holds
 (types from layers, names, fingerprint, stable type GUID), the build plan (layered wall / stud wall) and
 the editing core; `elmonkey.katalog.ifc` writes the IFC libraries. This package only adds:
 
-- the neutral base stock in `daten/` (113 materials, 42 types; D-BKAT-01). Profiles and reinforcements
+- the neutral base stock in `daten/` (118 materials, 43 types; D-BKAT-01, 115-06 added 5 materials and 1 wall type). Profiles and reinforcements
   come from the elmonkey package data (identical values, so no copy here);
 - runtime types per harness project: `<projekt>/bauteilkatalog/typen/<schluessel>.json`, each file
   `{"typen": [version 1, version 2, …]}` — the base stock is never written;

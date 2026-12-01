@@ -35,6 +35,8 @@ export const compositeById = aufbauById;
 // Quelle für Raumklima (45) und Bauphysik. Der 0,9-Faktor auf g gehört NUR zum
 // Heizfall (DIN V 4108-6/18599), nicht ins Sonneneintragskennwert-Verfahren.
 // Kein Produktnachweis — bei bekannter Verglasung überschreiben.
+// 124-11: building physics no longer reads g/ug from here — bauteil/verglasung.js verglasungVon() (opening → project default `verglasung`
+// → triple-glazing default) is the one reader; the type values stay for old callers only.
 export const WINDOW_TYPES = [
   { id: "single", name: "Einflügelig", w: 1.0, h: 1.4, sill: 0.9, cols: 1, rows: 2, g: 0.6, ug: 1.1 },
   { id: "double", name: "Zweiflügelig", w: 1.8, h: 1.4, sill: 0.9, cols: 2, rows: 2, g: 0.6, ug: 1.1 },
@@ -42,6 +44,12 @@ export const WINDOW_TYPES = [
   { id: "hung", name: "Doppel-Hung", w: 1.0, h: 1.6, sill: 0.8, cols: 1, rows: 2, g: 0.6, ug: 1.1 },
   { id: "hungDouble", name: "Doppel-Hung 2", w: 1.8, h: 1.6, sill: 0.8, cols: 2, rows: 2, g: 0.6, ug: 1.1 },
   { id: "french", name: "Boden-Fenster", w: 1.6, h: 2.1, sill: 0.0, cols: 2, rows: 3, g: 0.6, ug: 1.1 },
+  // 124-10 (W-1118-04): floor-to-ceiling element, lower part fixed fall-protecting glazing (DIN 18008-4) up to the fall-protection height,
+  // a transom, the sash above. `festUnten` marks it; the transom height comes from bauteil/verglasung.js festverglasungUnten() (own
+  // `absturzhoehe` of the opening, else 0.90 m / 1.10 m by fall height), so `rows` is 1 (no evenly spaced bars).
+  // [ASSUMED] 1.25 × 2.35 m from the floor: 2.35 m = a usual clear room height of 2.50 m minus lintel/blind box; width of a common
+  // single-sash element. Way to a proven value: the window schedule of the design; both sizes are overridable per opening.
+  { id: "raumhochFest", name: "Raumhoch, Festverglasung unten", w: 1.25, h: 2.35, sill: 0.0, cols: 1, rows: 1, g: 0.6, ug: 1.1, festUnten: true },
 ];
 export const windowTypeById = (id) => WINDOW_TYPES.find((w) => w.id === id) || WINDOW_TYPES[0];
 

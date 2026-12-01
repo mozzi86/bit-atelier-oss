@@ -124,7 +124,9 @@ describe("Review 107-12 — 3D-Strukturdarstellung ohne „Wände verschneiden�
 });
 
 describe("Review 107-12 — Eingangstür im Blatt wie am Bildschirm", () => {
-  it("Türband 1,0 m vor der Wandmitte, Aufschlag bis zur Mitte", () => {
+  // 108-04 (changed on purpose): the entrance comes from the one list (entranceCfg default: 1.20 m wide, centred on the wall) — the
+  // hinge sits at the left jamb, 0.60 m before the wall middle (before 108-04: a 1.00 m leaf hinged 1.00 m before the middle)
+  it("Türband an der linken Leibung des Eingangs aus der Liste (Mitte − 0,60 m)", () => {
     const { model, faelle } = planModell();
     const eg = model.walls.find((w) => w.level === 0);
     const len = Math.hypot(eg.b.x - eg.a.x, eg.b.z - eg.a.z), dx = (eg.b.x - eg.a.x) / len, dz = (eg.b.z - eg.a.z) / len;
@@ -133,6 +135,6 @@ describe("Review 107-12 — Eingangstür im Blatt wie am Bildschirm", () => {
     const g = planGrafik({ ...faelle.eingabe100, ansicht: {} });
     // door leaf: an open two-point line of the opening layer, perpendicular to the wall (both points at the same u)
     const blaetter = g.elemente.filter((e) => e.ebene === "oeffnung" && e.offen && e.pts.length === 2 && !e.dash && Math.abs(u(e.pts[0]) - u(e.pts[1])) < 1e-9 && n(e.pts[0]) < 1);
-    assert.ok(blaetter.some((e) => Math.abs(u(e.pts[0]) - (len / 2 - 1)) < 1e-9), blaetter.map((e) => u(e.pts[0])).join(","));
+    assert.ok(blaetter.some((e) => Math.abs(u(e.pts[0]) - (len / 2 - 0.6)) < 1e-9), blaetter.map((e) => u(e.pts[0])).join(","));
   });
 });

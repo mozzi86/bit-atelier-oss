@@ -27,7 +27,7 @@ export const PROGRAMM_ENTWURF_FELDER = Object.freeze(["footprintM", "footprintQu
  * @type {Readonly<{bim: ReadonlyArray<string>, komplex: ReadonlyArray<string>}>}
  */
 export const ENTWURF_FELDER = Object.freeze({
-  bim: Object.freeze([...IDX_LISTEN, ...Object.keys(STUDIO_WERTE), ...PROGRAMM_ENTWURF_FELDER, "bauteil_attribute_layer", "solidrelationen_layer"]),
+  bim: Object.freeze([...IDX_LISTEN, ...Object.keys(STUDIO_WERTE), ...PROGRAMM_ENTWURF_FELDER, "bauteil_attribute_layer", "solidrelationen_layer", "material_layer"]), // 115-06: + material assignment
   komplex: Object.freeze([...KOMPLEX_LAGE_GRUPPE, "cost_estimate"]),
 });
 

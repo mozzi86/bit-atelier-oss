@@ -82,7 +82,10 @@ describe("108-06 treppenLoch + mitTreppenLoechern", () => {
     const { model, loecher } = mitTreppenLoechern(m, [EG], EFH_108.geschosse);
     assert.equal(loecher.length, 1);
     assert.equal(loecher[0].id, "treppe-7");
-    assert.equal(loecher[0].flaeche_m2, 3.386);
+    // 124-39 (B-115-13-2, 115-13 part 2): the model measures the slab above from the TOP of the hull slab the stair stands on
+    // (treppeRegeln.treppenBezug: floor = level + 0.25 m) → UK = 2.90 − 0.25 = 2.65 m over the floor, d_v = 0.28882 · (0.65 / 0.17059 − 1)
+    // = 0.28882 · 2.81034 = 0.812 m → 4.621 − 0.812 = 3.809 m² (before 3.386: the stair stood 0.25 m deep in the slab below)
+    assert.equal(loecher[0].flaeche_m2, 3.809);
     const decke = deckeUeber(model, 0, EFH_108.geschosse);
     assert.ok(decke);
     assert.equal(decke.oeffnungen_abgeleitet.length, 1);

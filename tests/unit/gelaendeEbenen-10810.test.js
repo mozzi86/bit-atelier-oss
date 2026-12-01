@@ -47,7 +47,7 @@ describe("108-10 Gelände Bestand und Neu", () => {
     assert.deepEqual([e.bestand.x0, e.bestand.y0], [-10, -10]);
     nahe(hoeheBei(e.neu, { x: 0, z: 0 }), 0.5); // the raised node sits on the model origin
     nahe(hoeheBei(e.bestand, { x: 0, z: 0 }), -0.5);
-    assert.deepEqual(gelaendeEbenen({}), { bestand: null, neu: null, quelleBestand: null, bezugNHN_m: null });
+    assert.deepEqual(gelaendeEbenen({}), { bestand: null, neu: null, quelleBestand: null, quelleNeu: null, bezugNHN_m: null }); // W-1118-23: quelleNeu added
     // a layer without bodies stores no `bezug`: the position of the body on the site places the rasters
     const ohneBezug = gelaendeEbenen({ massing: { gelaende: neu }, lageSite: { x: 30, y: 20 } });
     nahe(hoeheBei(ohneBezug.neu, { x: 0, z: 0 }), 0.5);

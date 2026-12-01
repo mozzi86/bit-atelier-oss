@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { bitApi } from "@core/api/bitApi";
 import { toast } from "sonner";
-import { leereKomplexHistorie, aufzeichnen, gesteStart, gesteEnde, gesteAbbrechen, schrittZurueck, schrittVor, verlaufNummern } from "@core/lib/komplexHistorie.js";
+import { leereKomplexHistorie, aufzeichnen, gesteStart, gesteEnde, gesteAbbrechen, eingabeEnde, komplexHistorieUmbasieren, schrittZurueck, schrittVor, verlaufNummern } from "@core/lib/komplexHistorie.js";
 import { useBimModelSync, storeGehoertZu, loadBimModel, wertKurz } from "@core/lib/useBimModelSync";
 // 115-05a (A-4, K6): the design record is written as a patch of the changed fields on its strict base, merged three ways on a 409
 import { komplexPatch, komplexFremdUebernehmen, komplexDatensatzWaehlen, KOMPLEX_VERWALTUNG, KOMPLEX_LAGE_GRUPPE, KOMPLEX_ABGELEITET, KOMPLEX_FELDNAMEN, LAGE } from "@core/lib/abgleich/komplexAbgleich.js";
@@ -414,9 +414,15 @@ function komplexEntwurfEinspielen(E, pid, entwurf, datensatz) {
 
 export default function ComplexDesigner() {
   const [complexData, setComplexData] = useState(komplexStart);
-  // 115-05d: set inside the updater of a write that is not the person's — "leeren" (load, foreign state, conflict, discard) or
-  // "anwenden" (the undo itself); read and cleared by the history effect below
-  const komplexStillRef = useRef(/** @type {"leeren"|"anwenden"|null} */ (null));
+  // 115-05d: set inside the updater of a write that is not the person's — "leeren" (load, project switch, discard), "umbasieren"
+  // (a foreign state taken over, a conflict decided: the history is rebased, komplexHistorieUmbasieren) or "anwenden" (the undo
+  // itself); read and cleared by the history effect below. Several writes in one render batch keep the strongest mark.
+  const komplexStillRef = useRef(/** @type {"leeren"|"umbasieren"|"anwenden"|null} */ (null));
+  const komplexStill = (/** @type {"leeren"|"umbasieren"|"anwenden"} */ marke) => {
+    const rang = { anwenden: 1, umbasieren: 2, leeren: 3 };
+    const jetzt = komplexStillRef.current;
+    if (!jetzt || rang[marke] > rang[jetzt]) komplexStillRef.current = marke;
+  };
 
   const { project } = useProject();
   // 72-01 A-13: Deep-Link ?tab=<reiter> setzt den Start-Tab (z. B. Redirect
@@ -712,18 +718,43 @@ export default function ComplexDesigner() {
   // ---- 115-05d (C-2 … C-4): ONE undo history of the site data (plot, envelopes, blocks, bars, location) on the page ----
   // The page outlives its tabs, so the history outlives a tab switch. It OBSERVES the site group: whatever writer changed it (plan,
   // map, parcel import, "Neu schätzen", the massing page) lands in the same order of steps. Writes that are not the person's
-  // (load, a foreign state taken over, a conflict decided, discard, the undo itself) set komplexStillRef in their updater and are
-  // not recorded; all but the undo itself start a fresh history (a snapshot from before would bring old elements back).
+  // (load, project switch, discard, the undo itself) set komplexStillRef in their updater and are not recorded; load, switch and
+  // discard start a fresh history (a snapshot from before would bring old elements back). A foreign state taken over or a decided
+  // conflict REBASES the history (komplexHistorieUmbasieren): it stays when the site group's core did not change, and starts empty
+  // when it did (the group is one unit, K6c). A save changes nothing on the page, so the history goes on across it - Strg+Z after
+  // "Speichern" makes the site draft unsaved again.
   // A pointer held down is one gesture = one step (window listeners below); Esc inside it takes the step off again when the editor
-  // has written the state of the press back.
+  // has written the state of the press back. Typing into one field is one step until the field loses focus (input group).
   const komplexHistorieRef = useRef(leereKomplexHistorie());
   const komplexVorherRef = useRef(/** @type {{pid: string|null, werte: Record<string, any>, bild: string}|null} */ (null));
+  // the input element the person typed into last and when (ms since epoch): only a change right after an input event of the field
+  // that still has the focus joins an input group (a change committed on blur lands after the focus moved on - its own step)
+  const komplexEingabeRef = useRef(/** @type {{el: EventTarget|null, t: number}} */ ({ el: null, t: 0 }));
+  const komplexEingabeIds = useRef(/** @type {WeakMap<object, number>} */ (new WeakMap()));
+  const komplexEingabeZaehler = useRef(0);
   const [komplexVerlaufStand, setKomplexVerlaufStand] = useState({ zurueck: 0, vor: 0 });
   const komplexVerlaufMelden = () => setKomplexVerlaufStand({ zurueck: komplexHistorieRef.current.past.length, vor: komplexHistorieRef.current.future.length });
+  /**
+   * The input group of a change of `feld` now: field + the focused text/number input the person just typed into, else null.
+   * @param {string} feld @returns {string|null}
+   */
+  const komplexEingabeGruppe = (feld) => {
+    if (typeof document === "undefined") return null;
+    const el = /** @type {any} */ (document.activeElement);
+    const e = komplexEingabeRef.current;
+    // 1000 ms: the change of one keystroke is recorded in the effect of the next render, well inside that window
+    if (!el || e.el !== el || Date.now() - e.t > 1000) return null;
+    const tag = String(el.tagName || "").toUpperCase();
+    if (tag !== "TEXTAREA" && !(tag === "INPUT" && !["checkbox", "radio", "button", "submit", "reset", "file", "color", "range"].includes(String(el.type)))) return null;
+    let id = komplexEingabeIds.current.get(el);
+    if (id == null) { komplexEingabeZaehler.current += 1; id = komplexEingabeZaehler.current; komplexEingabeIds.current.set(el, id); }
+    return `${feld}#${id}`;
+  };
   useEffect(() => {
     const pid = project?.id ?? null;
     const werte = Object.fromEntries(KOMPLEX_LAGE_GRUPPE.map((k) => [k, complexData[k]]));
-    const bild = JSON.stringify(KOMPLEX_LAGE_GRUPPE.filter((k) => !KOMPLEX_ABGELEITET.includes(k)).map((k) => complexData[k] ?? null));
+    const kern = KOMPLEX_LAGE_GRUPPE.filter((k) => !KOMPLEX_ABGELEITET.includes(k));
+    const bild = JSON.stringify(kern.map((k) => complexData[k] ?? null));
     const v = komplexVorherRef.current;
     const still = komplexStillRef.current;
     komplexStillRef.current = null;
@@ -734,15 +765,26 @@ export default function ComplexDesigner() {
       return;
     }
     komplexVorherRef.current = jetzt;
+    if (still === "umbasieren") {
+      const vorher = komplexHistorieRef.current;
+      komplexHistorieRef.current = komplexHistorieUmbasieren(vorher, v.werte, werte, kern);
+      if (komplexHistorieRef.current !== vorher) komplexVerlaufMelden();
+      return;
+    }
     if (v.bild === bild || still === "anwenden") return;
     const feld = KOMPLEX_LAGE_GRUPPE.find((k) => !KOMPLEX_ABGELEITET.includes(k) && JSON.stringify(v.werte[k] ?? null) !== JSON.stringify(werte[k] ?? null));
-    komplexHistorieRef.current = aufzeichnen(komplexHistorieRef.current, v.werte, { label: KOMPLEX_SCHRITT_NAME[feld] || "Lage" });
+    komplexHistorieRef.current = aufzeichnen(komplexHistorieRef.current, v.werte, { label: KOMPLEX_SCHRITT_NAME[feld] || "Lage", gruppe: feld ? komplexEingabeGruppe(feld) : null });
     komplexVerlaufMelden();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [complexData, project?.id, complexGeladenFuer]);
   useEffect(() => {
     /** @type {ReturnType<typeof setTimeout>|null} */
     let ende = null;
+    const tippen = (/** @type {Event} */ e) => { komplexEingabeRef.current = { el: e.target, t: Date.now() }; };
+    // the field lost focus: the input group is over, the next change is its own step
+    const fokusWeg = () => { komplexEingabeRef.current = { el: null, t: 0 }; komplexHistorieRef.current = eingabeEnde(komplexHistorieRef.current); };
+    window.addEventListener("input", tippen, true);
+    window.addEventListener("focusout", fokusWeg, true);
     const runter = () => { if (ende) { clearTimeout(ende); ende = null; } komplexHistorieRef.current = gesteStart(komplexHistorieRef.current); };
     // the release closes the gesture a moment later: the change of the last pointer move is recorded in an effect after this event
     const hoch = () => { if (ende) clearTimeout(ende); ende = setTimeout(() => { ende = null; komplexHistorieRef.current = gesteEnde(komplexHistorieRef.current); }, 80); };
@@ -760,6 +802,8 @@ export default function ComplexDesigner() {
     window.addEventListener("keydown", taste, true);
     return () => {
       if (ende) clearTimeout(ende);
+      window.removeEventListener("input", tippen, true);
+      window.removeEventListener("focusout", fokusWeg, true);
       window.removeEventListener("pointerdown", runter, true);
       window.removeEventListener("pointerup", hoch, true);
       window.removeEventListener("pointercancel", hoch, true);
@@ -774,7 +818,7 @@ export default function ComplexDesigner() {
     komplexHistorieRef.current = r.historie;
     komplexVerlaufMelden();
     complexDataRef.current = { ...complexDataRef.current, ...r.werte };
-    setComplexData((prev) => { komplexStillRef.current = "anwenden"; return { ...prev, ...r.werte }; });
+    setComplexData((prev) => { komplexStill("anwenden"); return { ...prev, ...r.werte }; });
     toast.info(`${richtung === "vor" ? tf("Wiederholt") : tf("Rückgängig")}: ${tf(r.label)}`, { id: "komplex-verlauf", duration: 1800 });
     return true;
   };
@@ -1025,7 +1069,8 @@ export default function ComplexDesigner() {
     if (r.basis.id) complexRecordId.current = r.basis.id;
     if (Object.keys(r.setzen).length) {
       complexDataRef.current = { ...complexDataRef.current, ...r.setzen };
-      setComplexData((prev) => { komplexStillRef.current = "leeren"; return { ...prev, ...r.setzen }; });
+      // 115-05d (C-5): no undo step, the history is rebased (kept when the site group's core stayed as it was)
+      setComplexData((prev) => { komplexStill("umbasieren"); return { ...prev, ...r.setzen }; });
     }
     for (const k of r.konflikte) komplexKonfliktMelden(pid, k);
     return r;
@@ -1108,7 +1153,8 @@ export default function ComplexDesigner() {
       zustand: () => komplexNormal(complexDataRef.current),
       setzen: (/** @type {Record<string, any>} */ w) => {
         complexDataRef.current = { ...complexDataRef.current, ...w };
-        setComplexData((prev) => { komplexStillRef.current = "leeren"; return { ...prev, ...w }; });
+        // a decided conflict: no undo step; the history is rebased ("Meine Fassung" of the site keeps it, the other side's clears it)
+        setComplexData((prev) => { komplexStill("umbasieren"); return { ...prev, ...w }; });
       },
       basis: () => komplexBasisJe.current.get(pid),
       schreiben: (/** @type {Record<string, any>} */ werte) => {
@@ -1521,6 +1567,7 @@ export default function ComplexDesigner() {
                   onInteriorDesignsChange={(designs) => updateComplexData('interior_designs', designs)}
                   onMoeblierungChange={(moeblierung) => updateComplexData('moeblierung', moeblierung)}
                   onMoebelEigeneChange={(liste) => updateComplexData('moebel_eigene', liste)}
+                  onBewegungStufeChange={(stufe) => updateComplexData('bewegung_stufe', stufe)}
                 /></ReiterLaden>
               </TabsContent>
 

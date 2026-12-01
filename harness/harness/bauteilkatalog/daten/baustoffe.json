@@ -1,6 +1,6 @@
 {
  "quelle": "Erstbestand BIT-Atelier, 05.11.2026",
- "anzahl": 113,
+ "anzahl": 118,
  "baustoffe": [
   {
    "schluessel": "aluminium-760",
@@ -3376,6 +3376,151 @@
      }
     ],
     "din": "keine Normschraffur — Modellier- bzw. Hilfsbaustoff"
+   }
+  },
+  {
+   "schluessel": "hochlochziegel-daemmgefuellt-640",
+   "name": "Hochlochziegel dämmgefüllt_640",
+   "kurz": "HLZ gefüllt",
+   "werkstoffklasse": "mauerwerk",
+   "kategorie_ifc": "masonry",
+   "verschneidungsprioritaet": 640,
+   "kennwerte": {
+    "lambda_W_mK": 0.07,
+    "dichte_kg_m3": 650,
+    "waermekapazitaet_J_kgK": 1000,
+    "graue_energie_MJ_kg": 6.5,
+    "co2_kg_kg": 0.5
+   },
+   "farbe": "#c49f8a",
+   "textur": "ambientcg:Bricks054",
+   "schraffur": {
+    "klasse": "mauerwerk",
+    "scharen": [
+     {
+      "winkel": 45.0,
+      "abstand_m": 0.0025,
+      "gestrichelt": false
+     }
+    ],
+    "din": "DIN 1356-1: Mauerwerk künstliche Steine, Schraffur 45°"
+   }
+  },
+  {
+   "schluessel": "holzschalung-laerche-350",
+   "name": "Holzschalung Lärche_350",
+   "kurz": "Lärchenschalung",
+   "werkstoffklasse": "holz",
+   "kategorie_ifc": "wood",
+   "verschneidungsprioritaet": 350,
+   "kennwerte": {
+    "lambda_W_mK": 0.13,
+    "dichte_kg_m3": 600,
+    "waermekapazitaet_J_kgK": 1600,
+    "graue_energie_MJ_kg": 7.0,
+    "co2_kg_kg": 0.3
+   },
+   "farbe": "#b98a5a",
+   "textur": "ambientcg:Wood051",
+   "schraffur": {
+    "klasse": "holz",
+    "scharen": [
+     {
+      "winkel": 45.0,
+      "abstand_m": 0.0015,
+      "gestrichelt": false
+     },
+     {
+      "winkel": 45.0,
+      "abstand_m": 0.006,
+      "gestrichelt": false
+     }
+    ],
+    "din": "DIN 1356-1: Holz im Querschnitt"
+   }
+  },
+  {
+   "schluessel": "titanzink-760",
+   "name": "Titanzink_760",
+   "kurz": "Titanzink",
+   "werkstoffklasse": "metall",
+   "kategorie_ifc": "steel",
+   "verschneidungsprioritaet": 760,
+   "kennwerte": {
+    "lambda_W_mK": 110,
+    "dichte_kg_m3": 7200,
+    "waermekapazitaet_J_kgK": 390,
+    "graue_energie_MJ_kg": 50,
+    "co2_kg_kg": 3.1
+   },
+   "farbe": "#7f878c",
+   "textur": "ambientcg:Metal032",
+   "schraffur": {
+    "klasse": "metall",
+    "scharen": [
+     {
+      "winkel": 45.0,
+      "abstand_m": 0.0008,
+      "gestrichelt": false
+     }
+    ],
+    "din": "DIN 1356-1: Metall (voll/eng geschraffert)"
+   }
+  },
+  {
+   "schluessel": "tondachziegel-anthrazit-matt-780",
+   "name": "Tondachziegel anthrazit matt_780",
+   "kurz": "Tonziegel anthrazit",
+   "werkstoffklasse": "dachdeckung",
+   "kategorie_ifc": "ceramic",
+   "verschneidungsprioritaet": 780,
+   "kennwerte": {
+    "lambda_W_mK": 1.0,
+    "dichte_kg_m3": 2000,
+    "waermekapazitaet_J_kgK": 840,
+    "graue_energie_MJ_kg": 3.0,
+    "co2_kg_kg": 0.24
+   },
+   "farbe": "#3b3e42",
+   "textur": "ambientcg:Bricks054",
+   "schraffur": {
+    "klasse": "dachdeckung",
+    "scharen": [
+     {
+      "winkel": 90.0,
+      "abstand_m": 0.004,
+      "gestrichelt": false
+     }
+    ],
+    "din": "DIN ISO 128-50: Dachdeckung, genähert"
+   }
+  },
+  {
+   "schluessel": "tondachziegel-rotbraun-780",
+   "name": "Tondachziegel rotbraun_780",
+   "kurz": "Tonziegel rotbraun",
+   "werkstoffklasse": "dachdeckung",
+   "kategorie_ifc": "ceramic",
+   "verschneidungsprioritaet": 780,
+   "kennwerte": {
+    "lambda_W_mK": 1.0,
+    "dichte_kg_m3": 2000,
+    "waermekapazitaet_J_kgK": 840,
+    "graue_energie_MJ_kg": 3.0,
+    "co2_kg_kg": 0.24
+   },
+   "farbe": "#8a4a3a",
+   "textur": "ambientcg:Bricks054",
+   "schraffur": {
+    "klasse": "dachdeckung",
+    "scharen": [
+     {
+      "winkel": 90.0,
+      "abstand_m": 0.004,
+      "gestrichelt": false
+     }
+    ],
+    "din": "DIN ISO 128-50: Dachdeckung, genähert"
    }
   }
  ]

@@ -44,6 +44,7 @@
 // In:  stair record, storey height (hoehen.geschosshoehe of `level`), slab underside above the stair.
 // Out: treppeUBerechnen, treppeULoch (opening polygon), treppeUKoerper (bodies for 3D and IFC), treppeUMengen, treppeUText.
 
+import { gelaenderWarnungen } from "./treppeGelaender.js";
 import { SOLL_STEIGUNG_M, SCHRITTMASS_M, KOPFHOEHE_MIN_M, STANDARD_BREITE_M, LAUFPLATTE_M, r3, regelWarnungen, treppenTextAus, kopfLochBeginn } from "./treppeRegeln.js";
 
 /** Value of `art` of the two-flight stair with intermediate landing. Stored as is — never rename (records keep it). */
@@ -209,6 +210,8 @@ export function treppeUBerechnen(t, hoehe_m) {
   // `warn`, never `fail`: DIN 18065 §6.3 [ASSUMED clause] — more than 18 risers in one flight need a landing in between
   const nMax = Math.max(n1, n2);
   if (nMax > MAX_STEIGUNGEN_LAUF) warnungen.push({ code: "lauf_lang", text: "Mehr als 18 Steigungen in einem Lauf (DIN 18065)", wert: nMax, grenze: MAX_STEIGUNGEN_LAUF });
+  // 115-13 part 2: railing checks (treppeGelaender.js) — none without railing fields
+  warnungen.push(...gelaenderWarnungen(t));
 
   return {
     art: TREPPE_U, n, n1, n2, s_m: s, a_m: a, schrittmass_m: 2 * s + a, hoehe_m: h, breite_m: b, auge_m: auge, podest_tiefe_m: P,

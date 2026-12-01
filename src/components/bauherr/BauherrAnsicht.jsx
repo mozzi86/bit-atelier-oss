@@ -165,10 +165,12 @@ function ModellAnsicht({ zeile, onDateiUrl }) {
 
 /**
  * One row of a section.
- * @param {{ art: string, zeile: Record<string, any>, entscheidung: Record<string, any>|undefined, vorschau: boolean } & Aktionen} props
+ * @param {{ art: string, zeile: Record<string, any>, entscheidung: Record<string, any>|undefined, vorschau: boolean,
+ *   modell?: Record<string, any>|null } & Aktionen} props
+ *   modell: the released building model with its file — the furnishing offers its 3D view inside it (W-1118-22 stage 2)
  * @returns {React.ReactElement}
  */
-function Eintrag({ art, zeile, entscheidung, vorschau, onRueckmeldung, onDatei, onDateiUrl }) {
+function Eintrag({ art, zeile, entscheidung, vorschau, onRueckmeldung, onDatei, onDateiUrl, modell = null }) {
   const { t } = useI18n();
   /** @type {React.ReactNode} */
   let inhalt;
@@ -265,7 +267,7 @@ function Eintrag({ art, zeile, entscheidung, vorschau, onRueckmeldung, onDatei, 
       {/* W-1118-22: furniture can be tried out in the office preview too; only the real portal sends a proposal */}
       {art === 'BauherrMoeblierung' && (
         <Suspense fallback={<p className={`text-sm ${flaecheLeise}`}>{t('Wird geladen …')}</p>}>
-          <MoeblierungAnsicht zeile={zeile} vorschau={vorschau} onRueckmeldung={onRueckmeldung} />
+          <MoeblierungAnsicht zeile={zeile} vorschau={vorschau} onRueckmeldung={onRueckmeldung} modell={modell} onDateiUrl={onDateiUrl} />
         </Suspense>
       )}
       <Entscheidung zeile={zeile} entscheidung={entscheidung} vorschau={vorschau} onRueckmeldung={onRueckmeldung} />
@@ -313,6 +315,8 @@ export default function BauherrAnsicht({ daten, vorschau = false, onRueckmeldung
   const antwortenJe = new Map();
   for (const a of daten.antworten) antwortenJe.set(a.bezug_id, [...(antwortenJe.get(a.bezug_id) || []), a]);
   const fragenListe = daten.rueckmeldungen.filter((r) => r.art === 'frage' || r.art === 'kommentar');
+  // W-1118-22 stage 2: the furniture can be moved inside the studio's GLB when the building model is released with its file
+  const modellMitDatei = /** @type {Record<string, any>[]} */ (daten.abschnitte.BauherrModell || []).find((z) => z?.datei) || null;
 
   return (
     <div className="space-y-4" data-testid="bauherr-ansicht">
@@ -342,7 +346,7 @@ export default function BauherrAnsicht({ daten, vorschau = false, onRueckmeldung
           <ul className="mt-1 divide-y divide-border">
             {liste.map((z, i) => (
               <Eintrag key={z.id || i} art={art} zeile={z} entscheidung={z.id ? daten.entscheidungen.get(z.id) : undefined}
-                vorschau={vorschau} onRueckmeldung={onRueckmeldung} onDatei={onDatei} onDateiUrl={onDateiUrl} />
+                vorschau={vorschau} onRueckmeldung={onRueckmeldung} onDatei={onDatei} onDateiUrl={onDateiUrl} modell={modellMitDatei} />
             ))}
           </ul>
         </section>

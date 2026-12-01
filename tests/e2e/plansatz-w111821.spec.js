@@ -11,6 +11,7 @@ import fs from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { EFH_PROJEKT, efhZuruecksetzen } from "./fixtures/efh108.js";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
 
 const MM = 72 / 25.4;
 const DIN = [[420, 297], [594, 420], [841, 594], [1189, 841]];
@@ -34,19 +35,19 @@ test.describe("W-1118-21 Plansatz mit Maßketten", () => {
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
     await page.getByRole("button", { name: "Mappe ein-/ausblenden" }).click(); // the plan output sits in the folder panel
 
-    const [d] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.getByTestId("bim-plansatz-pdf").click()]);
+    const [d] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), ausgabeUeberVorschau(page, page.getByTestId("bim-plansatz-pdf"))]);
     expect(d.suggestedFilename()).toMatch(/_Plansatz_1-50\.pdf$/);
     const datei = testInfo.outputPath("plansatz.pdf");
     await d.saveAs(datei);
     const doc = await PDFDocument.load(fs.readFileSync(datei), { updateMetadata: false });
-    expect(doc.getPageCount(), "KG, EG, DG, Schnitt A-A, Schnitt B-B").toBe(5);
+    expect(doc.getPageCount(), "KG, EG, DG, Schnitt A-A, Schnitt B-B + vier Ansichten (W-1118-23)").toBe(9);
     expect(String(doc.getTitle())).toMatch(/Plansatz 1:50/);
     expect(String(doc.getKeywords() || "")).not.toBe("");
     for (const p of doc.getPages()) {
       const b = p.getWidth() / MM, h = p.getHeight() / MM;
       expect(DIN.some(([db, dh]) => Math.abs(db - b) < 0.1 && Math.abs(dh - h) < 0.1), `Blatt ${Math.round(b)} × ${Math.round(h)} mm ist ein DIN-Format`).toBe(true);
     }
-    const meldung = page.getByText(/Plansatz 1:50 erstellt — 5 Blätter/);
+    const meldung = page.getByText(/Plansatz 1:50 erstellt — 9 Blätter/);
     await expect(meldung).toBeVisible({ timeout: 10000 });
     await expect(meldung).toContainText("Grundriss KG");
     await expect(meldung).toContainText("Schnitt B-B");
@@ -54,11 +55,11 @@ test.describe("W-1118-21 Plansatz mit Maßketten", () => {
 
     // the set has its own scale: 1:100 on request, independent of the screen
     await page.getByTestId("bim-plansatz-massstab").selectOption("100");
-    const [h] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.getByTestId("bim-plansatz-pdf").click()]);
+    const [h] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), ausgabeUeberVorschau(page, page.getByTestId("bim-plansatz-pdf"))]);
     expect(h.suggestedFilename()).toMatch(/_Plansatz_1-100\.pdf$/);
 
     // the single sheet is still one page
-    const [e] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByTestId("bim-plan-pdf").click()]);
+    const [e] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), ausgabeUeberVorschau(page, page.getByTestId("bim-plan-pdf"))]);
     const einzel = testInfo.outputPath("einzel.pdf");
     await e.saveAs(einzel);
     expect((await PDFDocument.load(fs.readFileSync(einzel), { updateMetadata: false })).getPageCount()).toBe(1);

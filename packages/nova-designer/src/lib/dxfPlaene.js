@@ -70,13 +70,23 @@ const GRUNDRISS_EBENE = /** @type {Readonly<Record<string, string>>} */ (Object.
   wand: "A_WAND", stuetze: "A_STUETZE", decke: "A_DECKE", dach: "A_DACH", schraffur: "A_SCHRAFFUR", raum_text: "A_RAUM_TEXT",
   ki_vermerk: "A_KI_VERMERK", oeffnung: "A_OEFFNUNG",
   treppe: "A_TREPPE", gaube: "A_GAUBE", // 108-06 / 108-13: stair symbol, dormer outline (additive layers)
+  gaube_first: "A_GAUBE_FIRST", gaube_kehle: "A_GAUBE_KEHLE", // 108-13d: ridge and valleys of a cross gable (dashed, above the cut)
   vordach: "A_VORDACH", // W-1118-29: canopy outline
+  kamin: "A_KAMIN", // W-1118-07: chimney shaft with its flues
+  lichtschacht: "A_LICHTSCHACHT", // W-1118-24: light well of a basement window with its grating
+  lichte_hoehe: "A_LICHTE_HOEHE", // 124-12: lines of clear height 1.00 / 2.00 m in the attic with their labels
+  moebel: "A_MOEBEL", bewegungsflaeche: "A_BEWEGUNGSFLAECHE", // W-1118-11: furniture outlines and movement areas per object
   nordpfeil: "A_NORDPFEIL", // 115-04: north arrow of a turned sheet (only present with a sheet orientation ≠ 0)
+  // 115-08: section lines A-A / B-B (DIN 1356-1) — the dash-dot line, and its end strokes, arrows and letters (solid)
+  schnittlinie: "A_SCHNITTLINIE", schnittlinie_marke: "A_SCHNITTLINIE_MARKE",
+  // 115-10 (D-115-44): the crosses of the demolition line x — x — x as LINE entities. DXF R12 has no complex line types (shapes in
+  // a line type need R13+ and an SHX file), so the crosses are geometry on their own layer; the outline keeps its dashes (STRICH)
+  abbruch: "A_ABBRUCH",
   // 108-10: terrain lines of a section — existing ground (dashed) and new ground, with the earthworks marks between them
   gelaende_bestand: "A_GELAENDE_BESTAND", gelaende_neu: "A_GELAENDE_NEU", erdbau_abtrag: "A_ERDBAU_ABTRAG", erdbau_auftrag: "A_ERDBAU_AUFTRAG",
 }));
 /** Line types of the floor plan layers (the screen shows slabs dashed, roofs dash-dot; 106-11: AI marks dashed). */
-const GRUNDRISS_LINIENTYP = /** @type {Readonly<Record<string, string>>} */ (Object.freeze({ A_DECKE: "STRICH", A_DACH: "STRICHPUNKT", A_KI_VERMERK: "STRICH", A_GAUBE: "STRICH", A_GELAENDE_BESTAND: "STRICH" }));
+const GRUNDRISS_LINIENTYP = /** @type {Readonly<Record<string, string>>} */ (Object.freeze({ A_DECKE: "STRICH", A_DACH: "STRICHPUNKT", A_KI_VERMERK: "STRICH", A_GAUBE: "STRICH", A_GAUBE_FIRST: "STRICH", A_GAUBE_KEHLE: "STRICH", A_GELAENDE_BESTAND: "STRICH", A_LICHTE_HOEHE: "STRICH", A_BEWEGUNGSFLAECHE: "STRICH", A_SCHNITTLINIE: "STRICHPUNKT" }));
 /** 106-11: layer of the visible model state line under the drawing. */
 const PLANKOPF_EBENE = "A_PLANKOPF";
 
@@ -178,12 +188,14 @@ export function lageplanDxfDaten(complexData, { massstab = 500, projekt = "", t 
  * 115-04: a turned sheet (`grafik.blattDrehung`, degrees counter-clockwise as seen) is written as it is drawn; one more comment line
  * names the rotation, because the coordinates are then no model coordinates. Without it the output is unchanged.
  * @param {{elemente: any[], bbox: any, markiert?: string[], blattDrehung?: number}} grafik output of planGrafik(), metres (x, z down)
- * @param {{massstab?: number, geschoss?: string, projekt?: string, modellstand?: import("@core/lib/zeigen/planStand.js").ModellStand|null, ableitungsVermerk?: string|null}} [opt]
+ * @param {{massstab?: number, geschoss?: string, projekt?: string, modellstand?: import("@core/lib/zeigen/planStand.js").ModellStand|null, ableitungsVermerk?: string|null, planart?: import("@core/lib/plan/planart.js").PlanartKopf|null}} [opt]
  *   scale denominator (default 1:100), storey name, project name, model state; ableitungsVermerk (107-12): note of a fallback to the
- *   bands, written under the drawing (A_PLANKOPF) and as a comment line, null = none
+ *   bands, written under the drawing (A_PLANKOPF) and as a comment line, null = none; planart (115-10, D-115-42): title-block
+ *   content of the plan type (planart.js planartKopf) — title, note, the fields and the signature / stamp labels as text lines on
+ *   A_PLANKOPF under the drawing plus a comment line; null/absent = output as before
  * @returns {DxfDaten & {leer: boolean, vermerk: boolean}}  vermerk: the drawing carries the visible note.
  */
-export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", projekt = "", modellstand, ableitungsVermerk = null } = {}) {
+export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", projekt = "", modellstand, ableitungsVermerk = null, planart = null } = {}) {
   const p = (/** @type {{x: number, z: number}} */ q) => ({ x: Number(q.x), y: -Number(q.z) });
   /** @type {DxfElement[]} */
   const el = [];
@@ -234,6 +246,20 @@ export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", proje
     el.push({ art: "text", ebene: PLANKOPF_EBENE, x: Number(b.x0), y: -Number(b.z1) - 12 * k, hoehe: TEXT_MM * k, ausrichtung: "links", text: `! ${ableitungsVermerk}` });
     merke(PLANKOPF_EBENE, 0.25);
   }
+  // 115-10: plan type under the drawing, below the state and fallback lines (16 mm on paper and down, 1.6 × text height apart)
+  if (planart && b && el.length) {
+    const k = massstab / 1000;
+    const zeilen = [
+      [planart.titel, planart.untertitel, planart.lph ? `LPH ${planart.lph}` : ""].filter(Boolean).join(" - "),
+      ...(planart.vermerk ? [planart.vermerk] : []),
+      ...planart.zeilen.map((z) => `${z.label}: ${z.wert || "-"}`),
+      ...planart.unterschriften.map((u) => `${u}: ______________________`),
+      ...(planart.stempel ? [`${planart.stempel}: (Feld frei)`] : []),
+    ];
+    zeilen.forEach((t, i) => el.push({ art: "text", ebene: PLANKOPF_EBENE, x: Number(b.x0), y: -Number(b.z1) - (16 + i * 1.6 * TEXT_MM) * k,
+      hoehe: (i === 0 ? 3.5 : TEXT_MM) * k, ausrichtung: "links", text: t }));
+    merke(PLANKOPF_EBENE, 0.25);
+  }
   /** @type {DxfEbene[]} */
   const ebenen = [...breite.entries()].map(([name, b]) => ({ name, farbe: stiftFarbe(b), linientyp: GRUNDRISS_LINIENTYP[name] }));
   if (poche) ebenen.push({ name: POCHE_EBENE, farbe: 8 });
@@ -246,6 +272,7 @@ export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", proje
   ];
   if (vermerk) kommentar.push(ascii(`ACHTUNG: ${vermerkZeilen(modellstand)?.titel ?? ""} - Vermerk und Markierung auf Ebene A_KI_VERMERK`));
   if (ableitungsVermerk) kommentar.push(ascii(`ACHTUNG: ${ableitungsVermerk}`));
+  if (planart) kommentar.push(ascii(`Planart: ${planart.titel}${planart.lph ? ` (LPH ${planart.lph})` : ""} - Plankopf-Text auf A_PLANKOPF`));
   // 115-04: sheet orientation — the second line above ("y = -z des Modells") holds for the unturned drawing only
   if (Number(grafik?.blattDrehung)) kommentar.push(`Blattausrichtung: Zeichnung um ${Number(grafik.blattDrehung)} Grad gegen den Uhrzeigersinn um den Modellursprung gedreht - Blattkoordinaten, Nord siehe A_NORDPFEIL`);
   return { ebenen, elemente: el, linientypen: linientypenFuer(massstab), kommentar, leer: el.length === 0, vermerk };

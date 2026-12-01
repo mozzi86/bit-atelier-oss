@@ -10,6 +10,36 @@ zuerst unter **Unveröffentlicht** und wandern beim nächsten Release unter die 
 
 ## [Unveröffentlicht]
 
+## [1.18.0] - 2026-12-01
+
+### Neu
+
+- **Fenster raumhoch mit Festverglasung unten:** neuer Fenstertyp mit absturzsichernder Verglasung (Hinweis DIN 18008-4); die Absturzhöhe (0,90 m bis 12 m Fallhöhe, darüber 1,10 m) wird je Fenster aus dem Gelände vor der Wand berechnet.
+- **Verglasung Ug/Uw/g** als Projektvorgabe, je Fenster überschreibbar; das Raumklima rechnet mit dem g-Wert.
+- **Linien lichter Höhe 1,00/2,00 m** im Dachgeschoss-Grundriss (Bildschirm, PDF, DXF) und **Wohnfläche nach WoFlV je Raum** im Raum-Inspektor und in der DIN-277-Tabelle.
+- **Gauben:** fassadenbündig, bodentiefes Gaubenfenster als echte Öffnung im Kniestock, Grenzen aus dem Hauptdach, Gaube im Schnitt; **Zwerchgiebel** als zweite Gaubenart mit First und Kehlen im Grundriss; Deckung am Bauteil wählbar.
+- **Gelände je Gebäudeecke** (Bestand und Neu) mit **Ansichten Süd/Ost/Nord/West** samt Geländelinie, Kellersockel und Außentreppe; vier Ansichtsblätter im Plansatz.
+- **Kellerfenster mit Lichtschacht** (Rost auf dem Gelände, Warnung bei Brüstung unter Gelände) und **lichte Höhe je Geschoss** in der Geschosstabelle.
+- **Treppen:** viertelgewendelte Treppe, Geländer für alle Treppenarten (IFC `IfcRailing`, Mengen KG 359), Treppen im Schnitt, Treppen-Werkzeug mit 15°-Fang.
+- **Kleine Bauteile:** Durchgang mit eigenem Symbol, niedrige Wand (Vorwand) als Ansichtslinie, Kamin als durchgehender Schaft (Warnung Mündung < 0,40 m über First), Fußbodenheizung je Raum, Fensterflächen-Nachweis 1/8 nach BayBO Art. 45 Abs. 2.
+- **Möbelkatalog nach Räumen** mit Größenvarianten in 14 Familien, Grundriss-Symbolen und Studio-Ebene „Möblierung“.
+- **Bewegungsflächen je Möbel** (Standard / barrierefrei / rollstuhlgerecht nach DIN 18040-2) mit Kollisionswarnung im Grundriss und auf dem Blatt (Ebene `A_BEWEGUNGSFLAECHE`); Möbel jetzt auch auf dem Planblatt.
+- **Bauherr rückt Möbel, Stufe 2:** Größenleiste, Einrasten an Nachbarmöbeln, Bewegungsfläche beim Ziehen, Grundriss und 3D (braucht Migration 0019 in der Cloud).
+- **Schnittlinie im Grundriss** nach DIN 1356-1, verschiebbar und umkehrbar; Schnitt, Blatt, Plansatz und Transparenzpause folgen ihr.
+- **Materialien** für Dach, Gaube, Fassade, Sockel und Fensterrahmen aus dem Katalog (3D, Ansicht, IFC, Mengen); fünf neue Baustoffe und ein Wandtyp HLZ 36,5 dämmgefüllt.
+- **Planvorschau vor jeder Ausgabe** (PDF, DXF, Plansatz) mit Maßstab, Format, Ebenen und **Planart** (Entwurf, Eingabe, Genehmigung, Werkplanung, Bestand) im Plankopf; **Abbruchlinie x—x—x**.
+
+### Geändert
+
+- **Regelfenster und Eingang aus einer Quelle:** Plan, Schnitt, Ansicht, 3D, IFC, Mengen und Exposé lesen dieselbe Liste; eine Wandkante mit eigener Öffnung bekommt keine Regelfenster mehr (je Kante umstellbar); der Eingang steht laut Eingangs-Einstellungen. Der Schnitt zeigt alle Öffnungen der Rückwand.
+- **Rückgängig in der Lage:** Ein übernommener fremder Stand leert den Verlauf nur noch, wenn er die Lage selbst ändert; eine getippte Zahl ist ein Schritt.
+- **Exposé** liest Materialien, Kamin und Fensterteilung aus dem Gebäudemodell; das Bild zeigt jetzt auch Wohnmöbel.
+
+### Behoben
+
+- Treppen endeten 25 cm unter dem fertigen Fußboden (stehen jetzt auf der Deckenoberkante; Deckenlöcher werden dadurch länger).
+- Feste UI-Farben auf Design-Tokens umgestellt.
+
 ## [1.17.0] - 2026-11-29
 
 ### Neu

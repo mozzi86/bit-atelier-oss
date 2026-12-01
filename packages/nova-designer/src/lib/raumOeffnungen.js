@@ -77,7 +77,7 @@ const mitte = (s) => ({ x: (s.a.x + s.b.x) / 2, z: (s.a.z + s.b.z) / 2 });
  * All openings at the boundary of a zone (hull rule openings, placed hull openings, openings
  * on drawn interior walls), as world segments. Only the zone's level is considered.
  * @param {{points:Array<{x:number,z:number}>, level?:number}} zone
- * @param {{walls?:Array<object>, envOpenings?:Array<object>, entranceCfg?:object|null, customWalls?:Array<object>, customWindows?:Array<object>}} [ctx]
+ * @param {{walls?:Array<object>, envOpenings?:Array<object>, entranceCfg?:object|null, autoFenster?:{aus?: boolean, kanten?: Record<string, boolean>}|null, customWalls?:Array<object>, customWindows?:Array<object>}} [ctx]
  * @param {number} [toleranzM=OEFFNUNG_TOLERANZ_M] metres
  * @returns {Array<{kind:string, a:{x:number,z:number}, b:{x:number,z:number}, width:number, quelle:string}>}
  */
@@ -99,7 +99,7 @@ export function oeffnungenAmRaum(zone, ctx = {}, toleranzM = OEFFNUNG_TOLERANZ_M
     if (!w) continue;
     out.push({ kind: o.kind, width: o.width, quelle: "huelle", ...segmentAufWand(w, o.u, o.width) });
   }
-  const regel = autoEnvOpenings(walls, { entrance: ctx.entranceCfg || undefined }, platziert);
+  const regel = autoEnvOpenings(walls, { entrance: ctx.entranceCfg || undefined, autoFenster: ctx.autoFenster || null }, platziert); // 108-04 (part)
   for (const o of regel) {
     if (o.level !== level) continue;
     const w = wandZuKante(o.edge);

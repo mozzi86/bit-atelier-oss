@@ -19,6 +19,7 @@ import { test, expect } from "./fixtures/base.js";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import fs from "node:fs";
 import path from "node:path";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
 
 const NAME = "E2E Plan drehen 11504";
 const WAND1 = "0wandE2EPlanDrehen0001"; // stored GUIDs (22 characters)
@@ -320,7 +321,7 @@ test("115-04 Plan drehen: Knöpfe nur im Grundriss, Zeiger/Griffe im gedrehten P
     await expect(blatt).toHaveValue("bild");
     await expect(blatt.locator("option:checked")).toHaveText("wie am Bildschirm (90°)");
     const dxf = async () => {
-      const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("bim-plan-dxf").click()]);
+      const [dl] = await Promise.all([page.waitForEvent("download"), ausgabeUeberVorschau(page, page.getByTestId("bim-plan-dxf"))]);
       return fs.readFileSync(/** @type {string} */ (await dl.path())).toString("latin1");
     };
     /** Is there a point of wall 1 (centre line ± half thickness) near (x, y) of the DXF? */

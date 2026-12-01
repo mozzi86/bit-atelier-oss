@@ -13,6 +13,7 @@ import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { speichernUndWarten } from "./fixtures/entwurf.js";
 import fs from "node:fs";
 import path from "node:path";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
 
 const ORT = { lat: 49.4521, lng: 11.0767, address: "Musterstraße 1, Musterstadt" };
 const ORDNER = path.join("test-results", "dxf-104-06");
@@ -158,7 +159,7 @@ test("104-06 BIM-Studio: Grundriss als DXF (Ebenen je Bauteil, Poché als SOLID)
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click({ timeout: 60000 });
     await expect(page.locator('[data-wand="1"]')).toHaveCount(1, { timeout: 15000 });
     await page.getByRole("button", { name: "Mappe ein-/ausblenden" }).click();
-    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("bim-plan-dxf").click()]);
+    const [dl] = await Promise.all([page.waitForEvent("download"), ausgabeUeberVorschau(page, page.getByTestId("bim-plan-dxf"))]);
     expect(dl.suggestedFilename()).toMatch(/^E2E_DXF_Grundriss_10406_Grundriss_.+\.dxf$/);
     const text = fs.readFileSync(await dl.path()).toString("latin1");
     expect(text).toContain("AC1009");

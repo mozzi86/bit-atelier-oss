@@ -9,8 +9,8 @@ import {
   ThermometerSun, AlertTriangle, Compass, SunDim, Wind, Home,
 } from "lucide-react";
 import { STATUS_STYLE } from "@designer/lib/compliance";
-import { openingTypeById } from "@core/lib/buildingModel";
 import { oeffnungsTyp } from "@core/lib/bauteil/oeffnungen.js";
+import { verglasungVon } from "@core/lib/bauteil/verglasung.js"; // 124-11: the one glazing reader
 import { useProject } from "@core/lib/ProjectContext";
 import { autoEnvOpenings } from "@designer/lib/autoOpenings";
 import { useSiteClimate } from "@designer/lib/useSiteClimate";
@@ -60,23 +60,24 @@ export default function RaumklimaPlanner() {
   // Innenwänden und bleiben bewusst außen vor (kein solarer Eintrag).
   const fenster = useMemo(() => {
     const walls = plan.model?.walls || [];
+    // 124-11: g from the one glazing reader (opening → project default `verglasung` → triple glazing [ASSUMED]), not from the type
     const platziert = (plan.envOpenings || []).map((o) => {
       const ty = oeffnungsTyp(o); // 107-04: own width/height of the opening first, then the type
-      return { ...o, width: ty.w, height: ty.h, g: ty.g };
+      return { ...o, width: ty.w, height: ty.h, g: verglasungVon(o, plan.verglasung).g };
     });
     const auto = autoEnvOpenings(
       walls,
-      plan.entranceCfg ? { entrance: plan.entranceCfg } : {},
+      { ...(plan.entranceCfg ? { entrance: plan.entranceCfg } : {}), autoFenster: plan.autoFenster }, // 108-04 (part): the switch of the rule windows
       platziert.map((o) => ({ level: o.level, edge: o.edge, u: o.u, width: o.width })),
     );
-    const gDefault = openingTypeById("window", "single").g;
+    const gDefault = verglasungVon(null, plan.verglasung).g; // rule windows: the project default
     return [...platziert, ...auto]
       .filter((o) => o.kind === "window")
       .map((o) => ({
         level: o.level, edge: o.edge, u: o.u,
         breite: o.width, hoehe: o.height, g: o.g ?? gDefault,
       }));
-  }, [plan.model, plan.envOpenings, plan.entranceCfg]);
+  }, [plan.model, plan.envOpenings, plan.entranceCfg, plan.autoFenster, plan.verglasung]);
 
   // --- Zuordnung + Screening + DIN-Richtwert ----------------------------------
   const zuordnung = useMemo(

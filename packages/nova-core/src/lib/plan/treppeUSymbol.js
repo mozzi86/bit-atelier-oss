@@ -15,8 +15,8 @@
 //      as treppeSymbol.js, m), and treppeUPlan: outline + primitives of a record in a built model (computes result and opening).
 
 import { treppeUBerechnen, treppeULoch, treppeUText } from "../bauteil/treppeU.js";
-import { deckeUeber } from "../bauteil/treppeRegeln.js";
-import { geschosshoehe, elevationOf, deckenLage } from "../bauteil/hoehen.js";
+import { treppenBezug } from "../bauteil/treppeRegeln.js";
+import { geschosshoehe } from "../bauteil/hoehen.js";
 import { TREPPEN_SCHNITT_M } from "./treppeSymbol.js";
 
 /** Offset of the words "auf" / "ab" beyond the antritt / austritt along the walking line, m. [ASSUMED] 0.25 m — clear of the circle and the arrow; drawing choice, no norm value. */
@@ -102,7 +102,8 @@ export function treppeUPlan(t, model, level, gs) {
   if (lvl !== level && lvl !== level - 1) return null;
   const erg = treppeUBerechnen(t, geschosshoehe(lvl, gs));
   if (lvl === level) return { umriss: erg.umriss, teile: treppeUSymbol(erg, { ansicht: "unten" }) };
-  const decke = deckeUeber(model, lvl, gs);
-  const loch = decke ? treppeULoch(t, erg, deckenLage(decke, gs, "huelle").unterkante_m - elevationOf(lvl, gs)) : null;
+  // 124-39: slab underside above the floor the stair stands on (treppeRegeln.treppenBezug)
+  const uk = treppenBezug(model, lvl, gs).uk_m;
+  const loch = uk != null ? treppeULoch(t, erg, uk) : null;
   return { umriss: erg.umriss, teile: treppeUSymbol(erg, { ansicht: "oben", loch: loch?.points || null }) };
 }

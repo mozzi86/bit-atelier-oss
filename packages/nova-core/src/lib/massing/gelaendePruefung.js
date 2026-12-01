@@ -74,6 +74,36 @@ export function oeffnungGegenGelaende({ a, b, u, breite_m, bruestung_m, oben_m, 
 }
 
 /**
+ * 124-10 × 108-10b: the real fall height in front of an opening of an OUTER wall — floor level minus the LOWEST ground read
+ * PRUEFABSTAND_M outside the wall at both jambs and in the middle (worst case for falling, the opposite of oeffnungGegenGelaende,
+ * which takes the highest). Feeds the default fall-protection height (verglasung.absturzHoeheStandard: 0.90 m up to 12 m, 1.10 m
+ * above, BayBO Art. 36 Abs. 4). Before, the fall height was the wall bottom above ±0,00 (terrain assumed at ±0,00).
+ * An inner wall (the point in front of it lies inside the footprint) has no ground in front → null, the caller keeps its old value.
+ * @param {{a: PktXZ, b: PktXZ, u: number, breite_m: number, boden_m: number, umriss: PktXZ[], hoeheFn: HoeheFn|null|undefined,
+ *   abstand_m?: number}} q u = middle of the opening along the wall from a, m; boden_m = floor level the person stands on (wall bottom),
+ *   m relative to ±0,00
+ * @returns {{fallhoehe_m: number, gelaende_m: number}|null} fallhoehe_m ≥ 0 in m (0 when the ground lies at or above the floor),
+ *   gelaende_m = the lowest ground in front, m; null without terrain, without a usable wall or for an inner wall
+ */
+export function fallhoeheVorOeffnung({ a, b, u, breite_m, boden_m, umriss, hoeheFn, abstand_m = PRUEFABSTAND_M }) {
+  if (typeof hoeheFn !== "function" || !a || !b || ![u, breite_m, boden_m].every((v) => Number.isFinite(Number(v)))) return null;
+  const n = aussenNormale(a, b, umriss);
+  if (!n) return null;
+  const l = Math.hypot(b.x - a.x, b.z - a.z);
+  const ex = (b.x - a.x) / l, ez = (b.z - a.z) / l;
+  const halb = Math.max(0, Number(breite_m)) / 2;
+  const punkte = [Number(u) - halb, Number(u), Number(u) + halb].map((s) => ({ x: a.x + ex * s + n.x * abstand_m, z: a.z + ez * s + n.z * abstand_m }));
+  // an inner wall: both sides lie inside the footprint (aussenNormale then points inwards) — no ground in front of it
+  const fp = Array.isArray(umriss) && umriss.length >= 3 ? umriss : null;
+  if (fp && imPolygon(fp, punkte[1])) return null;
+  const hoehen = punkte.map((p) => Number(hoeheFn(p))).filter(Number.isFinite);
+  if (!hoehen.length) return null;
+  const gelaende = Math.min(...hoehen);
+  const r = (/** @type {number} */ v) => Math.round(v * 100) / 100;
+  return { fallhoehe_m: r(Math.max(0, Number(boden_m) - gelaende)), gelaende_m: r(gelaende) };
+}
+
+/**
  * How far a height lies above the ground along the footprint: sampled every `schritt_m` (piece midpoints, weighted by piece length),
  * so the mean is the length-weighted mean over the outer walls [ASSUMED: the usual reading of "im Mittel"; some state codes weigh by the
  * wall faces instead — with straight terrain between the corners both agree].

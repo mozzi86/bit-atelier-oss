@@ -80,7 +80,7 @@ function SchallschutzPlanKarte({ raumart, onUebernehmen }) {
     });
     const auto = autoEnvOpenings(
       walls,
-      plan.entranceCfg ? { entrance: plan.entranceCfg } : {},
+      { ...(plan.entranceCfg ? { entrance: plan.entranceCfg } : {}), autoFenster: plan.autoFenster }, // 108-04 (part): the switch of the rule windows
       platziert.map((o) => ({ level: o.level, edge: o.edge, u: o.u, width: o.width })),
     );
     /** @type {Record<string, number>} */
@@ -89,7 +89,7 @@ function SchallschutzPlanKarte({ raumart, onUebernehmen }) {
       .filter((o) => o.kind === "window")
       .forEach((f) => { je[f.edge] = (je[f.edge] || 0) + f.width * f.height; });
     return je;
-  }, [plan.model, plan.envOpenings, plan.entranceCfg]);
+  }, [plan.model, plan.envOpenings, plan.entranceCfg, plan.autoFenster]);
 
   const rwWand = compositeById(plan.model?.walls?.[0]?.composite)?.rw ?? 50;
   // Fenster-R'w erst BEIM RECHNEN klemmen (20..60 dB) — nicht je Tastendruck

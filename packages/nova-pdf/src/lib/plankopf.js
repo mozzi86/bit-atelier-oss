@@ -60,10 +60,31 @@ export function plannummer({ projektKurz, lph, gewerk, nr, index } = {}) {
  * Rows of the title block: defaults from project + office profile, overridden by the user's
  * inputs; neutral mode drops every office field and adds "Anlage zu". Empty rows are kept
  * (a title block shows its empty fields), except `anlageZu` outside neutral mode.
- * @param {{projekt?: any, buero?: any, eingaben?: Record<string, string>, neutral?: boolean}} p
+ * 115-10 (D-115-42): `planart` (@core/lib/plan/planart.js planartKopf) makes the block follow the plan type: the row "Planart"
+ * (title of the type) after "Planinhalt", the service phase of the type as default of "Leistungsphase", and the fields of the type
+ * that the register does not have yet (e.g. Entwurfsverfasser, Aktenzeichen) appended; signature labels are appended as empty rows
+ * except in neutral mode (signatures are office data). Absent = the rows as before.
+ * @param {{projekt?: any, buero?: any, eingaben?: Record<string, string>, neutral?: boolean, planart?: import("@core/lib/plan/planart.js").PlanartKopf|null}} p
  * @returns {Array<{key: string, label: string, wert: string}>}
  */
-export function plankopfZeilen({ projekt = null, buero = null, eingaben = {}, neutral = false } = {}) {
+export function plankopfZeilen({ projekt = null, buero = null, eingaben = {}, neutral = false, planart = null } = {}) {
+  const basis = plankopfZeilenOhneArt({ projekt, buero, eingaben, neutral, lph: planart?.lph });
+  if (!planart) return basis;
+  const da = new Set(basis.map((z) => z.key));
+  const nachInhalt = basis.findIndex((z) => z.key === "planinhalt") + 1;
+  const mitArt = [...basis.slice(0, nachInhalt), { key: "planart", label: "Planart", wert: planart.titel }, ...basis.slice(nachInhalt)];
+  const e = eingaben && typeof eingaben === "object" ? eingaben : {};
+  for (const z of planart.zeilen) if (!da.has(z.key)) mitArt.push({ key: z.key, label: z.label, wert: e[z.key] !== undefined && e[z.key] !== null ? str(e[z.key]) : z.wert });
+  if (!neutral) planart.unterschriften.forEach((u, i) => mitArt.push({ key: `unterschrift${i + 1}`, label: u, wert: "" }));
+  return mitArt;
+}
+
+/**
+ * The rows of the 90-01 register (see plankopfZeilen); `lph` = default of the row "Leistungsphase" (115-10, plan type).
+ * @param {{projekt?: any, buero?: any, eingaben?: Record<string, string>, neutral?: boolean, lph?: string}} p
+ * @returns {Array<{key: string, label: string, wert: string}>}
+ */
+function plankopfZeilenOhneArt({ projekt = null, buero = null, eingaben = {}, neutral = false, lph = undefined } = {}) {
   const pr = projekt && typeof projekt === "object" ? projekt : {};
   const bk = buero && typeof buero === "object" ? buero : {};
   const ort = [str(pr.location?.address), str(pr.location?.city)].filter(Boolean).join(", ");
@@ -72,6 +93,7 @@ export function plankopfZeilen({ projekt = null, buero = null, eingaben = {}, ne
     projekt: str(pr.name), bauort: ort, bauherr: str(pr.client),
     planverfasser: [str(bk.office), str(bk.address)].filter(Boolean).join(" · "),
     datum: new Date().toLocaleDateString("de-DE"),
+    ...(lph ? { lph: str(lph) } : {}),
   };
   const e = eingaben && typeof eingaben === "object" ? eingaben : {};
   return PLANKOPF_FELDER

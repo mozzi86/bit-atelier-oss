@@ -17,6 +17,13 @@
 // Geometry as in the office's furniture code (@designer/lib/moebel.js): x/y = centre in metres in the room's coordinates (y is the
 // model's z), rotation 0 | 90 | 180 | 270 clockwise, b = width and t = depth at rotation 0, drag grid 5 cm.
 //
+// Stage 2 (work plan 3.3): a piece may carry the sizes of its catalogue family as one text `varianten` ("typ|name|b|t;…",
+// variantenText / variantenLesen) — the client swaps the size through a small bar, the back edge stays at the wall
+// (varianteWaehlen, same rule as moebel.js varianteTauschen). A room may carry `hoehe`, the top of its floor in model metres,
+// so the portal can stand the furniture into the studio's GLB. A proposal entry then has an optional sixth element, the new
+// type; it is taken only when the released projection offered that variant for that piece. Dragging also snaps to the
+// sides of neighbouring furniture of the same room (platzieren, option nachbarn).
+//
 // In:  rooms and furniture of the model (office), projection rows and proposals (portal). Out: projections, proposals, verdicts,
 //      the changed furnishing. Pure, no imports — the portal needs neither the furniture catalogue nor the designer.
 
@@ -30,9 +37,15 @@ export const VORSCHLAG_EINTRAEGE_MAX = 400;
 const RAND_M = 0.011;
 
 /** @typedef {{x: number, y: number}} P */
-/** @typedef {{id: string, raum: string, typ: string, name: string, kategorie: string, b: number, t: number, x: number, y: number, rot: number}} BMoebel */
-/** @typedef {{schluessel: string, name: string, geschoss: string, umriss: string}} BRaum */
-/** @typedef {[string, string, number, number, number]} Aenderung room key, furniture id, x (m), y (m), rotation (deg) */
+/** @typedef {{id: string, raum: string, typ: string, name: string, kategorie: string, b: number, t: number, x: number, y: number, rot: number, varianten?: string}} BMoebel */
+/** @typedef {{schluessel: string, name: string, geschoss: string, umriss: string, hoehe?: number}} BRaum hoehe: floor top, model metres */
+/** @typedef {{typ: string, name: string, b: number, t: number}} BVariante one size of a catalogue family, b / t in metres */
+/**
+ * @typedef {[string, string, number, number, number]|[string, string, number, number, number, string]} Aenderung
+ *   room key, furniture id, x (m), y (m), rotation (deg)[, new type id when the client changed the size]
+ */
+/** Longest type id accepted in a proposal (characters). */
+const TYP_MAX = 80;
 
 const r2 = (/** @type {number} */ v) => Math.round(v * 100) / 100;
 const zahl = (/** @type {unknown} */ v) => (typeof v === 'number' && Number.isFinite(v) ? v : Number.NaN);
@@ -70,10 +83,13 @@ export function umrissLesen(text) {
  * @param {string} [e.titel]
  * @param {string} [e.stand] date text of the model state
  * @param {boolean} [e.aenderbar] the client may send a proposal
+ * @param {(typ: string) => ReadonlyArray<{id?: string, name?: string, b?: number, t?: number}>} [e.varianten] the sizes of a type's
+ *   family (moebel.js variantenVon); a piece gets the text `varianten` only when its family has more than one size
+ * @param {(raum: Record<string, any>) => number} [e.bodenHoehe] floor top of a room in model metres (for the portal's 3D view)
  * @returns {{titel: string, stand: string, aenderbar: boolean, raeume: BRaum[], moebel: BMoebel[]}} only rooms with an outline;
  *   furniture of an unknown type or without a finite place is left out (the client could neither see nor move it)
  */
-export function moeblierungProjektion({ raeume, moeblierung: _m, schluessel, moebelVon, typ, geschossName = (l) => `Geschoss ${l}`, titel = 'Möblierung', stand = '', aenderbar = true }) {
+export function moeblierungProjektion({ raeume, moeblierung: _m, schluessel, moebelVon, typ, geschossName = (l) => `Geschoss ${l}`, titel = 'Möblierung', stand = '', aenderbar = true, varianten, bodenHoehe }) {
   /** @type {BRaum[]} */
   const rs = [];
   /** @type {BMoebel[]} */
@@ -82,16 +98,71 @@ export function moeblierungProjektion({ raeume, moeblierung: _m, schluessel, moe
     const umriss = umrissText(raum?.points || []);
     if (!umriss) continue;
     const key = String(schluessel(raum));
-    rs.push({ schluessel: key, name: String(raum.name || 'Raum').replace(/ ·W?T?$/, ''), geschoss: geschossName(Number(raum.level) || 0), umriss });
+    /** @type {BRaum} */
+    const r = { schluessel: key, name: String(raum.name || 'Raum').replace(/ ·W?T?$/, ''), geschoss: geschossName(Number(raum.level) || 0), umriss };
+    const h = bodenHoehe ? zahl(bodenHoehe(raum)) : Number.NaN;
+    if (Number.isFinite(h)) r.hoehe = r2(h);
+    rs.push(r);
     for (const it of moebelVon(raum) || []) {
       const t = typ(String(it?.typ ?? ''));
       const b = zahl(t?.b), tiefe = zahl(t?.t), x = zahl(it?.x), y = zahl(it?.y);
       if (!t || !(b > 0) || !(tiefe > 0) || !Number.isFinite(x) || !Number.isFinite(y) || it?.id == null) continue;
-      ms.push({ id: String(it.id), raum: key, typ: String(it.typ), name: String(t.name || it.typ), kategorie: String(t.kategorie || 'furn'),
-        b: r2(b), t: r2(tiefe), x: r2(x), y: r2(y), rot: drehung(it.rot) });
+      /** @type {BMoebel} */
+      const m = { id: String(it.id), raum: key, typ: String(it.typ), name: String(t.name || it.typ), kategorie: String(t.kategorie || 'furn'),
+        b: r2(b), t: r2(tiefe), x: r2(x), y: r2(y), rot: drehung(it.rot) };
+      const vt = varianten ? variantenText((varianten(m.typ) || []).map((v) => ({ typ: String(v?.id ?? ''), name: String(v?.name ?? ''), b: zahl(v?.b), t: zahl(v?.t) }))) : '';
+      if (vt && variantenLesen(vt).length > 1) m.varianten = vt;
+      ms.push(m);
     }
   }
   return { titel, stand, aenderbar: aenderbar === true, raeume: rs, moebel: ms };
+}
+
+/**
+ * The sizes of a family as one text "typ|name|b|t;…" (b / t in metres, two decimals) — the projection allows scalars only.
+ * Entries with a separator in id or name or without positive sizes are left out.
+ * @param {ReadonlyArray<BVariante>} liste
+ * @returns {string}
+ */
+export function variantenText(liste) {
+  return (Array.isArray(liste) ? liste : [])
+    .filter((v) => v && v.typ && !/[|;]/.test(v.typ) && !/[|;]/.test(String(v.name)) && zahl(v.b) > 0 && zahl(v.t) > 0)
+    .map((v) => `${v.typ}|${v.name}|${r2(v.b)}|${r2(v.t)}`).join(';');
+}
+
+/**
+ * The variant text back as a list; malformed entries are dropped.
+ * @param {unknown} text "typ|name|b|t;…"
+ * @returns {BVariante[]}
+ */
+export function variantenLesen(text) {
+  if (typeof text !== 'string' || !text || text.length > 4000) return [];
+  /** @type {BVariante[]} */
+  const aus = [];
+  for (const teil of text.split(';')) {
+    const [typ, name, b, t] = teil.split('|');
+    const nb = Number(b), nt = Number(t);
+    if (typ && typ.length <= TYP_MAX && nb > 0 && nt > 0 && Number.isFinite(nb) && Number.isFinite(nt)) aus.push({ typ, name: name || typ, b: nb, t: nt });
+  }
+  return aus;
+}
+
+/**
+ * Swaps a piece for another size of its family (the bar at the piece). Keeps id and rotation; the BACK edge stays where it was
+ * (the piece stands at its wall) and the width grows or shrinks evenly about the centre — the rule of moebel.js
+ * varianteTauschen. Item frame: at rot 0 the front is +y, each 90° turns (x, y) → (−y, x).
+ * @param {BMoebel} m the piece as it stands
+ * @param {string} typ id of the wanted size; must be one of m.varianten
+ * @param {ReadonlyArray<P>} umriss its room
+ * @returns {BMoebel} the swapped piece, or `m` unchanged when the size is not offered or would leave the room
+ */
+export function varianteWaehlen(m, typ, umriss) {
+  const v = variantenLesen(m.varianten).find((x) => x.typ === typ);
+  if (!v || typ === m.typ) return m;
+  let dx = 0, dy = (v.t - m.t) / 2;
+  for (let k = 0; k < drehung(m.rot) / 90; k += 1) [dx, dy] = [-dy, dx];
+  const neu = { ...m, typ: v.typ, name: v.name, b: r2(v.b), t: r2(v.t), x: r2(m.x + dx), y: r2(m.y + dy) };
+  return stehtImRaum(neu, umriss) ? neu : m;
 }
 
 /** A rotation as a quarter turn 0 | 90 | 180 | 270 (anything else → 0). @param {unknown} v @returns {number} */
@@ -160,28 +231,57 @@ export function ueberlappt(a, b) {
  * @param {BMoebel} m the piece as it stands (its last valid place)
  * @param {number} x wanted centre x (m) @param {number} y wanted centre y (m)
  * @param {ReadonlyArray<P>} umriss its room
- * @param {{fang_m?: number}} [o] snap distance to walls, default 0.15 m [ASSUMED: a finger is less precise than a mouse]
+ * @param {{fang_m?: number, nachbarn?: ReadonlyArray<{b: number, t: number, x: number, y: number, rot: number}>}} [o]
+ *   fang_m: snap distance to walls and neighbours, default 0.15 m [ASSUMED: a finger is less precise than a mouse];
+ *   nachbarn: the other pieces of the room — a side that comes within fang_m of a neighbour's side is pulled flush to it
+ *   (only where the two overlap along the other axis, i.e. stand side by side). Per axis the nearest snap target wins.
  * @returns {BMoebel} the piece at its new place, or unchanged when the wanted place is not inside the room
  */
-export function platzieren(m, x, y, umriss, { fang_m = 0.15 } = {}) {
+export function platzieren(m, x, y, umriss, { fang_m = 0.15, nachbarn = [] } = {}) {
   const raster = (/** @type {number} */ v) => r2(Math.round(v / RASTER_M) * RASTER_M);
-  let nx = raster(x), ny = raster(y);
+  const nx = raster(x), ny = raster(y);
   const quer = m.rot === 90 || m.rot === 270;
   const hw = (quer ? m.t : m.b) / 2, hh = (quer ? m.b : m.t) / 2;
+  /** nearest snap per axis: distance (m) and the centre it gives */
+  let fx = { d: fang_m, v: nx, an: false }, fy = { d: fang_m, v: ny, an: false };
+  const kandidatX = (/** @type {number} */ d, /** @type {number} */ v) => { if (d <= fx.d && (!fx.an || d < fx.d)) fx = { d, v: r2(v), an: true }; };
+  const kandidatY = (/** @type {number} */ d, /** @type {number} */ v) => { if (d <= fy.d && (!fy.an || d < fy.d)) fy = { d, v: r2(v), an: true }; };
   // walls parallel to an axis: pull the nearer side of the box onto them
   for (let i = 0; i < umriss.length; i += 1) {
     const a = umriss[i], b = umriss[(i + 1) % umriss.length];
     if (Math.abs(a.x - b.x) < 0.005 && ny >= Math.min(a.y, b.y) - hh && ny <= Math.max(a.y, b.y) + hh) {
-      if (Math.abs(nx - hw - a.x) <= fang_m) nx = r2(a.x + hw);
-      else if (Math.abs(nx + hw - a.x) <= fang_m) nx = r2(a.x - hw);
+      kandidatX(Math.abs(nx - hw - a.x), a.x + hw);
+      kandidatX(Math.abs(nx + hw - a.x), a.x - hw);
     }
     if (Math.abs(a.y - b.y) < 0.005 && nx >= Math.min(a.x, b.x) - hw && nx <= Math.max(a.x, b.x) + hw) {
-      if (Math.abs(ny - hh - a.y) <= fang_m) ny = r2(a.y + hh);
-      else if (Math.abs(ny + hh - a.y) <= fang_m) ny = r2(a.y - hh);
+      kandidatY(Math.abs(ny - hh - a.y), a.y + hh);
+      kandidatY(Math.abs(ny + hh - a.y), a.y - hh);
     }
   }
-  const neu = { ...m, x: nx, y: ny };
+  // neighbouring furniture standing beside the piece: flush side to side (W-1118-22 "an Nachbarmöbeln einrasten")
+  const e = 0.01;
+  for (const n of nachbarn || []) {
+    const k = moebelBox(n);
+    if (ny - hh < k.y1 - e && ny + hh > k.y0 + e) {
+      kandidatX(Math.abs(nx - hw - k.x1), k.x1 + hw);
+      kandidatX(Math.abs(nx + hw - k.x0), k.x0 - hw);
+    }
+    if (nx - hw < k.x1 - e && nx + hw > k.x0 + e) {
+      kandidatY(Math.abs(ny - hh - k.y1), k.y1 + hh);
+      kandidatY(Math.abs(ny + hh - k.y0), k.y0 - hh);
+    }
+  }
+  const neu = { ...m, x: fx.v, y: fy.v };
   return stehtImRaum(neu, umriss) ? neu : m;
+}
+
+/**
+ * The pieces a piece collides with: other furniture of the same room it overlaps (touching is no collision).
+ * @param {BMoebel} m @param {ReadonlyArray<BMoebel>} alle all furniture (the piece itself is skipped by room + id)
+ * @returns {BMoebel[]}
+ */
+export function kollisionenVon(m, alle) {
+  return (alle || []).filter((n) => n.raum === m.raum && n.id !== m.id && ueberlappt(m, n));
 }
 
 /**
@@ -195,7 +295,8 @@ export function drehen(m, umriss) {
 }
 
 /**
- * What the client changed: one entry per piece whose place or rotation differs from the released state.
+ * What the client changed: one entry per piece whose place, rotation or size differs from the released state; the sixth
+ * element (new type) only when the size changed — a proposal without size changes stays the stage-1 format.
  * @param {ReadonlyArray<BMoebel>} freigegeben furniture of the projection
  * @param {ReadonlyArray<BMoebel>} jetzt the same furniture after the client's edits
  * @returns {Aenderung[]}
@@ -206,7 +307,10 @@ export function aenderungenAus(freigegeben, jetzt) {
   const aus = [];
   for (const m of jetzt || []) {
     const a = alt.get(`${m.raum}\u0000${m.id}`);
-    if (a && (r2(a.x) !== r2(m.x) || r2(a.y) !== r2(m.y) || drehung(a.rot) !== drehung(m.rot))) aus.push([m.raum, m.id, r2(m.x), r2(m.y), drehung(m.rot)]);
+    if (!a) continue;
+    const typNeu = String(a.typ) !== String(m.typ);
+    if (typNeu) aus.push([m.raum, m.id, r2(m.x), r2(m.y), drehung(m.rot), String(m.typ)]);
+    else if (r2(a.x) !== r2(m.x) || r2(a.y) !== r2(m.y) || drehung(a.rot) !== drehung(m.rot)) aus.push([m.raum, m.id, r2(m.x), r2(m.y), drehung(m.rot)]);
   }
   return aus;
 }
@@ -217,7 +321,8 @@ export function vorschlagText(aenderungen) {
 }
 
 /**
- * A proposal text back as entries — only well-formed ones (two texts, three finite numbers); null when the text is no proposal.
+ * A proposal text back as entries — only well-formed ones (two texts, three finite numbers, optionally a type id of at most
+ * 80 characters); null when the text is no proposal.
  * @param {unknown} text
  * @returns {Aenderung[]|null}
  */
@@ -230,8 +335,9 @@ export function vorschlagLesen(text) {
   /** @type {Aenderung[]} */
   const aus = [];
   for (const e of roh) {
-    if (!Array.isArray(e) || e.length !== 5 || typeof e[0] !== 'string' || typeof e[1] !== 'string' || ![e[2], e[3], e[4]].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
-    aus.push([e[0], e[1], r2(e[2]), r2(e[3]), drehung(e[4])]);
+    if (!Array.isArray(e) || (e.length !== 5 && e.length !== 6) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || ![e[2], e[3], e[4]].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+    if (e.length === 6 && (typeof e[5] !== 'string' || !e[5] || e[5].length > TYP_MAX)) return null;
+    aus.push(e.length === 6 ? [e[0], e[1], r2(e[2]), r2(e[3]), drehung(e[4]), e[5]] : [e[0], e[1], r2(e[2]), r2(e[3]), drehung(e[4])]);
   }
   return aus;
 }
@@ -257,12 +363,20 @@ export function vorschlagPruefen(projektion, aenderungen) {
   const abgelehnt = [];
   for (const a of aenderungen) {
     const [rk, id, x, y, rot] = a;
+    const typ = a.length === 6 ? a[5] : null;
     const m = stand.get(`${rk}\u0000${id}`);
     if (!m) { abgelehnt.push({ id, grund: 'Dieses Möbel gibt es in der freigegebenen Möblierung nicht.' }); continue; }
-    const neu = { ...m, x, y, rot: drehung(rot) };
+    let basis = m;
+    if (typ && typ !== m.typ) {
+      // a size swap only to a variant the office released for exactly this piece
+      const v = variantenLesen(m.varianten).find((q) => q.typ === typ);
+      if (!v) { abgelehnt.push({ id, grund: 'Diese Größe hat das Büro für dieses Möbel nicht angeboten.' }); continue; }
+      basis = { ...m, typ: v.typ, name: v.name, b: r2(v.b), t: r2(v.t) };
+    }
+    const neu = { ...basis, x, y, rot: drehung(rot) };
     if (!stehtImRaum(neu, raum.get(rk) || [])) { abgelehnt.push({ id, grund: 'Das Möbel stünde außerhalb seines Raums.' }); continue; }
     stand.set(`${rk}\u0000${id}`, neu);
-    gueltig.push([rk, id, r2(x), r2(y), drehung(rot)]);
+    gueltig.push(typ && typ !== m.typ ? [rk, id, r2(x), r2(y), drehung(rot), typ] : [rk, id, r2(x), r2(y), drehung(rot)]);
   }
   const moebel = [...stand.values()];
   let ueberlappungen = 0;
@@ -272,7 +386,8 @@ export function vorschlagPruefen(projektion, aenderungen) {
 
 /**
  * Takes a checked proposal over into the model's furnishing: centre and rotation of furniture that still stands under the same
- * room key with the same id. Nothing else of an item changes; furniture that is gone meanwhile is skipped and reported.
+ * room key with the same id, and its type when the entry carries a size swap (checked by vorschlagPruefen against the released
+ * variants). Nothing else of an item changes; furniture that is gone meanwhile is skipped and reported.
  * @param {Record<string, ReadonlyArray<Record<string, any>>>|null|undefined} moeblierung complexData.moeblierung
  * @param {ReadonlyArray<Aenderung>} aenderungen entries that passed vorschlagPruefen
  * @returns {{moeblierung: Record<string, Array<Record<string, any>>>, uebernommen: number, uebersprungen: string[]}} a NEW furnishing
@@ -284,7 +399,8 @@ export function vorschlagAnwenden(moeblierung, aenderungen) {
   let uebernommen = 0;
   /** @type {string[]} */
   const uebersprungen = [];
-  for (const [rk, id, x, y, rot] of aenderungen || []) {
+  for (const a of aenderungen || []) {
+    const [rk, id, x, y, rot] = a;
     let it = Array.isArray(aus[rk]) ? aus[rk].find((m) => String(m?.id) === id) : null;
     if (!it) {
       // the furniture may still stand under an older key of the same room (moebel.js reads those too): taken when the id is unique
@@ -293,6 +409,7 @@ export function vorschlagAnwenden(moeblierung, aenderungen) {
     }
     if (!it) { uebersprungen.push(id); continue; }
     it.x = r2(x); it.y = r2(y); it.rot = drehung(rot);
+    if (a.length === 6 && a[5]) it.typ = a[5];
     uebernommen += 1;
   }
   return { moeblierung: aus, uebernommen, uebersprungen };

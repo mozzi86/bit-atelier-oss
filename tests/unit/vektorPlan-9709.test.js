@@ -25,7 +25,9 @@ test("Blatt: echte Länge auf Papier, kleinstes passendes Format, A0 zu klein �
 test("Grafik: Hüllwände als Polygone, Status farbig, ohne Status Poché, Raumtext mit Fläche", () => {
   const g = planGrafik({ model, level: 0, customWalls: [{ a: { x: 0, z: 0 }, b: { x: 4, z: 0 }, level: 0, thickness: 0.24, status: "abbruch" }],
     customZones: [{ points: [{ x: 0, z: 0 }, { x: 4, z: 0 }, { x: 4, z: 3 }, { x: 0, z: 3 }], level: 0, name: "Bad ·WT" }], brille: brilleVon("bauantrag") });
-  const polys = g.elemente.filter((e) => e.art === "poly");
+  // 115-10 (D-115-44): the demolition wall additionally carries the crosses of its x — x — x line (own layer "abbruch")
+  assert.ok(g.elemente.some((e) => e.ebene === "abbruch"));
+  const polys = g.elemente.filter((e) => e.art === "poly" && e.ebene !== "abbruch");
   assert.equal(polys.length, model.walls.filter((w) => w.level === 0).length + 1);
   const abbruch = polys.at(-1);
   assert.equal(abbruch.fill, "#f2c230"); assert.ok(abbruch.dash);

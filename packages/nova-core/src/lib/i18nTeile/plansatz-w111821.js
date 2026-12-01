@@ -6,9 +6,9 @@
 /** @type {Record<string, string>} */
 export const EN = {
   "Plansatz mit Maßketten als PDF": "Plan set with dimension chains as PDF",
-  "Alle Geschosse als Grundriss mit Maßketten und beide Schnitte in einem PDF.": "Every storey as a floor plan with dimension chains and both sections in one PDF.",
+  "Alle Geschosse als Grundriss mit Maßketten, beide Schnitte und vier Ansichten in einem PDF.": "Every storey as a floor plan with dimension chains, both sections and four elevations in one PDF.", // W-1118-23: elevations added
   "Maßstab des Plansatzes": "Scale of the plan set",
-  "Plansatz 1:{{m}} erstellt — {{n}} Blätter ({{liste}}), maßstäblich, Grundrisse mit Maßketten. Ansichten sind noch nicht enthalten.": "Plan set 1:{{m}} created — {{n}} sheets ({{liste}}), true to scale, floor plans with dimension chains. Elevations are not included yet.",
+  "Plansatz 1:{{m}} erstellt — {{n}} Blätter ({{liste}}), maßstäblich, Grundrisse mit Maßketten, Ansichten mit Gelände.": "Plan set 1:{{m}} created — {{n}} sheets ({{liste}}), true to scale, floor plans with dimension chains, elevations with the terrain.",
   "Achtung: {{n}} Maßkette(n) gehen nicht auf das Gesamtmaß auf.": "Warning: {{n}} dimension chain(s) do not add up to the overall length.",
   "Plansatz fehlgeschlagen": "Plan set failed",
 };

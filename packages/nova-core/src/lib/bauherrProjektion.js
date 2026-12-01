@@ -33,8 +33,9 @@ export const BAUHERR_FELDER = Object.freeze({
   BauherrModell: Object.freeze(['project_id', 'titel', 'stand', 'datei']),
   // W-1118-22: the furnished rooms the client may move furniture in (bauherrMoeblierung.js) — outlines and furniture, no building element
   BauherrMoeblierung: Object.freeze(['project_id', 'titel', 'stand', 'aenderbar', 'raeume', 'moebel']),
-  'BauherrMoeblierung.raeume': Object.freeze(['schluessel', 'name', 'geschoss', 'umriss']),
-  'BauherrMoeblierung.moebel': Object.freeze(['id', 'raum', 'typ', 'name', 'kategorie', 'b', 't', 'x', 'y', 'rot']),
+  // work plan 3.3 (migration 0019): room floor top `hoehe` (3D view) and the sizes of a piece's family `varianten` (swap bar)
+  'BauherrMoeblierung.raeume': Object.freeze(['schluessel', 'name', 'geschoss', 'umriss', 'hoehe']),
+  'BauherrMoeblierung.moebel': Object.freeze(['id', 'raum', 'typ', 'name', 'kategorie', 'b', 't', 'x', 'y', 'rot', 'varianten']),
   BauherrKosten: Object.freeze(['project_id', 'titel', 'stufe', 'stand', 'summe_netto', 'summe_brutto', 'gruppen', 'hinweis']),
   'BauherrKosten.gruppen': Object.freeze(['kg', 'bezeichnung', 'betrag_netto', 'betrag_brutto']),
   BauherrDokument: Object.freeze(['project_id', 'titel', 'kategorie', 'datum', 'datei', 'entscheidung_offen']),

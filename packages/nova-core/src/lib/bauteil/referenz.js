@@ -42,6 +42,7 @@ import { compositeTotalM } from "../buildingModel.js";
 import { aufbauVon, kernLage } from "./aufbauten.js";
 import { katalogTyp } from "./katalog/index.js";
 import { wandHoehe, unterkante } from "./hoehen.js";
+import { istSchnittRahmen } from "./schnittRahmen.js"; // 115-08: moved / turned-round section
 
 /** Stored reference-line values of a wall (English enum, extended additively in 107-01). */
 export const REF_LINIEN = Object.freeze(["center", "outside", "inside", "coreOutside", "coreInside", "coreCenter"]);
@@ -356,11 +357,19 @@ export function ugSchnittWaende(model) {
  * position along the B-B line (dachSchnittLinie(…, "z") uses the same s).
  * The wall seen behind the cut in elevation is the FIRST wall of each storey (both drawers take it); for "z" the first wall of a
  * storey is therefore the one that runs most along the turned x axis (ties: the earlier one), the other walls keep their order.
+ * 115-08 (W-1115-08): `achse` may be a section frame (schnittRahmen.js) with a stored position and view direction. A non-standard frame
+ * maps every plan point to (s, q) of the frame — the plane moved to q = 0, a turned-round view as the 180° rotation — and puts per storey
+ * the wall the section LOOKS AT first: among the walls most parallel to the line, the nearest one on the seen side (mean q < 0); without
+ * one the rule above. The standard frame is the bare axis (byte-identical).
  * @param {any} model createBuildingModel result (m)
- * @param {"x"|"z"|null|undefined} achse section axis
+ * @param {"x"|"z"|null|undefined|import("./schnittRahmen.js").SchnittRahmen} achse section axis or frame
  * @returns {any} the model ("x") or a turned copy ("z"); the input is never changed
  */
 export function modellImSchnitt(model, achse) {
+  if (istSchnittRahmen(achse)) {
+    if (achse.standard) return modellImSchnitt(model, achse.achse);
+    return model ? modellImRahmen(model, achse) : model;
+  }
   if (achse !== "z" || !model) return model;
   const dreh = (/** @type {any} */ p) => (p ? { ...p, x: p.z, z: -p.x } : p);
   const ring = (/** @type {any[]|undefined} */ pts) => (Array.isArray(pts) ? pts.map(dreh) : pts);
@@ -373,6 +382,53 @@ export function modellImSchnitt(model, achse) {
     const alt = rueck.get(w.level);
     if (!alt || Math.abs(w.b.x - w.a.x) > Math.abs(alt.b.x - alt.a.x) + 1e-9) rueck.set(w.level, w);
   }
+  /** @type {any[]} */
+  const geordnet = [];
+  /** @type {Set<number>} */
+  const gesehen = new Set();
+  for (const w of waende) {
+    if (!gesehen.has(w.level)) { gesehen.add(w.level); geordnet.push(rueck.get(w.level)); }
+    if (w !== rueck.get(w.level)) geordnet.push(w);
+  }
+  return {
+    ...model,
+    footprint: ring(model.footprint),
+    walls: geordnet,
+    ...(Array.isArray(model.parapets) ? { parapets: model.parapets.map(linie) } : {}),
+    ...(Array.isArray(model.slabs) ? { slabs: model.slabs.map((/** @type {any} */ s) => ({ ...s, polygon: ring(s.polygon) })) } : {}),
+    ...(Array.isArray(model.spaces) ? { spaces: model.spaces.map((/** @type {any} */ s) => ({ ...s, polygon: ring(s.polygon) })) } : {}),
+  };
+}
+
+/**
+ * 115-08: modellImSchnitt for a moved or turned-round section frame (see there).
+ * @param {any} model createBuildingModel result (m)
+ * @param {import("./schnittRahmen.js").SchnittRahmen} R non-standard frame
+ * @returns {any} a mapped copy
+ */
+function modellImRahmen(model, R) {
+  const abb = (/** @type {any} */ p) => (p ? { ...p, x: R.s(p), z: R.q(p) } : p);
+  const ring = (/** @type {any[]|undefined} */ pts) => (Array.isArray(pts) ? pts.map(abb) : pts);
+  const linie = (/** @type {any} */ w) => ({ ...w, a: abb(w.a), b: abb(w.b) });
+  const waende = (Array.isArray(model.walls) ? model.walls : []).map(linie);
+  /** how much a wall runs along the line (|cos| of its direction to s), 0 … 1 */
+  const parallel = (/** @type {any} */ w) => { const l = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z); return l > 1e-9 ? Math.abs(w.b.x - w.a.x) / l : 0; };
+  /** @type {Map<number, any>} */
+  const rueck = new Map();
+  for (const w of waende) {
+    const mq = (w.a.z + w.b.z) / 2;
+    if (!(mq < 0) || parallel(w) < 0.7) continue; // [ASSUMED] within ~45° of the line counts as a back wall
+    const alt = rueck.get(w.level);
+    if (!alt || mq > (alt.a.z + alt.b.z) / 2 + 1e-9) rueck.set(w.level, w);
+  }
+  // levels without a wall on the seen side: the most parallel wall (rule of the standard B-B)
+  /** @type {Map<number, any>} */
+  const ersatz = new Map();
+  for (const w of waende) {
+    const alt = ersatz.get(w.level);
+    if (!alt || parallel(w) > parallel(alt) + 1e-9) ersatz.set(w.level, w);
+  }
+  for (const [lvl, w] of ersatz) if (!rueck.has(lvl)) rueck.set(lvl, w);
   /** @type {any[]} */
   const geordnet = [];
   /** @type {Set<number>} */

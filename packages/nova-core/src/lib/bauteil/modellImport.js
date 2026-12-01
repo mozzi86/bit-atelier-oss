@@ -8,7 +8,8 @@
 //   { format: "bit-modell", version: 1, einheit: "m", achsen: "x-rechts-z-sued",
 //     programm: { footprintM: [{x, z}, …] (≥ 3 points), storeys (storeys above ground), storeyHeight (m),
 //                 geschosse?: [{level, name?, hoehe_m, kniestock_m?}], untergeschosse? (0 … 3) },
-//     dachform?: "flach"|"sattel"|"walm"|"pult"|null, dachneigung? (degrees), entranceCfg?, parapet?,
+//     dachform?: "flach"|"sattel"|"walm"|"pult"|null, dachneigung? (degrees), entranceCfg?, parapet?, autoFenster?: {aus?, kanten?} (108-04, switch of the rule windows),
+//     verglasung?: {ug?, uw? (W/(m²·K)), g? (0 … 1)} (124-11, project default glazing),
 //     customWalls?: [{_idx, level, a: {x, z}, b: {x, z}, thickness, height?, …}],
 //     customColumns?: [{_idx, level, x, z, size?, …}],
 //     customWindows?: [{_idx, wallIdx, u, kind: "window"|"door"|"oeffnung", typeId?, width?, height?, sill?, anschlag?, aufschlag?, …}],
@@ -32,6 +33,8 @@ import { createBuildingModel } from "../buildingModel.js";
 import { ankerFuerWand, BRUESTUNG_BEZUEGE, oeffnungPasst, oeffnungsMasse, wirtVon } from "./oeffnungen.js";
 import { treppeBerechnen } from "./treppe.js";
 import { istUTreppe, treppeUBerechnen, TREPPE_U } from "./treppeU.js"; // 115-13: two-flight stair with landing
+import { istWTreppe, treppeWBerechnen, TREPPE_W } from "./treppeW.js"; // 115-13 part 2: winder stair
+import { GELAENDER_SEITEN, GELAENDER_FUELLUNGEN } from "./treppeGelaender.js"; // 115-13 part 2: railing fields
 import { geschosseAus, geschosshoehe } from "./hoehen.js";
 import { DACHFORMEN, globalesDach } from "./dachGeometrie.js";
 import { mitGiebelProfilen } from "./giebel.js";
@@ -53,7 +56,7 @@ export const IMPORT_LISTEN = Object.freeze(["customWalls", "customColumns", "cus
 /** Programme fields of the format (inside `programm`). */
 const PROGRAMM_FELDER = Object.freeze(["footprintM", "storeys", "storeyHeight", "geschosse", "untergeschosse"]);
 /** Further top-level fields besides the lists. */
-const KOPF_FELDER = Object.freeze(["format", "version", "einheit", "achsen", "programm", "dachform", "dachneigung", "entranceCfg", "parapet"]);
+const KOPF_FELDER = Object.freeze(["format", "version", "einheit", "achsen", "programm", "dachform", "dachneigung", "entranceCfg", "parapet", "autoFenster", "verglasung"]);
 
 /** Lists whose elements get their GlobalId pinned on the write — exactly the lists the studio's save pins (BitBimStudio save effect). */
 export const GUID_LISTEN = Object.freeze(["customWalls", "customColumns", "customZones", "customSlabs", "customRoofs", "customStairs"]);
@@ -187,9 +190,7 @@ export function modellPruefen(json) {
   }
   for (const k of Object.keys(j)) {
     if (KOPF_FELDER.includes(k) || IMPORT_LISTEN.includes(k)) continue;
-    w(k, k === "autoFenster"
-      ? "autoFenster wird noch nicht ausgewertet (Regelfenster abschalten folgt mit Plan 108-04) — das Feld wird nicht übernommen."
-      : `Unbekanntes Feld „${k}“ — wird nicht übernommen.`);
+    w(k, `Unbekanntes Feld „${k}“ — wird nicht übernommen.`);
   }
 
   // ---- programme ----
@@ -292,6 +293,28 @@ export function modellPruefen(json) {
     const n = zahl(j.dachneigung);
     if (n == null || n < PLAUSIBEL.dachneigung_grad.min || n >= PLAUSIBEL.dachneigung_grad.max) {
       f("dachneigung", `dachneigung muss eine Zahl von ${PLAUSIBEL.dachneigung_grad.min} bis unter ${PLAUSIBEL.dachneigung_grad.max} Grad sein (gefunden: ${JSON.stringify(j.dachneigung)}).`);
+    }
+  }
+  // 108-04 (part): switch of the rule windows — {aus?: boolean, kanten?: {"<level>:<edge>": boolean}}
+  if (j.autoFenster != null) {
+    if (!istObjekt(j.autoFenster)) f("autoFenster", "autoFenster muss ein Objekt sein, z. B. {\"aus\": true}.");
+    else {
+      if (j.autoFenster.aus != null && typeof j.autoFenster.aus !== "boolean") f("autoFenster.aus", "autoFenster.aus muss true oder false sein.");
+      if (j.autoFenster.kanten != null && (!istObjekt(j.autoFenster.kanten) || Object.entries(j.autoFenster.kanten).some(([k, v]) => !/^-?\d+:\d+$/.test(k) || typeof v !== "boolean"))) {
+        f("autoFenster.kanten", "autoFenster.kanten muss je Hüllkante „<Geschoss>:<Kante>“ true oder false nennen, z. B. {\"0:2\": false}.");
+      }
+    }
+  }
+  // 124-11: project default glazing — {ug?, uw?} in W/(m²·K) up to 10, {g?} as a fraction 0 … 1 (bounds of bauteil/verglasung.js)
+  if (j.verglasung != null) {
+    if (!istObjekt(j.verglasung)) f("verglasung", "verglasung muss ein Objekt sein, z. B. {\"ug\": 0.6, \"uw\": 0.8, \"g\": 0.5}.");
+    else {
+      for (const k of ["ug", "uw"]) {
+        const v = j.verglasung[k];
+        if (v != null && !(typeof v === "number" && v > 0 && v <= 10)) f(`verglasung.${k}`, `verglasung.${k} muss eine Zahl über 0 bis 10 W/(m²K) sein (gefunden: ${JSON.stringify(v)}).`);
+      }
+      const g = j.verglasung.g;
+      if (g != null && !(typeof g === "number" && g > 0 && g <= 1)) f("verglasung.g", `verglasung.g muss eine Zahl über 0 bis 1 sein (gefunden: ${JSON.stringify(g)}).`);
     }
   }
   if (j.entranceCfg != null) {
@@ -418,7 +441,15 @@ export function modellPruefen(json) {
     if (zahl(el.richtung_grad) == null) f(`${pf}.richtung_grad`, `${name}: richtung_grad (Laufrichtung in Grad, 0 = +x, 90 = +z) fehlt.`);
     laenge(`${pf}.breite_m`, el.breite_m, `${name}: Laufbreite breite_m`, { minExklusiv: 0 });
     // 115-13: "podest_u" (two flights with intermediate landing) is computed as well
-    if (el.art != null && el.art !== "gerade" && el.art !== TREPPE_U) f(`${pf}.art`, `${name}: art „${String(el.art)}“ wird nicht berechnet — nur „gerade“ (einläufig) und „${TREPPE_U}“ (zweiläufig mit Zwischenpodest).`);
+    if (el.art != null && el.art !== "gerade" && el.art !== TREPPE_U && el.art !== TREPPE_W) f(`${pf}.art`, `${name}: art „${String(el.art)}“ wird nicht berechnet — nur „gerade“ (einläufig), „${TREPPE_U}“ (zweiläufig mit Zwischenpodest) und „${TREPPE_W}“ (viertelgewendelt).`);
+    // 115-13 part 2: the winder stair's own fields and the railing fields of every type — checked like the other fields, never stored silently wrong
+    if (istWTreppe(el)) {
+      if (el.wende != null && el.wende !== "links" && el.wende !== "rechts") f(`${pf}.wende`, `${name}: wende „${String(el.wende)}“ gibt es nicht — erlaubt: links, rechts (Drehsinn beim Hinaufgehen).`);
+      if (el.lauf1_m != null) laenge(`${pf}.lauf1_m`, el.lauf1_m, `${name}: gerader Teil vor der Wendelung lauf1_m`, { min: 0 });
+    }
+    if (el.gelaender != null && !GELAENDER_SEITEN.includes(el.gelaender)) f(`${pf}.gelaender`, `${name}: gelaender „${String(el.gelaender)}“ gibt es nicht — erlaubt: ${GELAENDER_SEITEN.join(", ")}.`);
+    if (el.gelaender_hoehe_m != null) laenge(`${pf}.gelaender_hoehe_m`, el.gelaender_hoehe_m, `${name}: Geländerhöhe gelaender_hoehe_m`, { minExklusiv: 0 });
+    if (el.gelaender_fuellung != null && !GELAENDER_FUELLUNGEN.includes(el.gelaender_fuellung)) f(`${pf}.gelaender_fuellung`, `${name}: gelaender_fuellung „${String(el.gelaender_fuellung)}“ gibt es nicht — erlaubt: ${GELAENDER_FUELLUNGEN.join(", ")}.`);
     // 115-13 review 20.11. (finding 4): the optional fields of the two-flight stair are checked like the other fields — before, an
     // invalid value was stored silently and the geometry fell back to a default without saying so. Only for art "podest_u": a straight
     // stair never reads them (its import stays as it was).
@@ -443,7 +474,7 @@ export function modellPruefen(json) {
   if (prog.untergeschosse != null) programm.untergeschosse = ug;
   /** @type {Record<string, any>} */
   const roh = { ...programm, unit: IMPORT_EINHEIT };
-  for (const k of ["dachform", "dachneigung", "entranceCfg", "parapet"]) if (j[k] !== undefined) roh[k] = j[k];
+  for (const k of ["dachform", "dachneigung", "entranceCfg", "parapet", "autoFenster", "verglasung"]) if (j[k] !== undefined) roh[k] = j[k];
   for (const liste of IMPORT_LISTEN) if (listen[liste]) roh[liste] = listen[liste];
   const normalisiert = aufMillimeter(roh);
   // 115-13 review 20.11.: the split must leave flight 2 at least one riser — the total follows from the storey height (or `steigungen`)
@@ -486,7 +517,7 @@ export function modellPruefen(json) {
       });
     }
     (normalisiert.customStairs || []).forEach((/** @type {any} */ t, /** @type {number} */ i) => {
-      for (const x of (istUTreppe(t) ? treppeUBerechnen(t, geschosshoehe(t.level, gs)) : treppeBerechnen(t, geschosshoehe(t.level, gs))).warnungen) w(`customStairs[${i}]`, `${wer("customStairs", t)}: ${x.text}.`);
+      for (const x of (istUTreppe(t) ? treppeUBerechnen(t, geschosshoehe(t.level, gs)) : istWTreppe(t) ? treppeWBerechnen(t, geschosshoehe(t.level, gs)) : treppeBerechnen(t, geschosshoehe(t.level, gs))).warnungen) w(`customStairs[${i}]`, `${wer("customStairs", t)}: ${x.text}.`);
     });
   } catch (err) {
     w("", `Die Öffnungs- und Treppenprüfung lief nicht durch (${/** @type {any} */ (err)?.message || err}) — die Form ist geprüft, die Passung nicht.`);
@@ -529,6 +560,8 @@ export function importPatch(normalisiert, projektId, { hatteTreppen = false, jet
     dachform: n.dachform ?? null, dachneigung: n.dachneigung ?? null,
   };
   if (n.entranceCfg !== undefined) patch.entranceCfg = n.entranceCfg;
+  if (n.autoFenster != null) patch.autoFenster = n.autoFenster; // 108-04 (part)
+  if (n.verglasung != null) patch.verglasung = n.verglasung; // 124-11
   if (n.parapet !== undefined) patch.parapet = n.parapet;
   for (const liste of IMPORT_LISTEN) {
     if (liste === "customStairs" && n.customStairs === undefined && !hatteTreppen) continue;

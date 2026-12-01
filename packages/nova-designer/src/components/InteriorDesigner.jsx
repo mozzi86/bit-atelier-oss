@@ -22,7 +22,7 @@ import { useI18n } from "@core/lib/i18n";
 import {
   moebelById, moebelChecks, kollisionsWarnungen, verschiebeItem,
   zoneKey, moebelFuerZone, mitMoebelFuerZone, moebelOhneRaum, ohneRaumZuweisen,
-  setzeEigeneTypen, katalogMitEigenen,
+  setzeEigeneTypen, raumKatalog, katalogFuerRaum,
 } from "@designer/lib/moebel";
 // W-1118-02: texts of the "Möbel ohne Raum" panel live in the lazy part of phase 115 (pattern raeume-107-11.js)
 import { englischErgaenzen } from "@core/lib/i18n";
@@ -101,7 +101,7 @@ function RaumKarte({ zone, items, onItemsChange, plan, katalog }) {
   // customWindows) — reine Geometrie aus raumOeffnungen.js.
   const oeffnungen = useMemo(
     () => oeffnungenAmRaum(zone, {
-      walls: plan?.model?.walls, envOpenings: plan?.envOpenings, entranceCfg: plan?.entranceCfg,
+      walls: plan?.model?.walls, envOpenings: plan?.envOpenings, entranceCfg: plan?.entranceCfg, autoFenster: plan?.autoFenster,
       customWalls: plan?.customWalls, customWindows: plan?.customWindows,
     }),
     [zone, plan],
@@ -227,7 +227,7 @@ function RaumKarte({ zone, items, onItemsChange, plan, katalog }) {
         {/* Katalog-Seitenleiste — generisches KatalogPanel (Phase 34, PW-03) */}
         <KatalogPanel
           titel="Möbelkatalog"
-          katalog={katalog}
+          katalog={katalogFuerRaum(katalog, zone?.name)}
           onAdd={addTyp}
           chipTitle={(t) => `${t.name} (${t.b.toLocaleString("de-DE")} × ${t.t.toLocaleString("de-DE")} m) einfügen`}
         />
@@ -240,13 +240,15 @@ function RaumKarte({ zone, items, onItemsChange, plan, katalog }) {
 // complexData.moeblierung = { [zoneKey]: [{id, typ, x, y, rot}] }  (keys guid:/id:/level:name, see moebel.js)
 // complexData.moebel_eigene = [{ id, name, b, t, kategorie, benutzerseite }]  (Phase 43)
 // complexData.interior_designs = [{ room, style, area, palette }]
-export default function InteriorDesigner({ complexData, onInteriorDesignsChange, onMoeblierungChange, onMoebelEigeneChange }) {
+// complexData.bewegung_stufe = "standard" | "B" | "R"  (W-1118-11, optional; missing = standard) — level of the movement areas
+export default function InteriorDesigner({ complexData, onInteriorDesignsChange, onMoeblierungChange, onMoebelEigeneChange, onBewegungStufeChange = undefined }) {
   const designs = complexData?.interior_designs || [];
   const moeblierung = complexData?.moeblierung || {};
   // Eigene Typen ins Register (vor dem Rendern der Kinder — moebelById/itemRect brauchen sie).
   const eigene = complexData?.moebel_eigene || [];
   setzeEigeneTypen(eigene);
-  const katalog = useMemo(() => katalogMitEigenen(eigene), [eigene]);
+  // 115-11 (D-115-45): the ONE catalogue grouped by room (living, kitchen, bath, utility, work, office) instead of the office groups
+  const katalog = useMemo(() => raumKatalog(eigene), [eigene]);
   const { zones } = useBuildingProgram(); // echte Räume aus dem Gebäudemodell
   const { t } = useI18n();
   // Phase 43: Hülle/Öffnungen/Innenwände des Projekts (read-only) für Tür-/Fenster-Kontext.
@@ -384,6 +386,8 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
                 katalog={katalog}
                 aktivKey={aktivKey}
                 onAktivChange={waehleRaum}
+                bewegungStufe={complexData?.bewegung_stufe || "standard"}
+                onBewegungStufeChange={onBewegungStufeChange}
               />
             </TabsContent>
             <TabsContent value="raeume">

@@ -15,6 +15,7 @@
 import { planGrafik, schnittGrafik } from "@designer/lib/vektorPlan";
 import { globalesDach } from "@core/lib/bauteil/dachGeometrie.js";
 import { planModellBauen } from "@designer/lib/usePlanModel";
+import { schnittLinieAus } from "@core/lib/bauteil/schnittRahmen.js"; // 115-08: the underlays follow the stored section position
 
 /**
  * @typedef {{pts: Array<{x: number, y: number}>, geschlossen: boolean, dash: string|null}} PauseLinie  points in m (sketch world)
@@ -60,13 +61,16 @@ export function planAusDatensatz(satz) {
     customRoofs: satz.customRoofs || [], zones: satz.customZones || [], customWindows: satz.customWindows || [],
     envOpenings: satz.envOpenings || [], customStairs: satz.customStairs || [], gauben: satz.gauben || [], vordaecher: satz.vordaecher || [],
     dachform: satz.dachform || "flach", dachneigung: satz.dachneigung ?? 30,
+    // 115-08 (W-1115-08): position / view direction of A-A and B-B (missing = through the origin, as the studio draws it)
+    schnittLinien: satz.schnittLinien && typeof satz.schnittLinien === "object" ? satz.schnittLinien : {},
   };
 }
 
 /**
  * The underlays of a project: one floor plan per storey (lowest first) and the sections A-A and B-B.
  * @param {any} plan read model (planAusDatensatz): model, customWalls, customColumns, customSlabs, customRoofs, zones,
- *   customWindows, envOpenings, customStairs, gauben, vordaecher, dachform, dachneigung (degrees), geschosse, storeyHeight (m)
+ *   customWindows, envOpenings, customStairs, gauben, vordaecher, dachform, dachneigung (degrees), geschosse, storeyHeight (m),
+ *   schnittLinien (115-08: stored section lines; the floor plans show them, the sections cut there; absent = no lines, sections at 0)
  * @returns {Pause[]} empty without a footprint
  */
 export function transparenzPausen(plan) {
@@ -85,14 +89,16 @@ export function transparenzPausen(plan) {
       customRoofs: plan.customRoofs || [], customZones: plan.zones || [], customWindows: plan.customWindows || [],
       envOpenings: plan.envOpenings || [], customStairs: plan.customStairs || [], gauben: plan.gauben || [],
       vordaecher: plan.vordaecher || [], // W-1118-29: canopy outline, as on the sheet
-      dach: dachOk, geschosse: plan.geschosse || null,
+      dach: dachOk, geschosse: plan.geschosse || null, autoFenster: plan.autoFenster || null, // 108-04 (part)
+      schnittLinien: plan.schnittLinien ?? null, // 115-08: where the sections A-A / B-B cut (DIN 1356-1 line, arrows, letters)
     });
     out.push({ id: `grundriss:${level}`, art: "grundriss", geschoss: st.name || String(level), ...grafikZuPause(grafik) });
   }
   // both section axes of the studio: A-A (cut along x) and B-B (model turned, cut along z — the gable profile of a gable roof)
   for (const [id, name, achse] of /** @type {Array<[string, string, "x"|"z"]>} */ ([["schnitt", "A-A", "x"], ["schnitt-b", "B-B", "z"]])) {
     const schnitt = schnittGrafik({ model, storeyHeight: plan.storeyHeight || 3, sw: true, massstab: 100, dach: dachOk, achse,
-      vordaecher: plan.vordaecher || [], geschosse: plan.geschosse || null }); // W-1118-29: canopy in the section, as on the sheet
+      vordaecher: plan.vordaecher || [], gauben: plan.gauben || [], geschosse: plan.geschosse || null, autoFenster: plan.autoFenster || null, // W-1118-29: canopy in the section, as on the sheet
+      schnittLinie: plan.schnittLinien ? schnittLinieAus(plan.schnittLinien, achse) : null }); // 115-08: cut at the stored position
     out.push({ id, art: "schnitt", geschoss: name, ...grafikZuPause(schnitt) });
   }
   return out.filter((p) => p.linien.length);

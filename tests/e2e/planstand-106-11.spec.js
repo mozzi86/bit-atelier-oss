@@ -15,6 +15,7 @@ import { speichernUndWarten } from "./fixtures/entwurf.js";
 import { PDFDocument } from "pdf-lib";
 import fs from "node:fs";
 import path from "node:path";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
 
 const TOKEN_DATEI = path.join(process.env.BIT_DATA_DIR || "server", "steuerung.token");
 const AUSGABE = path.join(".planning", "phases", "106-zeigen-und-sprechen", "tmp-e2e");
@@ -58,7 +59,7 @@ async function alsPerson(request, baseURL) {
 
 /** Downloads the current plan as PDF from the studio's folder panel; returns the bytes. */
 async function pdfLaden(page) {
-  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Aktuellen Plan als PDF" }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), ausgabeUeberVorschau(page, page.getByRole("button", { name: "Aktuellen Plan als PDF" }))]);
   return fs.readFileSync(await dl.path());
 }
 
@@ -130,7 +131,7 @@ test.describe("106-11 Pläne mit Modellstand: ungeprüfte KI-Änderungen stehen 
       await expect(page.getByText(/Mit Vermerk „enthält ungeprüfte KI-Änderungen“/)).toBeVisible();
 
       // ---- DXF: note and mark on A_KI_VERMERK, state line in the head
-      const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("bim-plan-dxf").click()]);
+      const [dl] = await Promise.all([page.waitForEvent("download"), ausgabeUeberVorschau(page, page.getByTestId("bim-plan-dxf"))]);
       const dxf = fs.readFileSync(await dl.path()).toString("latin1");
       expect(dxf).toContain("\r\nA_KI_VERMERK\r\n");
       expect(dxf).toContain("?  Enthält ungeprüfte KI-Änderungen");

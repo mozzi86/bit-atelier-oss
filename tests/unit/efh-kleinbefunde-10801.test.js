@@ -169,11 +169,16 @@ describe("108-01 4: Eingang Teil 1 (D-EFH-04)", () => {
     const basis = { model: efhModell(), level: 0, customWalls: EFH_108.customWalls, envOpenings: EFH_108.envOpenings, massstab: 100 };
     const ansicht = { strukturdarstellung: "gesamt", optionen: null, regeln: null };
     assert.equal(JSON.stringify(planGrafik(basis)), JSON.stringify(vorher.grundriss));
-    assert.equal(JSON.stringify(planGrafik({ ...basis, ansicht })), JSON.stringify(vorher.grundrissAnsicht));
-    assert.equal(JSON.stringify(planGrafik({ ...basis, ansicht, eingang: { kind: "door" } })), JSON.stringify(vorher.grundrissAnsicht));
+    // 108-04 (changed on purpose): the opening symbols come from the one list of 3D/IFC — edges with an own opening lose their rule
+    // windows (D-EFH-03), the entrance sits at its entranceCfg position and width (1.20 m in the middle, before 1.00 m beside it).
+    // Everything that is not an opening symbol stays as before 108-01.
+    const ohneSymbole = (/** @type {any} */ g) => JSON.stringify(g.elemente.filter((/** @type {any} */ e) => e.ebene !== "oeffnung"));
+    const mit = planGrafik({ ...basis, ansicht });
+    assert.equal(ohneSymbole(mit), ohneSymbole(vorher.grundrissAnsicht));
+    assert.equal(JSON.stringify(planGrafik({ ...basis, ansicht, eingang: { kind: "door" } })), JSON.stringify(mit), "an entrance without a position = the default entrance");
     const ohne = planGrafik({ ...basis, ansicht, eingang: null });
-    const oeffnungen = (/** @type {any} */ g) => g.elemente.filter((e) => e.ebene === "oeffnung").length;
-    assert.ok(oeffnungen(ohne) < oeffnungen(vorher.grundrissAnsicht), `${oeffnungen(ohne)} < ${oeffnungen(vorher.grundrissAnsicht)}`);
+    const oeffnungen = (/** @type {any} */ g) => g.elemente.filter((/** @type {any} */ e) => e.ebene === "oeffnung").length;
+    assert.ok(oeffnungen(ohne) < oeffnungen(mit), `${oeffnungen(ohne)} < ${oeffnungen(mit)}`);
   });
 });
 

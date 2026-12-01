@@ -234,7 +234,7 @@ export default function WohnungsFokus({
     const map = new Map();
     for (const z of fokusZonen) {
       const oeff = oeffnungenAmRaum(z, {
-        walls: plan?.model?.walls, envOpenings: plan?.envOpenings, entranceCfg: plan?.entranceCfg,
+        walls: plan?.model?.walls, envOpenings: plan?.envOpenings, entranceCfg: plan?.entranceCfg, autoFenster: plan?.autoFenster,
         customWalls: plan?.customWalls, customWindows: plan?.customWindows,
       });
       map.set(zoneKey(z), fensterSegmente(oeff));

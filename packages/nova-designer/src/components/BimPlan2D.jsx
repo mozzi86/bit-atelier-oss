@@ -1,22 +1,30 @@
 import React, { useMemo, useRef, useState, useEffect } from "react";
 import { oeffnungsMasse, oeffnungsTyp, oeffnungMitte_m } from "@core/lib/bauteil/oeffnungen.js";
+import { festverglasungUnten } from "@core/lib/bauteil/verglasung.js"; // 124-10: plan mark of the fixed lower glazing
+import { EN as EN_BEFUNDE_124 } from "@core/lib/i18nTeile/befunde-124.js"; // 124-10: lazy part of phase 124
 import { wandGeometrie, wandDicke_m, huellSchnittWaende, ugSchnittWaende, schnittErsetzt, modellImSchnitt } from "@core/lib/bauteil/referenz.js"; // 107-01: the one reference-line derivation; 108-01: section B-B
-import { dachSchnittLinie, dachAnsichtImSchnitt, dachFalllinienImSchnitt, wandOberkanteUnterDach, GLOBAL_DACH_DICKE_M, umrissSpanneBeiZ } from "@core/lib/bauteil/dachGeometrie.js"; // 108-01: roof triangle in the section; 108-02: collar-beam floor
+import { dachSchnittLinieImRahmen, dachAnsichtImSchnitt, dachFalllinienImSchnitt, wandOberkanteUnterDach, GLOBAL_DACH_DICKE_M, umrissSpanneBeiZ } from "@core/lib/bauteil/dachGeometrie.js"; // 108-01: roof triangle in the section; 108-02: collar-beam floor
 import { planEbene, globaleTraufhoehe_m } from "@core/lib/bauteil/ebenen.js"; // 107-13: storey levels incl. basements; 108-02: eaves
 import { useI18n, englischErgaenzen } from "@core/lib/i18n";
 import { EN as EN_EFH_108 } from "@core/lib/i18nTeile/efh-108.js"; // 108-01: lazy part (section marks)
+import { EN as EN_SCHNITTLINIE_11508 } from "@core/lib/i18nTeile/schnittlinie-115-08.js"; // 115-08: lazy part (section lines)
 import { profilFlaechen, profilAussen, ERDBAU_FARBE } from "@core/lib/massing/gelaendeEbenen.js"; // 108-10: terrain lines of the section
 import { EN as EN_RAEUME_10711 } from "@core/lib/i18nTeile/raeume-107-11.js"; // 115-02: lazy part (label "Kniestock" of the section chain)
 import { deckenLage, geschosshoehe, elevationOf } from "@core/lib/bauteil/hoehen.js"; // 107-02: the one slab thickness/side (was the literal 0.25)
-import { treppeBerechnen, treppenLoch, deckeUeber } from "@core/lib/bauteil/treppe.js"; // 108-06: stair symbol
-import { treppeSymbol } from "@core/lib/plan/treppeSymbol.js";
-import { istUTreppe } from "@core/lib/bauteil/treppeU.js"; // 115-13: two-flight stair with landing
-import { treppeUPlan } from "@core/lib/plan/treppeUSymbol.js";
-import { gaubeBerechnen } from "@core/lib/bauteil/gauben.js"; // 108-13: dormer outline in the top storey
+import { treppePlan } from "@core/lib/plan/treppePlan.js"; // 108-06 / 115-13: stair symbol of every type (+ railing)
+import { treppenImSchnitt } from "@core/lib/plan/treppeSchnitt.js"; // 115-13 part 2: stairs in the section
+import { schnittRahmen, schnittRahmenAus, schnittLinieAus, schnittLinieFormen, schnittLinieSetzen, schnittLageKlemmen } from "@core/lib/bauteil/schnittRahmen.js"; // 115-08: section position, plan section lines
+import { gaubeBerechnen, gaubeImSchnitt, gaubeDachLinien } from "@core/lib/bauteil/gauben.js"; // 108-13: dormer outline in the top storey; 2.3: dormer in the section
+import { dachgeschossHoehen, dachgeschossHoehenLinien, hoehenLinienAnker } from "@core/lib/bauteil/hoehenLinien.js"; // 124-12: lines of clear height in the attic
 import { vordachBerechnen, vordachImSchnitt } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopy outline in its storey and in the section
 import { tuerSymbol, tuerFelder } from "@core/lib/plan/tuerSymbol.js"; // 108-05: ONE door symbol (DIN 1356-1) for screen, PDF and DXF
 import { innenSeiteVon } from "@core/lib/bauteil/grundrissBearbeiten.js"; // 108-05 inside rule, one place for plan symbol and door tool
 import { drehRahmen, drehePunkt, drehePunktZurueck, normiereDrehung, textWinkelImRahmen, nordpfeilWinkel, nordRichtung } from "@core/lib/plan/planDrehung.js"; // 115-04: plan turned in 90° steps (display only)
+// 2.8 (block 2): chimney in plan and section (W-1118-07), passage symbol (W-1118-09), low wall as a view line (W-1118-08)
+import { kaminImGeschoss, kaminGrundriss, kaminImSchnitt } from "@core/lib/bauteil/kamin.js";
+import { lichtschachtGrundriss, lichtschachtImSchnitt } from "@core/lib/bauteil/lichtschacht.js"; // W-1118-24: light well of a basement window
+import { istDurchgang, durchgangLinien } from "@core/lib/bauteil/durchgang.js";
+import { wandUnterSchnitt, PLAN_SCHNITTHOEHE_M } from "@core/lib/bauteil/vorwand.js";
 
 /**
  * 108-05: SVG of a door symbol (leaf + swing polyline) in the plan. `P(u, q)` maps wall coordinates (u along the wall from the opening
@@ -43,6 +51,7 @@ function TuerSymbolSvg({ P, X, Z, t, look }) {
 
 import { fmtLen } from "@core/lib/useBuildingProgram";
 import { planDarstellung, schraffur45 } from "@core/lib/plan/brillen.js"; // 97-04: status look per lens
+import { istAbbruch, abbruchKreuzeImMassstab } from "@core/lib/plan/abbruchLinie.js"; // 115-10 (D-115-44): demolition line x — x — x
 // 107-12: one level-of-detail function and the view state (structure display, options, rules) — inert without the `ansicht` prop
 import { detailgradFuer } from "@core/lib/plan/massstab.js";
 import { baenderNachStruktur, elementDarstellung, darstellungsWerte, optionenFuer, schichtSichtbar, schnittGruppenNachStruktur, tragendVon, wandFunktionen, wandSchichtStreifen } from "@core/lib/plan/ansichtszustand.js";
@@ -55,10 +64,13 @@ import { kurzRaumname, labelKollision } from "@designer/lib/massstab";
 import { planZoomFuerMassstab } from "@designer/lib/isoKamera";
 import { seiteVon, formatMeter } from "@designer/lib/masskette"; // 75-15: architectural dimension chains
 import { schnittMassInhalt, schnittMassLayout, koteText } from "@designer/lib/schnittMasse"; // 115-02: one layout of the section dimensions (screen = PDF)
-import { regelfensterPasst, AUTO_WINDOW } from "@designer/lib/autoOpenings"; // 108-02: the one rule-window guard (basement, knee wall)
+import { autoEnvOpenings, regelOeffnungenFuerPlan } from "@core/lib/bauteil/regelOeffnungen.js"; // 108-04: the one list of rule openings (3D, IFC, plan, section)
+import { oeffnungenImSchnitt } from "@core/lib/bauteil/huellOeffnungen.js"; // 108-04: openings of the back wall in the section
 import Masskette from "./Masskette";
 englischErgaenzen(EN_EFH_108);
 englischErgaenzen(EN_RAEUME_10711);
+englischErgaenzen(EN_BEFUNDE_124); // 124-10: tooltip of the fixed lower glazing
+englischErgaenzen(EN_SCHNITTLINIE_11508); // 115-08: section lines in the plan
 
 // 75-09: max zoom in fixed-scale mode. [ASSUMED] 48 — with the default view
 // (maxZoom 12) even 1:50 on large sites would clamp before reaching the scale;
@@ -88,18 +100,6 @@ const ZUG_SCHWELLE_PX = 4;
 function bboxXZ(fp) {
   const xs = fp.map((p) => p.x), zs = fp.map((p) => p.z);
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-}
-
-// Fensterpositionen entlang einer Wand (gleiche Logik wie 3D: ~1 je 3,5 m).
-function windowsAlong(w) {
-  // 107-13 / 108-02: no rule windows on basement walls nor where they would cut through a knee wall into the roof — the guard of
-  // autoEnvOpenings (regelfensterPasst), so plan, dimension chains and section agree with 3D/IFC
-  if (!regelfensterPasst(w)) return [];
-  const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z);
-  const count = Math.max(0, Math.floor(len / AUTO_WINDOW.spacing));
-  const out = [];
-  for (let k = 0; k < count; k++) out.push({ t: (k + 0.5) / count, len });
-  return out;
 }
 
 // Schicht-Bänder einer mehrschichtigen Wand (Composite) als Polygone von außen nach innen.
@@ -175,8 +175,10 @@ function MaterialSchraffuren({ groesse, drehung = 0 }) {
   );
 }
 
-function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, customSlabs, customRoofs, unit = "m", focus, overlay, overlayBounds, maxSvgH = 460, readOnly = false, massstab = null, fuellen = false, brille = null, huelleStatus = null, sw = false, werkstattWaende = null, schichtFlaechen = null, ansicht = null, detailMassstab = null, eingang = undefined, baufeldUmriss = null, baufeldMittig = false, customStairs = null, gauben = null, vordaecher = null, geschosse = null, dach = null, drehung = 0 }) {
+function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, customSlabs, customRoofs, unit = "m", focus, overlay, overlayBounds, maxSvgH = 460, readOnly = false, massstab = null, fuellen = false, brille = null, huelleStatus = null, sw = false, werkstattWaende = null, schichtFlaechen = null, ansicht = null, detailMassstab = null, eingang = undefined, autoFenster = null, autoOpenings = null, fallhoeheFn = null, baufeldUmriss = null, baufeldMittig = false, customStairs = null, gauben = null, vordaecher = null, geschosse = null, dach = null, drehung = 0, kamin = null, schnittHoehe = PLAN_SCHNITTHOEHE_M, raumNachweise = null, lichtschaechte = null, schnittLinien = null, onSchnittLinien = null }) {
   const { t } = useI18n(); // 108-01: label "Baufeld"
+  // W-1118-08: a drawn wall that ends below the cut plane is seen from above (outline only); storey source as everywhere in the plan
+  const unterSchnitt = (/** @type {any} */ w) => wandUnterSchnitt(w, geschosse ?? undefined, schnittHoehe);
   // 97-04: look of an element with renovation status under the chosen lens (null = today's look).
   const look = (status) => planDarstellung(brille, status, { sw });
   // 107-12: the level of detail with the lens as override (detailgradFuer). Review 107-12: from the studio's chosen scale
@@ -252,8 +254,58 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
   const aufrecht = (/** @type {number} */ xu, /** @type {number} */ yu) => (gedreht ? `rotate(${gedreht} ${xu} ${yu})` : undefined);
   /** 115-04: a model-frame point (viewBox units) where the reader sees it — the turned frame the viewport works on. */
   const imBild = (/** @type {number} */ xu, /** @type {number} */ yu) => dreh.hin(xu, yu);
+  /**
+   * W-1118-09: plan symbol of a passage (DIN 1356-1) — the wall gap filled white, the reveals as solid lines across the wall, the lintel
+   * above the cut plane as dashed lines on both wall faces (durchgang.js). `P(u, q)`: wall-local → plan metres, as for the door symbol.
+   * @param {(u: number, q: number) => {x: number, z: number}} P
+   * @param {{breite_m: number, dicke_m: number, hoehe_m?: number, wandHoehe_m?: number}} m sizes in m
+   * @param {boolean} gewaehlt selected (highlight colour)
+   */
+  const durchgangSvg = (P, m, gewaehlt) => {
+    const l = durchgangLinien(P, m);
+    const ecken = [P(-m.breite_m / 2, -m.dicke_m / 2 - 0.01), P(m.breite_m / 2, -m.dicke_m / 2 - 0.01), P(m.breite_m / 2, m.dicke_m / 2 + 0.01), P(-m.breite_m / 2, m.dicke_m / 2 + 0.01)];
+    const farbe = gewaehlt ? "#0d9488" : "#1e293b";
+    return (
+      <g data-durchgang="1">
+        <path d={ecken.map((p, k) => `${k ? "L" : "M"}${X(p.x)},${Z(p.z)}`).join(" ") + " Z"} fill="#ffffff" stroke="none" />
+        {l.laibungen.map(([a, b], k) => <line key={`l${k}`} x1={X(a.x)} y1={Z(a.z)} x2={X(b.x)} y2={Z(b.z)} stroke={farbe} strokeWidth={gewaehlt ? "1.4" : "0.9"} data-laibung={k} />)}
+        {l.sturz.map(([a, b], k) => <line key={`s${k}`} x1={X(a.x)} y1={Z(a.z)} x2={X(b.x)} y2={Z(b.z)} stroke={farbe} strokeWidth="0.6" strokeDasharray="3 2" data-sturz={k} />)}
+      </g>
+    );
+  };
+  /**
+   * 124-10: plan mark of a floor-to-ceiling window with fixed lower glazing — a second glass line 4 cm off the axis (two lines = a fixed
+   * pane next to the sash line) and the fall-protection height in a tooltip; null for every other opening.
+   * @param {any} o opening record @param {{h: number}} masse sizes (m) @param {number} fallhoehe_m fall height in m (fallhoeheVon: terrain in front when the studio knows it)
+   * @param {number} ax @param {number} az @param {number} bx @param {number} bz ends of the symbol on the wall axis (m)
+   * @param {number} nx @param {number} nz unit normal of the wall
+   */
+  const festSymbol = (o, masse, fallhoehe_m, ax, az, bx, bz, nx, nz) => {
+    const fv = festverglasungUnten(o, masse, fallhoehe_m);
+    if (!fv) return null;
+    const q = 0.04;
+    return (
+      <line x1={X(ax + nx * q)} y1={Z(az + nz * q)} x2={X(bx + nx * q)} y2={Z(bz + nz * q)} stroke="#3b82f6" strokeWidth="0.9" pointerEvents="none"
+        data-festverglasung={fv.absturzhoehe_m.toFixed(2)}>
+        <title>{`${t("Festverglasung unten, absturzsichernd")} ${fv.absturzhoehe_m.toFixed(2).replace(".", ",")} m (${fv.norm})`}</title>
+      </line>
+    );
+  };
 
   const walls = model.walls.filter((w) => w.level === level);
+  // 108-04: rule windows and the entrance from the ONE list of 3D and IFC (the studio's autoOpenings; other callers get it computed from
+  // the same inputs, regelOeffnungenFuerPlan) — the plan's own copy of the 3.5-m rule (windowsAlong) and the fixed entrance are gone
+  const regel = regelOeffnungenFuerPlan(model, envOpenings, autoOpenings, autoFenster, eingang);
+  /**
+   * 124-10 × 108-10b: fall height of an opening for its fall-protection default — the caller's terrain reader (fallhoeheFn) when it has one,
+   * else the wall bottom above ±0.00 (the assumption of 124-10).
+   * @param {any} o opening record @param {any} w host wall @param {number} breite_m width (m) @param {number} u middle along the wall (m)
+   * @returns {number} m
+   */
+  const fallhoeheVon = (o, w, breite_m, u) => {
+    const f = fallhoeheFn ? fallhoeheFn(o, w, breite_m, u) : null;
+    return f != null && Number.isFinite(Number(f)) ? Number(f) : (w.elevation ?? 0);
+  };
   const space = model.spaces.find((s) => s.level === level);
   const cx = fp.reduce((s, p) => s + p.x, 0) / fp.length;
   const cz = fp.reduce((s, p) => s + p.z, 0) / fp.length;
@@ -411,6 +463,14 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
       edit?.onAuswahlZug?.(raw, e, bildschirmPxJeM);
       return;
     }
+    if (d?.kind === "schnitt") {
+      // 115-08: a section line moves across its own axis only — A-A along z, B-B along x; 5 cm grid, inside the footprint
+      if (raw && onSchnittLinien) {
+        const roh = d.achse === "z" ? raw.x : raw.z;
+        onSchnittLinien(schnittLinieSetzen(schnittLinien, d.achse, { lage_m: schnittLageKlemmen(d.achse, Math.round(roh / 0.05) * 0.05, fp) }));
+      }
+      return;
+    }
     if (d) {
       const p = toMeters(e); if (!p) return;
       // Grundriss-Bedienung part 1: wall end, wall middle and column grips also hand over the raw pointer, the event (Shift, Alt) and
@@ -469,8 +529,8 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
       const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z); if (len < 0.5) return;
       const dx = (w.b.x - w.a.x) / len, dz = (w.b.z - w.a.z) / len;
       const cuts = [0, len];
-      windowsAlong(w).forEach((win) => { const u = win.t * len; cuts.push(u - 0.7, u + 0.7); });
-      if (level === 0 && wi === 0 && eingang !== null) { const u = len * 0.5; cuts.push(u - 0.6, u + 0.6); } // 108-01: no cut for a switched-off entrance
+      // 108-04: rule windows and the entrance of this wall from the one list (position and width as in 3D and IFC)
+      regel.filter((o) => o.level === w.level && o.edge === w.edge).forEach((o) => { cuts.push(o.u - o.width / 2, o.u + o.width / 2); });
       (envOpenings || []).filter((e) => e.level === w.level && e.edge === w.edge).forEach((e) => { const bw = oeffnungsMasse(e).w, um = oeffnungMitte_m(e.u, bw, len); cuts.push(um - bw / 2, um + bw / 2); }); // 107-04: own width, position kept in the wall like IFC and 3D
       const sorted = [...new Set(cuts.map((v) => Math.max(0, Math.min(len, v))))].sort((a, b) => a - b);
       const us = []; sorted.forEach((v) => { if (!us.length || v - us[us.length - 1] > 0.2) us.push(v); });
@@ -568,6 +628,12 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
                 <text data-plan-label x={X(cxm)} y={Z(czm)} textAnchor="middle" fontSize={px(fontPx)} fontWeight="600" className="fill-sky-800" transform={aufrecht(X(cxm), Z(czm))} style={{ pointerEvents: "none" }}>
                   {kurzRaumname(z.name)}
                   <tspan x={X(cxm)} dy={px(13)} fontSize={px(9)} fontWeight="400" className="fill-sky-600">{`${Math.round(k.area).toLocaleString("de-DE")} m²`}</tspan>
+                  {/* W-1118-26: window-area proof in the room stamp — only a shortfall is shown (a warning, see fensterNachweis.js) */}
+                  {raumNachweise?.get(z._idx)?.fenster?.status === "warn" && (
+                    <tspan x={X(cxm)} dy={px(11)} fontSize={px(8)} fontWeight="400" className="fill-warnung" data-fenster-nachweis="warn">
+                      {`${t("Fenster")} ${raumNachweise.get(z._idx).fenster.fenster_m2.toLocaleString("de-DE")} < ${raumNachweise.get(z._idx).fenster.bedarf_m2.toLocaleString("de-DE")} m²`}
+                    </tspan>
+                  )}
                 </text>
               )}
               {sel && edit?.tool === "arrow" && z.points.map((p, vi) => (
@@ -600,16 +666,10 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
       })}
       {/* ---- 108-06: Treppen — Symbol aus plan/treppeSymbol.js: dieses Geschoss (Ansicht „unten“) und das Geschoss darunter (oberer Teil + Deckenloch) ---- */}
       {show("walls") && (customStairs || []).map((t, i) => {
-        if (!t?.start) return null;
-        const lvl = Math.round(Number(t.level) || 0);
-        if (lvl !== level && lvl !== level - 1) return null;
-        // 115-13: the two-flight stair draws from its own helper (same primitives, also used by the PDF/DXF plan)
-        const u = istUTreppe(t) ? treppeUPlan(t, model, level, geschosse) : null;
-        const erg = u ? null : treppeBerechnen(t, geschosshoehe(lvl, geschosse));
-        const decke = erg ? deckeUeber(model, lvl, geschosse) : null;
-        const loch = erg && decke ? treppenLoch(t, erg, deckenLage(decke, geschosse, "huelle").unterkante_m - elevationOf(lvl, geschosse)) : null;
-        const teile = u ? u.teile : treppeSymbol(/** @type {any} */ (erg), lvl === level ? { ansicht: "unten" } : { ansicht: "oben", loch: loch?.points || null });
-        const umriss = u ? u.umriss : /** @type {any} */ (erg).umriss;
+        // 115-13 part 2: every stair type (straight, two-flight, winder) and its railing from the one helper of the PDF/DXF plan too
+        const plan = treppePlan(t, model, level, geschosse);
+        if (!plan) return null;
+        const { teile, umriss } = plan;
         const sel = edit?.selected?.type === "stair" && edit.selected.index === t._idx;
         const farbe = sel ? "#0f766e" : "#334155";
         const onClick = (e) => { if (edit?.tool === "arrow" && edit.onPick) { e.stopPropagation(); edit.onPick({ type: "stair", index: t._idx }, e.shiftKey); } };
@@ -646,11 +706,17 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
         const farbe = sel ? "#9a3412" : "#78350f";
         const onClick = (e) => { if (edit?.tool === "arrow" && edit.onPick) { e.stopPropagation(); edit.onPick({ type: "gaube", index: g._idx }, e.shiftKey); } };
         const P = (p) => `${X(p.x)},${Z(p.z)}`;
+        // 108-13d: outline, ridge and valleys from gaubeDachLinien — the same lines as the sheet (PDF/DXF), dashed above the cut plane
+        const dl = gaubeDachLinien(erg);
         return (
-          <g key={`gaube${i}`} data-gaube={g._idx} onClick={onClick} style={{ cursor: edit?.tool === "arrow" ? "pointer" : "inherit" }}>
-            <path d={erg.grundriss.map((p, k) => `${k ? "L" : "M"}${P(p)}`).join(" ") + " Z"} fill={sel ? "#fed7aa" : "#fef3c7"} fillOpacity={sel ? 0.5 : 0.3} stroke={farbe} strokeWidth={0.6} strokeDasharray="3 2" />
-            <line x1={X(erg.frontLinie[0].x)} y1={Z(erg.frontLinie[0].z)} x2={X(erg.frontLinie[1].x)} y2={Z(erg.frontLinie[1].z)} stroke={farbe} strokeWidth={1.2} />
-            {erg.fenster && <line x1={X(erg.fenster.punkte3d[0].x)} y1={Z(erg.fenster.punkte3d[0].z)} x2={X(erg.fenster.punkte3d[1].x)} y2={Z(erg.fenster.punkte3d[1].z)} stroke="#1d4ed8" strokeWidth={2} />}
+          <g key={`gaube${i}`} data-gaube={g._idx} data-gaube-typ={g.typ === "zwerch" ? "zwerch" : "schlepp"} onClick={onClick} style={{ cursor: edit?.tool === "arrow" ? "pointer" : "inherit" }}>
+            <path d={dl.umriss.map((p, k) => `${k ? "L" : "M"}${P(p)}`).join(" ") + " Z"} fill={sel ? "#fed7aa" : "#fef3c7"} fillOpacity={sel ? 0.5 : 0.3} stroke={farbe} strokeWidth={0.6} strokeDasharray="3 2" />
+            {dl.first.map(([a, b], k) => <line key={`f${k}`} x1={X(a.x)} y1={Z(a.z)} x2={X(b.x)} y2={Z(b.z)} stroke={farbe} strokeWidth={0.6} strokeDasharray="3 2" data-gaube-first="" />)}
+            {dl.kehlen.map(([a, b], k) => <line key={`k${k}`} x1={X(a.x)} y1={Z(a.z)} x2={X(b.x)} y2={Z(b.z)} stroke={farbe} strokeWidth={0.6} strokeDasharray="3 2" data-gaube-kehle="" />)}
+            {/* 2.3 / W-1118-05: the front lies above the cut plane too — dashed like the outline (DIN 1356-1: parts above the cut), heavier */}
+            <line x1={X(erg.frontLinie[0].x)} y1={Z(erg.frontLinie[0].z)} x2={X(erg.frontLinie[1].x)} y2={Z(erg.frontLinie[1].z)} stroke={farbe} strokeWidth={1.2} strokeDasharray="3 2" data-gaube-front={erg.buendig ? "buendig" : "dach"} />
+            {/* the window line only for a window wholly in the dormer front; a flush dormer's window in the knee wall is the hull opening symbol */}
+            {erg.fenster && !erg.fenster.kniestock && <line x1={X(erg.fenster.punkte3d[0].x)} y1={Z(erg.fenster.punkte3d[0].z)} x2={X(erg.fenster.punkte3d[1].x)} y2={Z(erg.fenster.punkte3d[1].z)} stroke="#1d4ed8" strokeWidth={2} />}
           </g>
         );
       })}
@@ -666,6 +732,21 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
           </g>
         );
       })}
+      {/* ---- 124-12 (W-1118-06, D-115-23): Linien lichter Höhe 1,00 / 2,00 m im Dachgeschoss, an Gauben unterbrochen — dieselbe Ableitung wie das PDF/DXF-Blatt ---- */}
+      {show("attika") && dach && (() => {
+        const dgH = dachgeschossHoehen({ model, dach, gauben: gauben || [], geschosse });
+        if (!dgH || dgH.level !== level) return null;
+        return dachgeschossHoehenLinien(dgH).map((l) => {
+          const a = hoehenLinienAnker(l.segmente);
+          const text = t("{{h}} m L.H.").replace("{{h}}", l.hoehe_m.toFixed(2));
+          return (
+            <g key={`lh${l.hoehe_m}`} data-lichte-hoehe={l.hoehe_m} data-segmente={l.segmente.length} style={{ pointerEvents: "none" }}>
+              {l.segmente.map((s, k) => <line key={k} x1={X(s[0].x)} y1={Z(s[0].z)} x2={X(s[1].x)} y2={Z(s[1].z)} stroke="#52525b" strokeWidth={0.6} strokeDasharray="4 2" />)}
+              {a && <text x={X(a.x)} y={Z(a.z)} dy={-px(3)} fontSize={px(9)} fill="#52525b" textAnchor="middle" transform={`rotate(${gedreht ? textWinkelImRahmen(a.winkel_grad, gedreht) : a.winkel_grad} ${X(a.x)} ${Z(a.z)})`}>{text}</text>}
+            </g>
+          );
+        });
+      })()}
       {/* ---- Dächer (gezeichnet) als Umriss + First ---- */}
       {show("attika") && (customRoofs || []).filter((r) => r.level === level).map((rf, i) => {
         if (!rf.points || rf.points.length < 3) return null;
@@ -733,19 +814,20 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
       })}
 
       {/* Fenster der Hüllwände — anklickbar */}
-      {show("openings") && walls.map((w, wi) => windowsAlong(w).map((win, k) => {
-        const len = win.len, t = win.t;
+      {/* 108-04: from the one list (regel) — position and width as in 3D/IFC; data-regelfenster counts them in the tests */}
+      {show("openings") && walls.map((w, wi) => regel.filter((o) => o.kind === "window" && o.level === w.level && o.edge === w.edge).map((win, k) => {
+        const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) || 1;
         const dx = (w.b.x - w.a.x) / len, dz = (w.b.z - w.a.z) / len;
         // 107-01: the symbol sits in the wall body, shifted by the reference line (0 for "center")
         const vo = wandGeometrie(w).versatz_m;
-        const cxm = w.a.x + dx * len * t - dz * vo, czm = w.a.z + dz * len * t + dx * vo;
-        const half = 0.7;
+        const cxm = w.a.x + dx * win.u - dz * vo, czm = w.a.z + dz * win.u + dx * vo;
+        const half = win.width / 2;
         const ax = cxm - dx * half, az = czm - dz * half, bx = cxm + dx * half, bz = czm + dz * half;
         const nx = -dz, nz = dx, hh = (w.thickness / 2) + 0.05;
         const selW = edit?.selected?.type === "autowin" && edit.selected.level === w.level && edit.selected.edge === w.edge;
         const onClickW = (e) => { if (edit?.tool === "arrow" && edit.onPick) { e.stopPropagation(); edit.onPick({ type: "autowin", kind: "window", level: w.level, edge: w.edge }, e.shiftKey); } };
         return (
-          <g key={`win${wi}-${k}`} onClick={onClickW} style={{ cursor: edit?.tool === "arrow" ? "pointer" : "inherit" }}>
+          <g key={`win${wi}-${k}`} onClick={onClickW} style={{ cursor: edit?.tool === "arrow" ? "pointer" : "inherit" }} data-regelfenster={`${w.level}:${w.edge}`}>
             <path d={`M${X(ax + nx * hh)},${Z(az + nz * hh)} L${X(bx + nx * hh)},${Z(bz + nz * hh)} L${X(bx - nx * hh)},${Z(bz - nz * hh)} L${X(ax - nx * hh)},${Z(az - nz * hh)} Z`}
               fill="#dbeafe" stroke={selW ? "#0d9488" : "#60a5fa"} strokeWidth={selW ? "1.2" : "0.6"} />
             {opt?.fensterSymbol !== false && <line x1={X(ax)} y1={Z(az)} x2={X(bx)} y2={Z(bz)} stroke="#3b82f6" strokeWidth="0.8" />}
@@ -768,23 +850,24 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
             : <text x={X(Math.min(...baufeld.map((p) => p.x)))} y={Z(Math.min(...baufeld.map((p) => p.z))) - px(4)} fontSize={px(10)} className="fill-warnung">{baufeldMittig ? t("Baufeld (mittig, ohne Lagebezug)") : t("Baufeld")}</text>}
         </g>
       )}
-      {/* Eingangstür (EG) — 108-01: `eingang` null = the automatic entrance is off (D-EFH-04), undefined = as before. Position and
-          width stay the old drawing (wall middle, 1.0 m) until 108-04 reads the opening itself. */}
-      {show("openings") && level === 0 && walls[0] && eingang !== null && (() => {
-        const w = walls[0], len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z);
+      {/* Eingangstür (EG) — 108-04: the door of the one list at its edge, position and width (entranceCfg); before it was fixed at the
+          middle of the first wall, 1.0 m wide. 108-01: `eingang` null = the automatic entrance is off (D-EFH-04), nothing drawn. */}
+      {show("openings") && (() => {
+        const tuer = regel.find((o) => o.kind === "door" && o.level === level);
+        const w = tuer ? walls.find((x) => x.edge === tuer.edge) : null;
+        if (!tuer || !w) return null;
+        const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) || 1;
         const dx = (w.b.x - w.a.x) / len, dz = (w.b.z - w.a.z) / len;
-        // 75-11 Task 4: renamed mittePx (was `px`) — no shadowing of vp.px.
         // 107-01 review fix: like the other opening symbols the door sits in the wall BODY, shifted by the reference line (0 for "center")
         const vo = wandGeometrie(w).versatz_m;
-        const mittePx = w.a.x + dx * len * 0.5 - dz * vo, pz = w.a.z + dz * len * 0.5 + dx * vo;
-        const nx = -dz, nz = dx; const door = 1.0;
-        // 108-05: the entrance through the one door helper — 1.00 m leaf centred 0.50 m before the wall middle (the old position), hinge on the
-        // inner wall face, swing to the inside (innenSeiteVon); when the view hides swings only the closed leaf line stays
-        const cxE = mittePx - dx * door / 2, czE = pz - dz * door / 2;
+        const cxE = w.a.x + dx * tuer.u - dz * vo, czE = w.a.z + dz * tuer.u + dx * vo;
+        const nx = -dz, nz = dx; const door = tuer.width, hd = door / 2;
+        // 108-05: the entrance through the one door helper — hinge on the inner wall face, swing to the inside (innenSeiteVon); when the
+        // view hides swings only the closed leaf line stays
         const PE = (/** @type {number} */ u, /** @type {number} */ q) => ({ x: cxE + dx * u + nx * q, z: czE + dz * u + nz * q });
-        if (opt?.tuerAufschlag === false) return <g stroke="#0f766e" strokeWidth="1" fill="none" style={{ pointerEvents: "none" }} data-tuer-aufschlag="aus"><line x1={X(PE(-0.5, 0).x)} y1={Z(PE(-0.5, 0).z)} x2={X(PE(0.5, 0).x)} y2={Z(PE(0.5, 0).z)} /></g>;
+        if (opt?.tuerAufschlag === false) return <g stroke="#0f766e" strokeWidth="1" fill="none" style={{ pointerEvents: "none" }} data-tuer-aufschlag="aus"><line x1={X(PE(-hd, 0).x)} y1={Z(PE(-hd, 0).z)} x2={X(PE(hd, 0).x)} y2={Z(PE(hd, 0).z)} /></g>;
         return (
-          <g style={{ pointerEvents: "none" }} data-eingang-symbol="din1356">
+          <g style={{ pointerEvents: "none" }} data-eingang-symbol="din1356" data-eingang-kante={`${w.level}:${w.edge}`} data-eingang-breite={door.toFixed(2)}>
             <TuerSymbolSvg P={PE} X={X} Z={Z} t={{ breite_m: door, dicke_m: wallThicknessM(w), anschlag: "links", aufschlag: "innen", innenSeite: innenSeiteVon(w, model?.footprint) }} look={{ stroke: "#0f766e", strokeWidth: "1" }} />
           </g>
         );
@@ -796,6 +879,13 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
         const onClick = (e) => { if (edit?.tool === "arrow" && edit.onPick) { e.stopPropagation(); edit.onPick({ type: "wall", index: w._idx }, e.shiftKey); } };
         const style = { cursor: edit?.tool === "arrow" ? "pointer" : cursor };
         const lk = look(w.status);
+        if (unterSchnitt(w)) {
+          // W-1118-08: pre-wall / shelf wall below the cut plane — view line (thin outline, no poché, no hatch), still clickable
+          const r = wallRectXZ(w);
+          return <path key={`cw${i}`} d={`M${X(r[0].x)},${Z(r[0].z)} L${X(r[1].x)},${Z(r[1].z)} L${X(r[2].x)},${Z(r[2].z)} L${X(r[3].x)},${Z(r[3].z)} Z`}
+            fill={sel ? "#99f6e4" : "#ffffff"} stroke={sel ? "#0d9488" : lk ? lk.stroke : "#334155"} strokeWidth={sel ? "1.2" : "0.5"} strokeDasharray={lk?.dash} opacity={lk?.opacity}
+            onClick={onClick} style={style} data-wand={w._idx} data-vorwand="ansicht" data-status={w.status || undefined} />;
+        }
         const tragend = sd === "nur-kern-tragend" ? tragendVon(w) : true;
         const lr = regeln ? lookEl(w, w.status, "wand", { fill: "#0f766e", stroke: "#134e4a", strokeWidth: 0.6 }) : lk;
         const regelNr = /** @type {any} */ (lr)?.regel; // index of the matching graphic rule (elementDarstellung), undefined = no rule
@@ -830,7 +920,7 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
       {/* 97-04b: hatch of S/W new-build walls (45°, 2 mm on paper at the lens scale [ASSUMED]) */}
       {show("walls") && sw && customWalls.map((w) => {
         const lk = look(w.status);
-        if (!lk?.schraffur || opt?.schraffurStatus === false) return null;
+        if (!lk?.schraffur || opt?.schraffurStatus === false || unterSchnitt(w)) return null; // W-1118-08: a view line gets no hatch
         const abst = (2 * (brille?.massstab || 100)) / 1000;
         return <g key={`sch${w._idx}`} style={{ pointerEvents: "none" }} data-schraffur={w._idx}>
           {/* 115-04: hatched in the frame the reader sees and brought back, so the hatch keeps 45° in a turned plan */}
@@ -847,6 +937,30 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
         return <path key={`wt${w.guid}`} d={d} fill={lk.fill} stroke={lk.stroke} strokeWidth={lk.strokeWidth} strokeDasharray={lk.dash} opacity={lk.opacity}
           data-werkstattwand={w.guid} data-status={w.status} style={{ pointerEvents: "none" }} />;
       })}
+
+      {/* 115-10 (D-115-44): demolition line x — x — x — crosses on the outline of every hull wall, drawn wall, workshop wall and
+          column shown with the status Abbruch, from the one helper the PDF and DXF use (abbruchLinie.js); pitch and size in mm on
+          paper at the plan's detail scale, so the screen reads like the sheet */}
+      {(() => {
+        const m = detailMassstab ?? brille?.massstab ?? 100;
+        /** @type {Array<{k: string, pts: Array<{x: number, z: number}>, lk: any}>} */
+        const umrisse = [];
+        if (show("shell") && istAbbruch(huelleStatus) && look(huelleStatus)) for (const w of walls) umrisse.push({ k: `h${w.level}:${w.edge}`, pts: wallRectXZ(w), lk: look(huelleStatus) });
+        if (show("walls")) {
+          for (const w of customWalls) if (istAbbruch(w.status) && look(w.status)) umrisse.push({ k: `c${w._idx}`, pts: wallRectXZ(w), lk: look(w.status) });
+          for (const w of werkstattWaende || []) if (w.level === level && !w.huelle && istAbbruch(w.status) && look(w.status)) umrisse.push({ k: `t${w.guid}`, pts: wallRectXZ({ ...w, thickness: w.dicke_m }), lk: look(w.status) });
+        }
+        if (show("columns")) for (const c of customCols) if (istAbbruch(c.status) && look(c.status)) {
+          const h = (c.size || 0.4) / 2;
+          umrisse.push({ k: `s${c._idx}`, pts: [{ x: c.x - h, z: c.z - h }, { x: c.x + h, z: c.z - h }, { x: c.x + h, z: c.z + h }, { x: c.x - h, z: c.z + h }], lk: look(c.status) });
+        }
+        if (!umrisse.length) return null;
+        return <g style={{ pointerEvents: "none" }} data-abbruch-linie={umrisse.length}>
+          {umrisse.map((u) => <g key={u.k} opacity={u.lk.opacity} data-abbruch={u.k}>
+            {abbruchKreuzeImMassstab(u.pts, m).map(([p, q], i) => <line key={i} x1={X(p.x)} y1={Z(p.z)} x2={X(q.x)} y2={Z(q.z)} stroke={u.lk.stroke} strokeWidth="0.5" />)}
+          </g>)}
+        </g>;
+      })()}
 
       {/* Grundriss-Bedienung part 1: wider, invisible hit area around each drawn wall (TREFFER_PX screen px beyond its outline), so a thin
           wall is still hit at a low zoom. Drawn before columns and openings — the later layers lie above, so the rank opening > column
@@ -876,6 +990,37 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
           onClick={(e) => { e.stopPropagation(); edit.onPick({ type: "column", index: c._idx }, e.shiftKey); }} />;
       })}
 
+      {/* ---- W-1118-07: Kaminschacht in jedem Geschoss, das er durchläuft — Körper geschnitten (dunkel), Züge weiß mit Kreuz ---- */}
+      {show("walls") && kaminImGeschoss(kamin, level) && (() => {
+        const g = kaminGrundriss(kamin);
+        const pfad = (/** @type {Array<{x: number, z: number}>} */ r) => r.map((p, k) => `${k ? "L" : "M"}${X(p.x)},${Z(p.z)}`).join(" ") + " Z";
+        return (
+          <g style={{ pointerEvents: "none" }} data-kamin={level}>
+            <path d={pfad(g.koerper)} fill="#57534e" stroke="#1c1917" strokeWidth="0.6" />
+            {g.zuege.map((r, k) => (
+              <g key={k} data-kamin-zug={k}>
+                <path d={pfad(r)} fill="#ffffff" stroke="#1c1917" strokeWidth="0.4" />
+                <line x1={X(r[0].x)} y1={Z(r[0].z)} x2={X(r[2].x)} y2={Z(r[2].z)} stroke="#1c1917" strokeWidth="0.3" />
+                <line x1={X(r[1].x)} y1={Z(r[1].z)} x2={X(r[3].x)} y2={Z(r[3].z)} stroke="#1c1917" strokeWidth="0.3" />
+              </g>
+            ))}
+          </g>
+        );
+      })()}
+
+      {/* ---- W-1118-24: Lichtschacht vor dem Kellerfenster — Schachtwände geschnitten (U-Form), Rost als Striche ---- */}
+      {show("openings") && (lichtschaechte || []).filter((k) => k.level === level).map((k, i) => {
+        const g = lichtschachtGrundriss(k);
+        const pfad = (/** @type {Array<{x: number, z: number}>} */ r) => r.map((p, j) => `${j ? "L" : "M"}${X(p.x)},${Z(p.z)}`).join(" ") + " Z";
+        return (
+          <g key={`ls${i}`} style={{ pointerEvents: "none" }} data-lichtschacht={k.level} data-rost={k.rost}>
+            <path d={pfad(g.innen)} fill="#ffffff" stroke="#1c1917" strokeWidth="0.3" />
+            {g.rost.map(([p, q], j) => <line key={j} x1={X(p.x)} y1={Z(p.z)} x2={X(q.x)} y2={Z(q.z)} stroke="#57534e" strokeWidth="0.25" />)}
+            <path d={pfad(g.koerper)} fill="#a8a29e" stroke="#1c1917" strokeWidth="0.5" />
+          </g>
+        );
+      })}
+
       {/* ---- Hüllwand-Öffnungen (platziert) als Symbol ---- */}
       {show("openings") && (envOpenings || []).filter((e) => e.level === level).map((e, i) => {
         const w = walls.find((x) => x.edge === e.edge); if (!w) return null;
@@ -890,11 +1035,19 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
         const ohneF = e.kind === "oeffnung";
         const gewaehlt = ohneF && edit?.selected?.type === "opening" && edit.selected.scope === "env" && edit.selected.index === e._idx;
         const onPickEnv = ohneF ? (/** @type {any} */ ev) => { if (edit?.tool === "arrow" && edit.onPick) { ev.stopPropagation(); edit.onPick({ type: "opening", index: e._idx, scope: "env" }, ev.shiftKey); } } : undefined;
+        if (istDurchgang(e, oeffnungsMasse(e))) {
+          return (
+            <g key={`env${i}`} style={{ cursor: edit?.tool === "arrow" ? "pointer" : cursor }} onClick={onPickEnv} data-huell-oeffnung={e._idx}>
+              {durchgangSvg((u, q) => ({ x: cxm + dx * u + nx * q, z: czm + dz * u + nz * q }), { breite_m: hw * 2, dicke_m: wallThicknessM(w), hoehe_m: oeffnungsMasse(e).h, wandHoehe_m: w.height }, gewaehlt)}
+            </g>
+          );
+        }
         return (
           <g key={`env${i}`} style={ohneF ? { cursor: edit?.tool === "arrow" ? "pointer" : cursor } : { pointerEvents: "none" }} onClick={onPickEnv} data-huell-oeffnung={ohneF ? e._idx : undefined}>
             <path d={`M${X(ax + nx * hh)},${Z(az + nz * hh)} L${X(bx + nx * hh)},${Z(bz + nz * hh)} L${X(bx - nx * hh)},${Z(bz - nz * hh)} L${X(ax - nx * hh)},${Z(az - nz * hh)} Z`}
               fill={e.kind === "door" ? "#fef3c7" : e.kind === "oeffnung" ? "#ffffff" : "#dbeafe"} stroke={gewaehlt ? "#0d9488" : "#60a5fa"} strokeWidth={gewaehlt ? "1.4" : "0.6"} strokeDasharray={e.kind === "oeffnung" && opt?.durchbruchSymbol !== false ? "2 2" : undefined} />
             {(e.kind === "oeffnung" ? opt?.durchbruchSymbol !== false : e.kind === "door" ? false : opt?.fensterSymbol !== false) && <line x1={X(ax)} y1={Z(az)} x2={X(bx)} y2={Z(bz)} stroke="#3b82f6" strokeWidth="0.9" />}
+            {opt?.fensterSymbol !== false && festSymbol(e, oeffnungsMasse(e), fallhoeheVon(e, w, hw * 2, eu), ax, az, bx, bz, nx, nz)}
             {/* 108-05: hull doors get the DIN 1356-1 symbol (before: rectangle only); sliding doors keep the plain line */}
             {e.kind === "door" && opt?.tuerAufschlag !== false && e.typeId !== "sliding" && (
               <TuerSymbolSvg P={(u, q) => ({ x: cxm + dx * u + nx * q, z: czm + dz * u + nz * q })} X={X} Z={Z}
@@ -925,6 +1078,16 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
         // Grundriss-Bedienung part 1: invisible hit band around the opening (TREFFER_PX screen px), part of the group so its click picks it
         const treffer = edit?.tool === "arrow" ? <path d={`M${X(ax + nx * hh)},${Z(az + nz * hh)} L${X(bx + nx * hh)},${Z(bz + nz * hh)} L${X(bx - nx * hh)},${Z(bz - nz * hh)} L${X(ax - nx * hh)},${Z(az - nz * hh)} Z`}
           fill="none" stroke="transparent" strokeWidth={px(2 * TREFFER_PX)} strokeLinejoin="round" pointerEvents="stroke" data-oeffnung-treffer={cw._idx} /> : null;
+        if (istDurchgang(cw, ty)) {
+          // W-1118-09: passage — white gap, reveals solid, lintel dashed (durchgangSvg); the hit band keeps it clickable
+          return (
+            <g key={`cop${i}`} onClick={onClick} style={style} data-oeffnung={cw._idx}>
+              {treffer}
+              {durchgangSvg((u, q) => ({ x: cxm + dx * u + nx * q, z: czm + dz * u + nz * q }), { breite_m: ty.w, dicke_m: wallThicknessM(w), hoehe_m: ty.h, wandHoehe_m: w.oberkante_bezug === "geschoss" ? undefined : w.height }, sel)}
+              {handle}
+            </g>
+          );
+        }
         if (cw.kind === "door" && opt?.tuerAufschlag !== false && cw.typeId !== "sliding") {
           // 108-05: DIN 1356-1 symbol from the one helper — hinge on the wall face of the swing side, anschlag/aufschlag from the record
           // (defaults links/innen = the old picture's side), swing as a polyline (no arc flag that a mirrored axis could flip). The opening cut
@@ -945,6 +1108,7 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
             <path d={`M${X(ax + nx * hh)},${Z(az + nz * hh)} L${X(bx + nx * hh)},${Z(bz + nz * hh)} L${X(bx - nx * hh)},${Z(bz - nz * hh)} L${X(ax - nx * hh)},${Z(az - nz * hh)} Z`}
               fill={cw.kind === "oeffnung" ? "#ffffff" : cw.kind === "door" ? "#fef3c7" : "#dbeafe"} stroke={sel ? "#0d9488" : "#60a5fa"} strokeWidth={sel ? "1.2" : "0.6"} strokeDasharray={cw.kind === "oeffnung" && opt?.durchbruchSymbol !== false ? "2 2" : undefined} />
             {(cw.kind === "oeffnung" ? opt?.durchbruchSymbol !== false : cw.kind === "door" ? false : opt?.fensterSymbol !== false) && <line x1={X(ax)} y1={Z(az)} x2={X(bx)} y2={Z(bz)} stroke="#3b82f6" strokeWidth="0.9" />}
+            {opt?.fensterSymbol !== false && festSymbol(cw, ty, fallhoeheVon(cw, w, ty.w, cu), ax, az, bx, bz, nx, nz)}
             {handle}
           </g>
         );
@@ -1029,6 +1193,51 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
           })}
         </g>
       )}
+      {/* 115-08 (W-1115-08): section lines A-A / B-B after DIN 1356-1 at their stored position — thin dash-dot line, heavy end strokes,
+          arrows in the view direction, the letter at both ends (the geometry of the sheet: schnittRahmen.schnittLinieFormen). With
+          `onSchnittLinien` the line is dragged across (clamped inside the footprint, 5 cm grid) and a click on a letter turns the view
+          round; the section, its sheet, the plan set and the tracing underlay read the same stored field. Sizes in screen px. */}
+      {schnittLinien && show("schnittlinien") && /** @type {Array<"x"|"z">} */ (["x", "z"]).map((ax) => {
+        const R = schnittRahmenAus(ax, schnittLinien);
+        const f = schnittLinieFormen(R, fp, { ende_m: px(12) / SCALE, pfeil_m: px(14) / SCALE, ueberstand_m: Math.max(1, px(26) / SCALE) });
+        if (!f) return null;
+        const aktiv = !!onSchnittLinien && edit?.tool === "arrow"; // only with the selection tool (a drawing tool keeps its clicks)
+        const pfad = (/** @type {Array<{x: number, z: number}>} */ pts, zu = false) => pts.map((p, k) => `${k ? "L" : "M"}${X(p.x)},${Z(p.z)}`).join(" ") + (zu ? " Z" : "");
+        const umkehren = (/** @type {any} */ e) => {
+          e.stopPropagation();
+          if (!aktiv) return;
+          edit?.onGriffStart?.(); // one undo step
+          onSchnittLinien(schnittLinieSetzen(schnittLinien, ax, { umgekehrt: !R.umgekehrt }));
+          edit?.onGriffEnde?.();
+        };
+        return (
+          <g key={`sl${ax}`} data-schnittlinie={ax} data-lage={R.lage_m.toFixed(2)} data-umgekehrt={R.umgekehrt ? "1" : "0"} className="text-foreground">
+            <path d={pfad(f.linie)} fill="none" className="stroke-foreground" strokeWidth={px(0.8)} strokeDasharray={`${px(9)} ${px(3)} ${px(1.5)} ${px(3)}`} style={{ pointerEvents: "none" }} />
+            {f.enden.map((e, k) => <path key={`e${k}`} d={pfad(e)} fill="none" className="stroke-foreground" strokeWidth={px(2.6)} style={{ pointerEvents: "none" }} />)}
+            {f.pfeile.map((p, k) => (
+              <g key={`p${k}`} style={{ pointerEvents: "none" }}>
+                <path d={pfad(p.slice(0, 2))} fill="none" className="stroke-foreground" strokeWidth={px(1.2)} />
+                <path d={pfad(p.slice(2, 5), true)} className="fill-foreground stroke-foreground" strokeWidth={px(0.5)} />
+              </g>
+            ))}
+            {aktiv && (
+              <path d={pfad(f.linie)} fill="none" stroke="transparent" strokeWidth={px(10)} style={{ cursor: "move" }} data-testid={`schnittlinie-${ax}`}
+                onPointerDown={(e) => { if (e.button === 0) startDrag(e, { kind: "schnitt", achse: ax }); }}>
+                <title>{`${t("Schnitt")} ${f.name}: ${t("ziehen zum Verschieben")}`}</title>
+              </path>
+            )}
+            {f.texte.map((tx, k) => (
+              <text key={`t${k}`} x={X(tx.p.x)} y={Z(tx.p.z) + px(4)} textAnchor="middle" fontSize={px(12)} fontWeight="700" className="fill-foreground"
+                transform={aufrecht(X(tx.p.x), Z(tx.p.z))} style={aktiv ? { cursor: "pointer" } : { pointerEvents: "none" }}
+                data-testid={aktiv && k === 0 ? `schnittlinie-umkehren-${ax}` : undefined}
+                onMouseDown={aktiv ? (e) => e.stopPropagation() : undefined} onClick={aktiv ? umkehren : undefined}>
+                {aktiv && <title>{t("Blickrichtung umkehren")}</title>}
+                {tx.text}
+              </text>
+            ))}
+          </g>
+        );
+      })}
       {/* Markierungsrahmen (Gummiband): blau = umschließend, grün-gestrichelt = berührend */}
       {marquee && (() => {
         const x = Math.min(X(marquee.x0), X(marquee.x1)), y = Math.min(Z(marquee.z0), Z(marquee.z1));
@@ -1076,19 +1285,22 @@ function Grundriss({ model, level, edit, layerVis, envOpenings, customZones, cus
 }
 
 // =====================  SCHNITT (z = 0)  ===================================
-function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH = 460, brille = null, huelleStatus = null, sw = false, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null, vordaecher = null, geschosse = null }) {
+function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH = 460, brille = null, huelleStatus = null, sw = false, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null, vordaecher = null, gauben = null, geschosse = null, autoFenster = null, customStairs = null, kamin = null, oeffnungen = null, lichtschaechte = null, schnittLinie = null }) {
   // 97-04b: the cut hull walls take the status look of the lens (null = today's hatch).
   const lk = planDarstellung(brille, huelleStatus, { sw });
   const { t } = useI18n();
   // 108-01: section B-B (`achse` "z") turns the model so everything below keeps cutting at z = 0 (referenz.modellImSchnitt); "x" or
   // none = the model itself. `dach` (globalesDach of the studio) adds the cut roof plate along the same line: its underside is the
   // roof surface, its top the IFC plate thickness above it (dachSchnittLinie). Without `dach` the output is the same as before.
-  const model = modellImSchnitt(modellRoh, achse);
-  const dachUnten = dach ? dachSchnittLinie(dach, achse === "z" ? "z" : "x", 0) : null;
-  const dachOben = dachUnten ? dachSchnittLinie(dach, achse === "z" ? "z" : "x", 0, { dicke_m: GLOBAL_DACH_DICKE_M }) : null;
+  // 115-08 (W-1115-08): ONE section frame for everything below — axis plus the stored position / view direction (schnittRahmen.js, the
+  // frame of the sheet vektorPlan.schnittGrafik); without `schnittLinie` the standard frame = the section of before
+  const R = schnittRahmen(achse === "z" ? "z" : "x", schnittLinie);
+  const model = modellImSchnitt(modellRoh, R);
+  const dachUnten = dach ? dachSchnittLinieImRahmen(dach, R) : null;
+  const dachOben = dachUnten ? dachSchnittLinieImRahmen(dach, R, { dicke_m: GLOBAL_DACH_DICKE_M }) : null;
   // user finding 15.11.2026 ("im Schnitt ist das Dach nicht zu sehen"): the roof faces behind the cut in elevation (a section along the
   // ridge shows only a strip of the cut plate), and a cut wall reaches up to the roof underside where the roof lies above it (gable wall)
-  const dachAnsicht = dach ? dachAnsichtImSchnitt(dach, achse === "z" ? "z" : "x") : [];
+  const dachAnsicht = dach ? dachAnsichtImSchnitt(dach, R) : [];
   // (with a parapet the walls keep ending at the eaves, where the parapet stands — review 108-01)
   const wandOK = (/** @type {{von_m: number, bis_m: number}} */ w) => (show("attika") && (model.parapetHeight || 0) > 0 ? globaleTraufhoehe_m(model) : wandOberkanteUnterDach(dachUnten, w.von_m, w.bis_m, globaleTraufhoehe_m(model)));
   const L = layerVis || {};
@@ -1168,7 +1380,8 @@ function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH
   const vSichtbar = schnittGruppenNachStruktur(vSchnitt, model.walls, ansicht?.strukturdarstellung);
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: maxSvgH }}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: maxSvgH }}
+      data-schnitt-lage={R.standard ? undefined : R.lage_m.toFixed(2)} data-schnitt-umgekehrt={R.umgekehrt ? "1" : undefined}>
       <rect x="0" y="0" width={W} height={H} fill="#f8fafc" />
       {!glMassgebend && <line x1="0" y1={Y(0)} x2={W} y2={Y(0)} stroke="#94a3b8" strokeWidth="1.5" />}
       {!glMassgebend && <rect x="0" y={Y(0)} width={W} height={H - Y(0)} fill="#eef2f4" />}
@@ -1200,6 +1413,18 @@ function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH
           )}
         </g>
       ))}
+      {/* 2.3 (108-13b): dormers in the section — the one projection of @core (gaubeImSchnitt), the same as the sheet: cut faces as heavy
+          lines (front vertical, dormer roof along its slope), the rest in elevation. Raw model like the canopies (dach = globalesDach) */}
+      {show("attika") && dach && (gauben || []).map((g, i) => {
+        const s = gaubeImSchnitt(gaubeBerechnen(g, modellRoh, dach, geschosse ?? undefined), R);
+        if (!s.geschnitten.length && !s.ansicht.length) return null;
+        return (
+          <g key={`gs${i}`} data-gaube-schnitt={g._idx} data-geschnitten={s.geschnitten.length ? "1" : "0"}>
+            {s.ansicht.map((a, k) => <path key={`a${k}`} d={a.ring.map((q, j) => `${j ? "L" : "M"}${X(q.s_m)},${Y(q.h_m)}`).join(" ") + " Z"} fill={a.teil === "fenster" ? "#dbeafe" : "none"} stroke="#64748b" strokeWidth="0.6" />)}
+            {s.geschnitten.map((c, k) => <line key={`c${k}`} x1={X(c.punkte[0].s_m)} y1={Y(c.punkte[0].h_m)} x2={X(c.punkte[1].s_m)} y2={Y(c.punkte[1].h_m)} stroke="#1e293b" strokeWidth="1.6" data-gaube-teil={c.teil} />)}
+          </g>
+        );
+      })}
       {show("shell") && model.slabs.map((s, i) => {
         const lage = deckenLage(s, undefined, "huelle");
         // 108-02: the collar-beam floor is clipped to the roof — drawn only where its outline crosses the section line
@@ -1215,11 +1440,35 @@ function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH
       {/* W-1118-29 follow-up: canopies in the section — the one projection of @core (vordachImSchnitt), the same as the sheet
           (vektorPlan.schnittGrafik); cut parts solid outline (brackets filled), the rest in elevation. Raw model: the canopy hangs on
           an edge of the unturned footprint */}
-      {show("shell") && (vordaecher || []).flatMap((v, i) => vordachImSchnitt(vordachBerechnen(v, modellRoh, geschosse ?? undefined), achse).map((b, k) => (
+      {show("shell") && (vordaecher || []).flatMap((v, i) => vordachImSchnitt(vordachBerechnen(v, modellRoh, geschosse ?? undefined), R).map((b, k) => (
         <rect key={`vd${i}-${k}`} x={X(b.s_von_m)} y={Y(b.h_oben_m)} width={(b.s_bis_m - b.s_von_m) * SCALE} height={Math.max(0.6, (b.h_oben_m - b.h_unten_m) * SCALE)}
           fill={b.geschnitten && b.teil === "konsole" ? "#64748b" : b.teil === "platte" ? "#bae6fd" : "none"} stroke={b.geschnitten ? "#0c4a6e" : "#64748b"}
           strokeWidth={b.geschnitten ? "0.8" : "0.5"} data-vordach-schnitt={b.teil} data-geschnitten={b.geschnitten ? "1" : "0"} />
       )))}
+      {/* W-1118-07: the chimney shaft from its lowest storey through the roof — cut: hatched body with the open flues; else in elevation */}
+      {show("shell") && (() => {
+        const ks = kaminImSchnitt(kamin, R);
+        if (!ks) return null;
+        return (
+          <g data-kamin-schnitt={ks.geschnitten ? "1" : "0"}>
+            <rect x={X(ks.s_von_m)} y={Y(ks.h_oben_m)} width={(ks.s_bis_m - ks.s_von_m) * SCALE} height={(ks.h_oben_m - ks.h_unten_m) * SCALE}
+              fill={ks.geschnitten ? "url(#hatch)" : "#e7e5e4"} stroke={ks.geschnitten ? "#1e293b" : "#78716c"} strokeWidth={ks.geschnitten ? "0.6" : "0.5"} />
+            {ks.zuege.map((z, k) => <rect key={k} x={X(z.s_von_m)} y={Y(ks.h_oben_m)} width={(z.s_bis_m - z.s_von_m) * SCALE} height={(ks.h_oben_m - ks.h_unten_m) * SCALE} fill="#ffffff" stroke="#1e293b" strokeWidth="0.3" data-kamin-zug={k} />)}
+          </g>
+        );
+      })()}
+      {/* W-1118-24: light wells the section line crosses — cut walls and floor plate hatched, the clear well open, grating on top */}
+      {show("shell") && (lichtschaechte || []).map((k, i) => {
+        const ls = lichtschachtImSchnitt(k, R);
+        if (!ls) return null;
+        return (
+          <g key={`lss${i}`} data-lichtschacht-schnitt={k.level}>
+            <rect x={X(ls.aussen.s_von_m)} y={Y(ls.oben_m)} width={(ls.aussen.s_bis_m - ls.aussen.s_von_m) * SCALE} height={(ls.oben_m - ls.h_unten_m) * SCALE} fill="url(#hatch)" stroke="#1e293b" strokeWidth="0.5" />
+            {ls.innen && <rect x={X(ls.innen.s_von_m)} y={Y(ls.oben_m)} width={(ls.innen.s_bis_m - ls.innen.s_von_m) * SCALE} height={(ls.oben_m - ls.boden_m) * SCALE} fill="#ffffff" stroke="#1e293b" strokeWidth="0.3" />}
+            {ls.innen && <line x1={X(ls.innen.s_von_m)} y1={Y(ls.oben_m)} x2={X(ls.innen.s_bis_m)} y2={Y(ls.oben_m)} stroke="#1e293b" strokeWidth="1.2" strokeDasharray="1.5 1" data-lichtschacht-rost="1" />}
+          </g>
+        );
+      })}
       {show("shell") && vSichtbar.map((f, i) => (
         <path key={`vs${i}`} d={f.ringe.map((/** @type {Array<{x: number, h: number}>} */ r) => r.map((p, k) => `${k ? "L" : "M"}${X(p.x)},${Y(p.h)}`).join(" ") + " Z").join(" ")} fillRule="evenodd"
           fill={lk ? (lk.leer ? "none" : lk.fill) : f.color || "url(#hatch)"} stroke={lk ? lk.stroke : "#1e293b"} strokeWidth="0.4" data-schnittschicht={`${f.schluessel}:${f.schicht}`} data-verschneidung={f.quelle} />
@@ -1243,16 +1492,27 @@ function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH
       {paraH > 0 && sideWalls.map((sw, i) => (
         <rect key={`pa${i}`} x={X(sw.von_m)} y={Y(attikaOK)} width={sw.dicke_m * SCALE} height={paraH * SCALE} fill="url(#hatch)" stroke="#1e293b" strokeWidth="0.6" />
       ))}
-      {show("openings") && model.storeys.map((st) => {
+      {/* 108-04: every opening of the back wall from the one hull list (placed and rule openings, entrance, real sizes; 124-10 transom) —
+          the projection the sheet uses too (oeffnungenImSchnitt). Without the list: the rule windows alone, as before */}
+      {show("openings") && !Array.isArray(oeffnungen) && model.storeys.map((st) => {
+        // without the list: the rule windows of autoEnvOpenings in the markup of before (byte-identical for callers without the studio)
         const back = model.walls.find((w) => w.level === st.level);
         if (!back) return null;
-        return windowsAlong(back).map((win, k) => {
-          const cxm = back.a.x + (back.b.x - back.a.x) * win.t;
+        const wins = autoEnvOpenings(modellRoh?.walls || [], { autoFenster, entrance: { enabled: false } }, []).filter((o) => o.level === back.level && o.edge === back.edge);
+        return wins.map((win, k) => {
+          const cxm = back.a.x + (back.b.x - back.a.x) * ((k + 0.5) / wins.length);
           if (cxm < bb.minX || cxm > bb.maxX) return null;
-          const sill = st.elevation + AUTO_WINDOW.sill, top = sill + AUTO_WINDOW.height;
-          return <rect key={`fw${st.level}-${k}`} x={X(cxm) - 0.7 * SCALE} y={Y(top)} width={1.4 * SCALE} height={(top - sill) * SCALE} fill="#dbeafe" stroke="#60a5fa" strokeWidth="0.6" />;
+          const sill = st.elevation + win.sill, top = sill + win.height;
+          return <rect key={`fw${st.level}-${k}`} x={X(cxm) - (win.width / 2) * SCALE} y={Y(top)} width={win.width * SCALE} height={(top - sill) * SCALE} fill="#dbeafe" stroke="#60a5fa" strokeWidth="0.6" />;
         });
       })}
+      {show("openings") && Array.isArray(oeffnungen) && oeffnungenImSchnitt(model, oeffnungen, bb.minX, bb.maxX).map((o, k) => (
+        <g key={`fw${o.level}-${k}`} data-schnitt-oeffnung={o.kind} data-quelle={o.quelle}>
+          <rect x={X(o.von_m)} y={Y(o.oben_m)} width={(o.bis_m - o.von_m) * SCALE} height={(o.oben_m - o.unten_m) * SCALE}
+            fill={o.kind === "door" ? "#fef3c7" : o.kind === "oeffnung" ? "#ffffff" : "#dbeafe"} stroke="#60a5fa" strokeWidth="0.6" />
+          {o.riegel_h_m != null && <line x1={X(o.von_m)} y1={Y(o.riegel_h_m)} x2={X(o.bis_m)} y2={Y(o.riegel_h_m)} stroke="#334155" strokeWidth="1.2" data-riegel={o.riegel_h_m.toFixed(2)} />}
+        </g>
+      ))}
       {show("labels") && model.storeys.map((st) => (
         <line key={`lvl${st.level}`} x1={X(bb.minX) - 6} y1={Y(st.elevation)} x2={X(bb.maxX)} y2={Y(st.elevation)} stroke="#cbd5e1" strokeWidth="0.5" strokeDasharray="3 3" />
       ))}
@@ -1269,6 +1529,20 @@ function Schnitt({ model: modellRoh, storeyHeight, layerVis, unit = "m", maxSvgH
           </g>
         );
       })}
+      {/* 115-13 part 2 / 108-07: stairs in the section — the one projection of @core (treppenImSchnitt), the same as the sheet: cut treads
+          filled, seen treads as outlines, handrails as fine lines. Raw model: the slabs give each stair its floor (124-39). Drawn after the
+          slabs and the back-wall windows, so a window behind does not cover the stair */}
+      {show("walls") && (customStairs || []).length > 0 && (() => {
+        const ts = treppenImSchnitt(customStairs, modellRoh, geschosse, R);
+        const pfad = (/** @type {Array<{s_m: number, h_m: number}>} */ r, zu = true) => r.map((q, j) => `${j ? "L" : "M"}${X(q.s_m)},${Y(q.h_m)}`).join(" ") + (zu ? " Z" : "");
+        return (
+          <g data-treppe-schnitt={ts.geschnitten.length ? "geschnitten" : "ansicht"}>
+            {ts.ansicht.map((f, k) => <path key={`ta${k}`} d={pfad(f.ring)} fill="none" stroke="#64748b" strokeWidth="0.6" />)}
+            {ts.geschnitten.map((f, k) => <path key={`tg${k}`} d={pfad(f.ring)} fill="#475569" stroke="#1e293b" strokeWidth="0.4" data-treppe-teil={f.treppe} />)}
+            {ts.handlauf.map((l, k) => <path key={`th${k}`} d={pfad(l.punkte, false)} fill="none" stroke="#334155" strokeWidth="0.8" data-handlauf={l.treppe} />)}
+          </g>
+        );
+      })()}
       {show("dimensions") && <>
         {/* 115-02: height chains right of the building, from the inside out: detail (108-02 knee wall = top of the structural slab under
             the top storey up to the eaves; parapet), storey heights, overall heights. Numbers above the line; a piece too short for
@@ -1395,6 +1669,10 @@ function PlanDrehGruppe({ transform, grad, children }) {
  * @property {Array<object>|null} [customStairs]  108-06: stairs (symbol in this storey and the one above)
  * @property {Array<object>|null} [gauben]        108-13: dormers (outline in the top storey)
  * @property {Array<object>|null} [vordaecher]    W-1118-29: canopies (outline in their storey)
+ * @property {import("@core/lib/bauteil/kamin.js").KaminElement|null} [kamin]  W-1118-07: chimney shaft (plan of every storey it passes, section)
+ * @property {Array<import("@core/lib/bauteil/lichtschacht.js").LichtschachtKoerper>|null} [lichtschaechte]  W-1118-24: built light wells (plan of their storey, section)
+ * @property {number} [schnittHoehe]  W-1118-08: cut height above the storey floor in m (default 1.10)
+ * @property {Map<number, {fenster: import("@core/lib/bauteil/fensterNachweis.js").FensterNachweis}>|null} [raumNachweise]  W-1118-26: proof per zone _idx
  * @property {any} [geschosse]                     storey table for the stair heights
  * @property {string} [unit] Längeneinheit (m | cm | mm)
  * @property {boolean} [fuellen] 75-16: viewBox folgt der Fläche (Füllmodus)
@@ -1413,8 +1691,15 @@ function PlanDrehGruppe({ transform, grad, children }) {
  * @property {{bestand?: Array<{s_m: number, h_m: number}>|null, neu?: Array<{s_m: number, h_m: number}>|null, annahme?: boolean}|null} [gelaendeSchnitt]
  *   108-10: terrain profiles along the section line (m along the line, m relative to ±0,00) — existing ground dashed, new ground solid;
  *   annahme = the existing ground comes from the public elevation model. Without it the flat ground line at ±0,00 as before.
+ * @property {{aus?: boolean, kanten?: Record<string, boolean>}|null} [autoFenster] 108-04 (part): stored switch of the rule windows (null = the rule of before)
+ * @property {Array<any>|null} [autoOpenings] 108-04: the rule openings of the studio (autoEnvOpenings, the list of 3D and IFC) — plan symbols,
+ *   dimension chains and the entrance read it; null = computed from the same inputs (regelOeffnungenFuerPlan)
+ * @property {Array<any>|null} [huellOeffnungen] 108-04: all resolved hull openings (huellOeffnungen.huellOeffnungenListe) — the section
+ *   shows those of the back wall; null = the rule windows alone, as before
+ * @property {((o: any, w: any, breite_m: number, u: number) => number|null)|null} [fallhoeheFn] 124-10 × 108-10b: fall height in m in front
+ *   of an opening (terrain); null = the wall bottom above ±0.00
  * @property {object|null} [eingang] 108-01: the effective automatic entrance (autoOpenings.entranceOpening) or null when it is off
- *   (D-EFH-04); undefined = drawn as before
+ *   (D-EFH-04); undefined = the default entrance (108-04: drawn at its entranceCfg position and width)
  * @property {Array<{x: number, z: number}>|null} [baufeldUmriss] 108-01: building envelope of the site planning in model metres,
  *   drawn dashed with the label "Baufeld"; null = nothing
  * @property {boolean} [baufeldMittig] 108-01 review: the envelope has no position reference to the model (no footprint area, or an
@@ -1425,6 +1710,10 @@ function PlanDrehGruppe({ transform, grad, children }) {
  * @property {number} [drehung] 115-04: rotation of the FLOOR PLAN on the screen in degrees counter-clockwise as seen (0 | 90 | 180 |
  *   270; other values are rounded to a quarter turn) — display only, the model and every reported point stay in model metres; the
  *   section is never turned. 0 / absent = the plan as before
+ * @property {import("@core/lib/bauteil/schnittRahmen.js").SchnittLinienFeld|null} [schnittLinien] 115-08: stored section lines (plan: drawn
+ *   after DIN 1356-1; section: cut at the line of `achse`); null = no lines, the section through the origin
+ * @property {((feld: import("@core/lib/bauteil/schnittRahmen.js").SchnittLinienFeld) => void)|null} [onSchnittLinien] 115-08: the field
+ *   after a drag / turn of a plan line; null = the lines are drawn only
  */
 
 /**
@@ -1473,12 +1762,24 @@ function PlanDrehGruppe({ transform, grad, children }) {
  *   angeklickt/gezogen; im Edit-Modus ohne Wirkung (dort liefert `edit` die
  *   Elemente). Quelle für Fachplaner: usePlanModel(project).customWalls usw.
  *
+ * @param kamin 2.8 (W-1118-07): chimney element (bauteil/kamin.js kaminElement) — drawn in every storey it passes and in the
+ *   section; null = none (every other caller unchanged).
+ * @param schnittHoehe 2.8 (W-1118-08): cut height of the plan above the storey floor in m (default PLAN_SCHNITTHOEHE_M 1.10); a
+ *   drawn wall ending below it is drawn as a view line.
+ * @param raumNachweise 2.8 (W-1118-26): Map zone _idx → {fenster: FensterNachweis} — a shortfall of the window area is shown in
+ *   the room stamp; null = nothing shown.
+ * @param schnittLinien 115-08 (W-1115-08): stored section lines (model field `schnittLinien`, bauteil/schnittRahmen.js). Plan: A-A and
+ *   B-B drawn after DIN 1356-1 at their position; section: cut at the position of the line of `achse`. null = no lines in the plan, the
+ *   section through the origin (every other caller unchanged).
+ * @param onSchnittLinien 115-08: (feld) => void — with it the plan lines can be dragged across and their view turned round (the studio
+ *   stores the new field); without it they are drawn only.
+ *
  * Hinweis für Overlay-Autoren: rein dekorative Overlay-Elemente sollten selbst
  * pointer-events:none setzen, sonst schlucken sie Klicks auf Plan-Elemente
  * darunter; interaktive Overlay-Elemente (z.B. Sketch-Handles) dürfen Events
  * bewusst behalten.
  */
-export default function BimPlan2D({ model, mode, level = 0, storeyHeight = 3, edit, layerVis, envOpenings, customZones, customSlabs, customRoofs, unit = "m", focus, readOnly = false, overlay, overlayBounds, height = 520, elements, massstab = null, fuellen = false, brille = null, huelleStatus = null, sw = false, werkstattWaende = null, schichtFlaechen = null, schnittFlaechen = null, ansicht = null, detailMassstab = null, dach = null, achse = null, gelaendeSchnitt = null, eingang = undefined, baufeldUmriss = null, baufeldMittig = false, customStairs = null, gauben = null, vordaecher = null, geschosse = null, drehung = 0 }) {
+export default function BimPlan2D({ model, mode, level = 0, storeyHeight = 3, edit, layerVis, envOpenings, customZones, customSlabs, customRoofs, unit = "m", focus, readOnly = false, overlay, overlayBounds, height = 520, elements, massstab = null, fuellen = false, brille = null, huelleStatus = null, sw = false, werkstattWaende = null, schichtFlaechen = null, schnittFlaechen = null, ansicht = null, detailMassstab = null, dach = null, achse = null, gelaendeSchnitt = null, eingang = undefined, autoFenster = null, autoOpenings = null, huellOeffnungen = null, fallhoeheFn = null, baufeldUmriss = null, baufeldMittig = false, customStairs = null, gauben = null, vordaecher = null, geschosse = null, drehung = 0, kamin = null, schnittHoehe = undefined, raumNachweise = null, lichtschaechte = null, schnittLinien = null, onSchnittLinien = null }) {
   // 107-13: clamped between the lowest (basement) and the highest storey of the model; the old clamp only bounded the top by the
   // list LENGTH, which is wrong once basements are appended to the list. A model WITHOUT basements keeps the old behaviour for a
   // negative level (planEbene: no clamp downwards) - callers such as WohnungsFokus pass the level of a cellar zone (−1) and draw its
@@ -1495,8 +1796,8 @@ export default function BimPlan2D({ model, mode, level = 0, storeyHeight = 3, ed
   return (
     <div className="w-full bg-slate-50 flex items-center justify-center overflow-hidden" style={{ height }} data-bim-plan2d>
       {mode === "schnitt"
-        ? <Schnitt model={model} storeyHeight={storeyHeight} layerVis={layerVis} unit={unit} maxSvgH={maxSvgH} brille={brille} huelleStatus={huelleStatus} sw={sw} schnittFlaechen={schnittFlaechen} ansicht={ansicht} dach={dach} achse={achse} gelaende={gelaendeSchnitt} vordaecher={vordaecher} geschosse={geschosse} />
-        : <Grundriss model={model} level={lvl} edit={editEff} layerVis={layerVis} envOpenings={envOpenings} customZones={customZones} customSlabs={customSlabs} customRoofs={customRoofs} unit={unit} focus={focus} overlay={overlay} overlayBounds={overlayBounds} maxSvgH={maxSvgH} readOnly={readOnly} massstab={massstab} fuellen={fuellen} brille={brille} huelleStatus={huelleStatus} sw={sw} werkstattWaende={werkstattWaende} schichtFlaechen={schichtFlaechen} ansicht={ansicht} detailMassstab={detailMassstab} eingang={eingang} baufeldUmriss={baufeldUmriss} baufeldMittig={baufeldMittig} customStairs={customStairs} gauben={gauben} vordaecher={vordaecher} geschosse={geschosse} dach={dach} drehung={drehung} />}
+        ? <Schnitt autoFenster={autoFenster} oeffnungen={huellOeffnungen} model={model} storeyHeight={storeyHeight} layerVis={layerVis} unit={unit} maxSvgH={maxSvgH} brille={brille} huelleStatus={huelleStatus} sw={sw} schnittFlaechen={schnittFlaechen} ansicht={ansicht} dach={dach} achse={achse} gelaende={gelaendeSchnitt} vordaecher={vordaecher} gauben={gauben} geschosse={geschosse} customStairs={customStairs} kamin={kamin} lichtschaechte={lichtschaechte} schnittLinie={schnittLinien ? schnittLinieAus(schnittLinien, achse) : null} />
+        : <Grundriss autoFenster={autoFenster} autoOpenings={autoOpenings} fallhoeheFn={fallhoeheFn} model={model} level={lvl} edit={editEff} layerVis={layerVis} envOpenings={envOpenings} customZones={customZones} customSlabs={customSlabs} customRoofs={customRoofs} unit={unit} focus={focus} overlay={overlay} overlayBounds={overlayBounds} maxSvgH={maxSvgH} readOnly={readOnly} massstab={massstab} fuellen={fuellen} brille={brille} huelleStatus={huelleStatus} sw={sw} werkstattWaende={werkstattWaende} schichtFlaechen={schichtFlaechen} ansicht={ansicht} detailMassstab={detailMassstab} eingang={eingang} baufeldUmriss={baufeldUmriss} baufeldMittig={baufeldMittig} customStairs={customStairs} gauben={gauben} vordaecher={vordaecher} geschosse={geschosse} dach={dach} drehung={drehung} kamin={kamin} schnittHoehe={schnittHoehe} raumNachweise={raumNachweise} lichtschaechte={lichtschaechte} schnittLinien={schnittLinien} onSchnittLinien={readOnly ? null : onSchnittLinien} />}
     </div>
   );
 }

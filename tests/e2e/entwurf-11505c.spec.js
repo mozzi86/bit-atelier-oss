@@ -28,6 +28,8 @@
 //      in the page and in the browser, back in the designer (palette again, no reload) the wall is there, "Speichern" stores it
 //  20. a download (IFC export) is no leaving; an in-app link (sidebar) asks: "Abbrechen" stays on the page, "Als Entwurf behalten" follows the link, nothing written; closing
 //      the tab with unsaved changes raises the browser's leave question (beforeunload); clean, it does not
+//  21. (115-05d) a tab switch keeps the drawing undo
+//  22. (115-05d) 100 changes through window.bitApi → 99 undo steps, the oldest change stays
 import { test, expect } from "@playwright/test";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 
@@ -674,6 +676,50 @@ test.describe("115-05c Entwurfsmodus: erst „Speichern“ übernimmt", () => {
       expect((await page.evaluate(() => /** @type {any} */ (window).bitApi.wiederholen())).ok).toBe(true);
       await expect.poll(() => xs(page), { timeout: 10000 }).toEqual([0, 40]);
       expect(gx(await gespeichert(request, p.id)), "nothing stored without Speichern").toEqual([0]);
+      expect(warn).toEqual([]);
+    } finally { await aufraeumen(request, p.id); }
+  });
+
+  // 115-05d (C-1): 99 undo steps in the browser - 100 changes through the drawing agent, 99 of them come back, the oldest stays
+  test("22. 100 Änderungen über window.bitApi → 99-mal Rückgängig (115-05d)", async ({ page, request }) => {
+    const NAME = "E2E Entwurf 11505c Zweiundzwanzig";
+    let p = { id: null, bmId: null };
+    try {
+      const warn = wache(page);
+      p = await projektMitModell(request, NAME, { customWalls: [wand(1, 0, 0)] });
+      await studioOeffnen(page, NAME);
+      // 100 parallel walls of 6 m, 2 m apart (metres), each one write = one undo step
+      const ok = await page.evaluate(async () => {
+        let n = 0;
+        for (let i = 0; i < 100; i += 1) {
+          const r = await /** @type {any} */ (window).bitApi.wand({ a: { x: 20, z: 2 * i + 2 }, b: { x: 26, z: 2 * i + 2 }, level: 0 });
+          if (r?.ok !== false) n += 1;
+          // one macrotask between the commands, as separate agent requests have: 100 flushSync writes in one microtask chain hit
+          // React's nested-update limit (finding B-11505d-01, BEFUNDE-115-05d.md - outside this plan)
+          await new Promise((res) => setTimeout(res, 0));
+        }
+        return n;
+      });
+      expect(ok).toBe(100);
+      const anzahl = async () => (await studioModell(page)).customWalls.length;
+      await expect.poll(anzahl, { timeout: 20000 }).toBe(101);
+      // bitApi.rueckgaengig answers {ok: true} also when there is nothing to undo (nachSchreiben) - the wall count is the measure
+      /** @param {number} n */
+      const rueckgaengig = (n) => page.evaluate(async (nn) => {
+        for (let i = 0; i < nn; i += 1) {
+          await /** @type {any} */ (window).bitApi.rueckgaengig();
+          await new Promise((res) => setTimeout(res, 0)); // see above (B-11505d-01)
+        }
+      }, n);
+      await rueckgaengig(98);
+      await expect.poll(anzahl, { timeout: 20000 }).toBe(3);
+      await rueckgaengig(1);
+      // after 99 undos: the stored wall and the first drawn one (its step fell out of the 99)
+      await expect.poll(anzahl, { timeout: 20000 }).toBe(2);
+      await rueckgaengig(1);
+      await page.waitForTimeout(500);
+      expect(await anzahl(), "a 100th undo has nothing left").toBe(2);
+      await expect(status(page)).toHaveAttribute("data-sauber", "0");
       expect(warn).toEqual([]);
     } finally { await aufraeumen(request, p.id); }
   });

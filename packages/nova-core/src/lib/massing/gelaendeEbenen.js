@@ -16,11 +16,14 @@
 // Pure module, no DOM, no three.js.
 import { hoeheAn, leeresGelaende } from "./gelaende.js";
 import { ERSATZ_PX_MITTE } from "./lage.js";
+import { punkteDerArt, rasterAusPunkten } from "./gelaendeEcken.js"; // W-1118-23: heights typed in per building corner
+import { istSchnittRahmen } from "../bauteil/schnittRahmen.js"; // 115-08: moved / turned-round section
 
 /** @typedef {import("./gelaende.js").Gelaende} Gelaende */
 /** @typedef {{x: number, z: number}} PktXZ  model point in m */
-/** @typedef {"aufnahme"|"hoehenmodell"} BestandQuelle  aufnahme = kept in the sandbox (survey, import, by hand); hoehenmodell = public elevation model */
-/** @typedef {{bestand: Gelaende|null, neu: Gelaende|null, quelleBestand: BestandQuelle|null, bezugNHN_m: number|null, bezugQuelle?: "bauaufnahme"|"regel"}} GelaendeEbenen  bezugQuelle: where ±0,00 of the elevation model comes from */
+/** @typedef {"aufnahme"|"ecken"|"hoehenmodell"} BestandQuelle  aufnahme = kept in the sandbox (survey, import, by hand); ecken = heights typed in per building corner (gelaende_layer, W-1118-23); hoehenmodell = public elevation model */
+/** @typedef {"sandkasten"|"ecken"} NeuQuelle  sandkasten = modelled in the Massing sandbox; ecken = typed in per building corner */
+/** @typedef {{bestand: Gelaende|null, neu: Gelaende|null, quelleBestand: BestandQuelle|null, quelleNeu?: NeuQuelle|null, bezugNHN_m: number|null, bezugQuelle?: "bauaufnahme"|"regel"}} GelaendeEbenen  bezugQuelle: where ±0,00 of the elevation model comes from */
 
 /**
  * Tints of the earthworks marks in a section: cut in the yellow-orange of "Abbruch", fill in the red of "Neubau" — the status colours
@@ -110,25 +113,34 @@ function imPolygon(/** @type {PktXZ[]} */ poly, /** @type {PktXZ} */ p) {
  * Existing ground: `massing.gelaendeBestand` when kept in the sandbox, else the elevation model shifted so that its highest point
  * under the footprint lies on ±0,00. New ground: `massing.gelaende` (the modelled terrain); without one there is no new layer —
  * the ground stays as it is.
- * @param {{massing?: any, demGrid?: number[][]|null, patch_m?: number, umriss?: PktXZ[]|null, lageSite?: {x: number, y: number}|null, okffNHN_m?: number|null}} q
+ * W-1118-23: heights typed in per building corner (`punkte` = the stored `gelaende_layer`, gelaendeEcken.js) give a layer where the
+ * sandbox has none: order per layer = sandbox raster > typed corner points > (existing ground only) elevation model. [ASSUMED] the
+ * sandbox wins because it is the detailed model of the whole site; the panel shows the corner heights it gives and says so.
+ * @param {{massing?: any, demGrid?: number[][]|null, patch_m?: number, umriss?: PktXZ[]|null, lageSite?: {x: number, y: number}|null, okffNHN_m?: number|null, punkte?: any}} q
  *   okffNHN_m = surveyed level of the ground floor (±0,00) in m above sea level; with it the elevation model is placed exactly,
  *   patch_m default 200 m; lageSite = site point of the model origin when the layer stores no `bezug` (a layer without bodies never
  *   wrote one): the position of the body on the site (massing/lage.js startLageSite). Without both the rasters stay at the site origin.
  * @returns {GelaendeEbenen} bezugNHN_m = level of ±0,00 above sea level when the existing ground comes from the elevation model
  */
-export function gelaendeEbenen({ massing = null, demGrid = null, patch_m = 200, umriss = null, lageSite = null, okffNHN_m = null } = {}) {
+export function gelaendeEbenen({ massing = null, demGrid = null, patch_m = 200, umriss = null, lageSite = null, okffNHN_m = null, punkte = null } = {}) {
   const punkt = (/** @type {any} */ q) => (q && Number.isFinite(Number(q.x)) && Number.isFinite(Number(q.y)) ? { x: Number(q.x), y: Number(q.y) } : null);
   const bz = punkt(massing?.bezug) || punkt(lageSite) || { x: 0, y: 0 };
   const imModell = (/** @type {any} */ g) => (rasterGueltig(g) ? { nx: g.nx, ny: g.ny, zelle: g.zelle, x0: g.x0 - bz.x, y0: g.y0 - bz.y, h: g.h.map(Number) } : null);
-  const neu = imModell(massing?.gelaende);
+  const sandNeu = imModell(massing?.gelaende);
+  const eckNeu = sandNeu ? null : rasterAusPunkten(punkteDerArt(punkte, "neu"), umriss);
+  const neu = sandNeu || eckNeu;
+  /** @type {NeuQuelle|null} */
+  const quelleNeu = sandNeu ? "sandkasten" : eckNeu ? "ecken" : null;
   const aufnahme = imModell(massing?.gelaendeBestand);
-  if (aufnahme) return { bestand: aufnahme, neu, quelleBestand: "aufnahme", bezugNHN_m: null };
+  if (aufnahme) return { bestand: aufnahme, neu, quelleBestand: "aufnahme", quelleNeu, bezugNHN_m: null };
+  const eckBestand = rasterAusPunkten(punkteDerArt(punkte, "bestand"), umriss);
+  if (eckBestand) return { bestand: eckBestand, neu, quelleBestand: "ecken", quelleNeu, bezugNHN_m: null };
   const dem = demGrid ? demAlsRaster(demGrid, patch_m) : null;
-  if (!dem) return { bestand: null, neu, quelleBestand: null, bezugNHN_m: null };
+  if (!dem) return { bestand: null, neu, quelleBestand: null, quelleNeu, bezugNHN_m: null };
   // the surveyed level of the ground floor above sea level (building survey) replaces the rule "highest point under the footprint"
   const gemessen = okffNHN_m != null && Number.isFinite(Number(okffNHN_m));
   const bezug = gemessen ? Number(okffNHN_m) : hoechsterPunktUnter(dem, umriss);
-  return { bestand: { ...dem, h: dem.h.map((v) => v - bezug) }, neu, quelleBestand: "hoehenmodell", bezugNHN_m: r2(bezug), bezugQuelle: gemessen ? "bauaufnahme" : "regel" };
+  return { bestand: { ...dem, h: dem.h.map((v) => v - bezug) }, neu, quelleBestand: "hoehenmodell", quelleNeu, bezugNHN_m: r2(bezug), bezugQuelle: gemessen ? "bauaufnahme" : "regel" };
 }
 
 /**
@@ -159,14 +171,31 @@ export function erdmassenZwischen(bestand, neu) {
  * the studio (referenz.js modellImSchnitt). Sampled at the raster's own cell crossings (exact for a bilinear raster along an
  * axis-parallel line) and at both ends.
  * @param {Gelaende|null} g raster in model metres
- * @param {"x"|"z"|null|undefined} achse section axis
+ * 115-08: `achse` may be the frame of a moved / turned-round section (schnittRahmen.js) — the line at its stored position, s in its
+ * direction (von_m / bis_m are positions s of that frame).
+ * @param {"x"|"z"|null|undefined|import("../bauteil/schnittRahmen.js").SchnittRahmen} achse section axis or frame
  * @param {number} von_m start along the section line, m @param {number} bis_m end, m
  * @returns {Array<{s_m: number, h_m: number}>} position along the line and height relative to ±0,00; empty without a raster
  */
 export function gelaendeProfil(g, achse, von_m, bis_m) {
   if (!rasterGueltig(g) || !(bis_m > von_m)) return [];
+  if (istSchnittRahmen(achse) && !achse.standard) {
+    // the plan interval of the line, sampled like the standard line, then read in the frame's s (sorted again for a turned-round view)
+    const R = achse;
+    const p0 = R.punkt(von_m), p1 = R.punkt(bis_m);
+    const B = R.achse === "z";
+    const v0 = Math.min(B ? p0.z : p0.x, B ? p1.z : p1.x), v1 = Math.max(B ? p0.z : p0.x, B ? p1.z : p1.x);
+    const r = /** @type {Gelaende} */ (g);
+    const ursprung = B ? r.y0 : r.x0, anzahl = B ? r.ny : r.nx;
+    /** @type {number[]} */
+    const vs = [v0];
+    for (let i = 0; i < anzahl; i += 1) { const v = ursprung + i * r.zelle; if (v > v0 + 1e-9 && v < v1 - 1e-9) vs.push(v); }
+    vs.push(v1);
+    return vs.map((v) => { const p = B ? { x: R.lage_m, z: v } : { x: v, z: R.lage_m }; return { s_m: r2(R.s(p)), h_m: r2(hoeheBei(r, p)) }; })
+      .sort((a, b) => a.s_m - b.s_m);
+  }
   const r = /** @type {Gelaende} */ (g);
-  const entlangZ = achse === "z";
+  const entlangZ = (istSchnittRahmen(achse) ? achse.achse : achse) === "z";
   const ursprung = entlangZ ? r.y0 : r.x0, anzahl = entlangZ ? r.ny : r.nx;
   /** @type {number[]} */
   const s = [von_m];

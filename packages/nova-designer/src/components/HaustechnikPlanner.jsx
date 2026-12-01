@@ -26,6 +26,12 @@ import TgaNetzEditor from "./TgaNetzEditor";
 // Phase 63-03: drainage sub-tab (ENTW-01…05) — its own layer, its own cards.
 import EntwaesserungPlanner from "./EntwaesserungPlanner";
 import { schmutzwasser } from "@designer/lib/entwaesserung";
+import { useProject } from "@core/lib/ProjectContext";
+import { usePlanModel } from "@designer/lib/usePlanModel";
+import { fussbodenheizungUebersicht, FBH_VORLAUF_C } from "@core/lib/bauteil/fussbodenheizung.js"; // W-1118-12
+import { englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_BEFUNDE_124 } from "@core/lib/i18nTeile/befunde-124.js"; // W-1118-12: lazy part of phase 124
+englischErgaenzen(EN_BEFUNDE_124);
 
 const de = (n) => Math.round(Number(n) || 0).toLocaleString("de-DE");
 const de1 = (n) => (Number(n) || 0).toLocaleString("de-DE", { maximumFractionDigits: 1 });
@@ -38,6 +44,10 @@ export default function HaustechnikPlanner({ complexData = null } = {}) {
   // Geometrie READ-only aus der gemeinsamen Quelle — nie duplizieren, nie zurückschreiben.
   const store = useBuildingProgram();
   const pm = programMetrics(store);
+  // W-1118-12: the rooms of the BIM studio with their attribute "Fußbodenheizung" (read-only, the stored record)
+  const { project } = useProject();
+  const plan = usePlanModel(project?.id);
+  const fbh = useMemo(() => fussbodenheizungUebersicht(plan.customZones), [plan.customZones]);
 
   // WE-Näherung aus NGF (im Projekt etabliert: max(1, round(ngf/75))).
   const weDefault = Math.max(1, Math.round(pm.ngf / 75)) || 1;
@@ -215,6 +225,13 @@ export default function HaustechnikPlanner({ complexData = null } = {}) {
               </div>
               {istWP && (
                 <NumberField label="Jahresarbeitszahl (JAZ)" value={jaz} step={0.1} min={0} onChange={(v) => { setJaz(v); setJazDirty(true); }} />
+              )}
+              {/* W-1118-12: underfloor heating per room from the BIM studio (room attribute); only shown once a room states it */}
+              {(fbh.mit > 0 || fbh.ohne > 0) && (
+                <div className="col-span-2 text-xs text-muted-foreground" data-testid="haustechnik-fbh">
+                  {t("Fußbodenheizung: {{n}} Räume, {{a}} m² ({{p}} % der Raumfläche) — Vorlauf ca. {{v}} °C").replace("{{n}}", String(fbh.mit)).replace("{{a}}", de1(fbh.flaeche_mit_m2)).replace("{{p}}", de(fbh.anteil * 100)).replace("{{v}}", String(FBH_VORLAUF_C))}
+                  {fbh.offen > 0 ? ` · ${t("{{n}} Räume ohne Angabe").replace("{{n}}", String(fbh.offen))}` : ""}
+                </div>
               )}
               <div className="col-span-2 text-xs text-slate-500">
                 GEG §71: 65 % erneuerbare Energien beim Heizungstausch — Hinweis, kein Nachweis.

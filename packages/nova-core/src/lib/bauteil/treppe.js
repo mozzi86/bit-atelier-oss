@@ -8,7 +8,8 @@
 //   plan (0 = +x, 90 = +z, counter-clockwise seen from above as the plan draws it), `steigungen` / `auftritt_m` override the rule.
 //   This file computes the straight single flight ("gerade", also a record without `art`). 115-13: `art: "podest_u"` is the two-flight
 //   stair with intermediate landing and stairwell eye — its geometry lives in treppeU.js; here only mitTreppenLoechern branches on it,
-//   every other function of this file stays the straight flight (callers branch with istUTreppe first).
+//   every other function of this file stays the straight flight (callers branch with istUTreppe first). 115-13 part 2: `art:
+//   "gewendelt_viertel"` is the quarter-turn winder stair (treppeW.js), branched the same way (istWTreppe).
 //
 // Rules ([ASSUMED] until the norm check, D-EFH-08 — every deviation is a WARNING, never a block: the liability stays with the planner):
 //  - number of risers n = round(storey height / 0.175 m) (target riser 17.5 cm), at least 2
@@ -21,10 +22,12 @@
 // Out: treppeBerechnen (steps, outline, walking line, warnings), treppenLoch (the opening polygon), mitTreppenLoechern (hull slabs with
 //      `oeffnungen_abgeleitet`), treppeKoerper (step boxes for 3D and IFC).
 
-import { geschosshoehe, elevationOf, deckenLage } from "./hoehen.js";
+import { geschosshoehe } from "./hoehen.js";
 import { lochInDecke } from "./oeffnungen.js";
-import { SOLL_STEIGUNG_M, SCHRITTMASS_M, KOPFHOEHE_MIN_M, STANDARD_BREITE_M, LAUFPLATTE_M, r3, regelWarnungen, treppenTextAus, deckeUeber, kopfLochBeginn } from "./treppeRegeln.js";
+import { SOLL_STEIGUNG_M, SCHRITTMASS_M, KOPFHOEHE_MIN_M, STANDARD_BREITE_M, LAUFPLATTE_M, r3, regelWarnungen, treppenTextAus, kopfLochBeginn, treppenBezug } from "./treppeRegeln.js";
 import { istUTreppe, treppeUBerechnen, treppeULoch } from "./treppeU.js";
+import { istWTreppe, treppeWBerechnen, treppeWLoch } from "./treppeW.js";
+import { gelaenderWarnungen } from "./treppeGelaender.js";
 
 // 115-13: the rule values live in treppeRegeln.js (shared with the two-flight stair, treppeU.js); re-exported unchanged here so every
 // importer of treppe.js keeps working. See treppeRegeln.js for the [ASSUMED] markers and the norm sources.
@@ -105,7 +108,8 @@ export function treppeBerechnen(t, hoehe_m) {
   }
   const schritt = 2 * s + a;
   // `warn`, never `fail`: the values are [ASSUMED] placeholders of DIN 18065 and the planner decides (D-EFH-08) — treppeRegeln.js
-  const warnungen = regelWarnungen(s, a, b);
+  // 115-13 part 2: railing checks (treppeGelaender.js) — none without railing fields, so stored stairs keep their warnings
+  const warnungen = [...regelWarnungen(s, a, b), ...gelaenderWarnungen(t)];
   return {
     // exact values (no rounding) — every consumer derives from them; only the plan label rounds (treppenText)
     n, s_m: s, a_m: a, schrittmass_m: schritt, laufLaenge_m: lauf, hoehe_m: h, richtung: dir, quer, umriss, stufen,
@@ -155,7 +159,8 @@ export function treppenLoch(t, erg, uk_m, opt = {}) {
  * @param {import("./hoehen.js").Geschosse} [gs]
  * 115-13: a two-flight stair (istUTreppe) gets its opening from treppeULoch (an L-shaped hexagon over landing, eye and upper flight);
  * its `flaeche_m2` is the polygon area, its `ergebnis` the treppeUBerechnen result. Straight flights are computed exactly as before.
- * @returns {{model: any, loecher: Array<{level: number, id: string, points: PktXZ[], flaeche_m2: number, treppe: Treppe, ergebnis: TreppenErgebnis|import("./treppeU.js").TreppeUErgebnis, loch: NonNullable<ReturnType<typeof treppenLoch>>}>}}
+ * 115-13 part 2: a winder stair (istWTreppe) gets its opening from treppeWLoch (L-shaped, treppeW.js).
+ * @returns {{model: any, loecher: Array<{level: number, id: string, points: PktXZ[], flaeche_m2: number, treppe: Treppe, ergebnis: TreppenErgebnis|import("./treppeU.js").TreppeUErgebnis|import("./treppeW.js").TreppeWErgebnis, loch: NonNullable<ReturnType<typeof treppenLoch>>}>}}
  */
 export function mitTreppenLoechern(model, customStairs, gs) {
   const treppen = Array.isArray(customStairs) ? customStairs.filter((t) => t && t.start) : [];
@@ -166,12 +171,15 @@ export function mitTreppenLoechern(model, customStairs, gs) {
   const loecher = [];
   for (const t of treppen) {
     const lvl = Math.round(Number(t.level) || 0);
-    const decke = deckeUeber(model, lvl, gs);
-    if (!decke) continue;
-    const uk = deckenLage(decke, gs, "huelle").unterkante_m - elevationOf(lvl, gs);
-    const u = istUTreppe(t);
-    const erg = u ? treppeUBerechnen(t, geschosshoehe(lvl, gs)) : treppeBerechnen(t, geschosshoehe(lvl, gs));
-    const loch = u ? treppeULoch(t, /** @type {import("./treppeU.js").TreppeUErgebnis} */ (erg), uk) : treppenLoch(t, /** @type {TreppenErgebnis} */ (erg), uk);
+    // 124-39 (B-115-13-2): the slab underside above the FINISHED FLOOR the stair stands on (top of the slab below), not above the storey
+    // level — the hull slab lies on the level, so the old reference gave every stair a 0.25 m lower floor (treppeRegeln.treppenBezug)
+    const bezug = treppenBezug(model, lvl, gs);
+    if (bezug.uk_m == null) continue;
+    const decke = /** @type {any} */ (bezug.decke), uk = bezug.uk_m;
+    const u = istUTreppe(t), w = istWTreppe(t);
+    const erg = u ? treppeUBerechnen(t, geschosshoehe(lvl, gs)) : w ? treppeWBerechnen(t, geschosshoehe(lvl, gs)) : treppeBerechnen(t, geschosshoehe(lvl, gs));
+    const loch = u ? treppeULoch(t, /** @type {import("./treppeU.js").TreppeUErgebnis} */ (erg), uk)
+      : w ? treppeWLoch(t, /** @type {import("./treppeW.js").TreppeWErgebnis} */ (erg), uk) : treppenLoch(t, /** @type {TreppenErgebnis} */ (erg), uk);
     if (!loch || !lochInDecke(loch.points, decke.polygon)) continue;
     const id = `treppe-${t._idx ?? loecher.length + 1}`;
     if (!jeDecke.has(decke)) jeDecke.set(decke, []);

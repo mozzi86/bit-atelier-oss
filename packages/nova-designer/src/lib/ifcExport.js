@@ -49,14 +49,24 @@ import { materialById } from "@core/lib/bauteil/materialien.js";
 import { aufbauVon } from "@core/lib/bauteil/aufbauten.js";
 import { KATALOG_PRAEFIX, katalogTyp, katalogTypGuid, katalogBaustoff, ladeKatalog } from "@core/lib/bauteil/katalog/index.js"; // 114-02
 import { oeffnungsMasse, oeffnungPasst, oeffnungMitte_m, wirtVon, ankerFuerWand, istOeffnungOhneFuellung, durchbruchImWirt, durchbruchTiefe, schlitzImKoerper, DURCHBRUCH_TIEFE_OHNE_WIRT_M } from "@core/lib/bauteil/oeffnungen.js";
+import { festverglasungUnten, verglasungVon, verglasungGesetzt } from "@core/lib/bauteil/verglasung.js"; // 124-10: fixed lower glazing; 124-11: glazing values
+import { hoeheBei } from "@core/lib/massing/gelaendeEbenen.js"; // 124-10 × 108-10b: terrain for the fall height
+import { fallhoeheVorOeffnung } from "@core/lib/massing/gelaendePruefung.js";
 import { durchbruchSteckbriefe } from "@core/lib/bauteil/durchbruchSteckbrief.js";
 import { istBodenplatte, huellPlattenId, huellwandDaten, untersterLevel, globaleTraufhoehe_m } from "@core/lib/bauteil/ebenen.js";
 import { elevationOf, unterkante, wandHoehe, stuetzenHoehe, raumHoehe, geschosshoehe, deckenLage, dachNeigung_grad, geschosseAus, FLACHDACH_BIS_GRAD, DECKEN_STANDARD } from "@core/lib/bauteil/hoehen.js";
 import { dachBerechnen, dachVonDachelement, globalerDachAnstieg_m, globalesDach } from "@core/lib/bauteil/dachGeometrie.js";
 import { treppeBerechnen, treppeKoerper, mitTreppenLoechern } from "@core/lib/bauteil/treppe.js"; // 108-06: IfcStair/IfcStairFlight, derived slab openings
 import { istUTreppe, treppeUBerechnen, treppeUKoerper } from "@core/lib/bauteil/treppeU.js"; // 115-13: two-flight stair with landing
+import { istWTreppe, treppeWBerechnen, treppeWKoerper } from "@core/lib/bauteil/treppeW.js"; // 115-13 part 2: winder stair
+import { treppenBezug } from "@core/lib/bauteil/treppeRegeln.js"; // 124-39: the floor a stair stands on
+import { gelaenderLinien } from "@core/lib/bauteil/treppeGelaender.js"; // 115-13 part 2: railings (IfcRailing)
 import { gaubeBerechnen } from "@core/lib/bauteil/gauben.js"; // 108-13: dormers on the global roof
+import { huellMaterial, gaubeMaterial, rahmenMaterial } from "@core/lib/bauteil/materialZuweisung.js"; // 115-06: material assignment of the model
+import { baustoff } from "@core/lib/bauteil/erscheinung.js"; // 115-06: catalogue name of an assigned material
 import { vordachBerechnen } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopies on a hull wall
+import { kaminGrundriss } from "@core/lib/bauteil/kamin.js"; // W-1118-07: chimney shaft (IfcChimney)
+import { lichtschachtGrundriss } from "@core/lib/bauteil/lichtschacht.js"; // W-1118-24: light well (IfcBuildingElementProxy)
 import { mitGiebelProfilen, mitWandProfilen } from "@core/lib/bauteil/giebel.js"; // 108-03: hull walls up to the roof contour, drawn attic walls cut at the roof (with dachGlobal)
 import { dachImRahmen, wandProfilUnterDach } from "@core/lib/bauteil/seoAnalytik.js";
 import { grenzWaende, nettoFlaeche_m2, raeumeMitNetto, polyAreaXZ } from "@core/lib/bauteil/raeume.js";
@@ -162,7 +172,7 @@ const TYPEN_9 = new Set(["IfcWall", "IfcSlab", "IfcColumn", "IfcBeam", "IfcRoof"
  *   customSlabs?: Array<object>, customRoofs?: Array<object>, customStairs?: Array<any>, gauben?: Array<any>, vordaecher?: Array<any>, storeyHeight?: number, geschosse?: Array<{level: number, name?: string, hoehe_m: number}>|null, projectName?: string,
  *   timestamp?: number, onWarn?: ((msg: string, art?: string, daten?: Record<string, any>) => void)|null, netz?: object|null, werkstatt?: any, dachGlobal?: {form: string, neigung_grad?: number}|null, seo?: {waende: Map<string, any[]>}|null,
  *   steckbrief?: {projektId?: string|number|null, schichtdetails?: boolean}|null, tragwerk?: object|null, bauteilAttribute?: object|null, massing?: object|null, gelaende?: {bestand?: any, neu?: any, quelleBestand?: string|null, erdmassen?: {abtrag_m3: number, auftrag_m3: number}|null}|null, durchbrueche?: Array<object>|null, instanzTypen?: boolean,
- *   verschneidung?: {jeSchluessel: Map<string, Array<{umrisse: Array<Array<{x: number, z: number}>>}>>, decken?: Map<number, {kerne: boolean, waende: string[]}>|null}|null, raumGrenzen?: boolean }} [opts]
+ *   verschneidung?: {jeSchluessel: Map<string, Array<{umrisse: Array<Array<{x: number, z: number}>>}>>, decken?: Map<number, {kerne: boolean, waende: string[]}>|null}|null, raumGrenzen?: boolean, verglasung?: {ug?: number, uw?: number, g?: number}|null, kamin?: import("@core/lib/bauteil/kamin.js").KaminElement|null, lichtschaechte?: Array<import("@core/lib/bauteil/lichtschacht.js").LichtschachtKoerper>|null, materialZuweisung?: {layer?: any, huelle_erscheinung?: string|null}|null }} [opts]
  *   netz (Phase 41): TGA-Netz (`netz_layer`) — je Kante ein IfcPipe-/Duct-/CableSegment mit
  *   Polylinien-Achse; ohne Netz ist die Datei byte-identisch zu vorher.
  *   werkstatt (89-03): `werkstattBauteile(...)` of @core — interior walls as IfcWall, doors as
@@ -216,14 +226,33 @@ const TYPEN_9 = new Set(["IfcWall", "IfcSlab", "IfcColumn", "IfcBeam", "IfcRoof"
  *   that the terrain subtraction is not in the file (the basement walls and slabs of 107-13 are).
  *   raumGrenzen (107-11, D-BK-13): IfcRelSpaceBoundary between every space and the walls that bound it (raeume.js grenzWaende) plus
  *   Qto_SpaceBaseQuantities (GrossFloorArea, NetFloorArea in m²) per space; absent/false = byte-identical.
+ *   verglasung (124-11): the project default glazing `{ug?, uw?, g?}` (model field `verglasung`); every window whose glazing was set
+ *   (here or on the window: `ug`, `u_wert`, `g`) gets Pset_BIT_Verglasung (Ug, Uw in W/(m²·K), g, origin of each); absent and no window
+ *   value = byte-identical.
+ *   kamin (W-1118-07): the chimney element of @core/lib/bauteil/kamin.js (kaminElement) → one IfcChimney with its flues as voids of the
+ *   extruded profile, contained in its lowest storey, Pset_BIT_Kamin (sizes in m); absent = byte-identical.
+ *   lichtschaechte (W-1118-24): built light wells (lichtschacht.lichtschachtKoerper) → one IfcBuildingElementProxy each (ObjectType
+ *   "Lichtschacht", three walls + floor plate), contained in the storey of its window, Pset_BIT_Lichtschacht; absent = byte-identical.
  * @returns {string} STEP-Text
  */
-export function exportIFC(modelRoh, { customWalls = [], customColumns = [], customWindows = [], envOpenings = [], autoOpenings = [], customZones = [], customSlabs = [], customRoofs = [], customStairs = [], gauben = [], vordaecher = [], storeyHeight = 3, geschosse = null, projectName = "BIT-Atelier", timestamp = 0, onWarn = null, netz = null, werkstatt = null, steckbrief: sbOpt = null, tragwerk = null, bauteilAttribute = null, massing = null, durchbrueche = null, instanzTypen = false, verschneidung = null, dachGlobal = null, seo = null, raumGrenzen = false, gelaende = null } = {}) {
+export function exportIFC(modelRoh, { customWalls = [], customColumns = [], customWindows = [], envOpenings = [], autoOpenings = [], customZones = [], customSlabs = [], customRoofs = [], customStairs = [], gauben = [], vordaecher = [], storeyHeight = 3, geschosse = null, projectName = "BIT-Atelier", timestamp = 0, onWarn = null, netz = null, werkstatt = null, steckbrief: sbOpt = null, tragwerk = null, bauteilAttribute = null, massing = null, durchbrueche = null, instanzTypen = false, verschneidung = null, dachGlobal = null, seo = null, raumGrenzen = false, gelaende = null, verglasung = null, materialZuweisung = null, kamin = null, lichtschaechte = null } = {}) {
   // 97-02: workshop walls/doors carry the attribute table's decisions (status, KG, trade …).
   if (werkstatt && bauteilAttribute) werkstatt = werkstattMitAttributen(werkstatt, bauteilAttribute);
   // 107-02: storey source — the programme's storey table when it has one, else one height for all storeys (the old behaviour).
   const gs = geschosseAus({ geschosse, storeyHeight });
   const rows = []; let nid = 0; let gid = 1;
+  // 115-06 (W-1115-06): material assignment of the building model (option materialZuweisung = {layer: material_layer, huelle_erscheinung});
+  // collected while the elements are written, associated after the IfcMaterial registry exists (section "materials"). Without the option
+  // nothing is collected and the file stays byte-identical.
+  const mzLayer = materialZuweisung ? materialZuweisung.layer : null;
+  /** @type {Array<{ref: string, teile: Array<[string, string, string]>}>} element → [constituent name, catalogue key, category] */
+  const mzListe = [];
+  const mzMerken = (/** @type {string} */ ref, /** @type {Array<[string, string|null, string]>} */ teile) => {
+    const gut = /** @type {Array<[string, string, string]>} */ (teile.filter((t) => !!t[1]));
+    if (materialZuweisung && gut.length) mzListe.push({ ref, teile: gut });
+  };
+  /** catalogue name of an assigned material (the key when the catalogue does not know it) @param {string} k */
+  const mzName = (k) => baustoff(k)?.name || k;
   // Warnings are declared first because the storey lookup below uses them (const → no use before the declaration).
   const warn = (/** @type {string} */ msg, /** @type {string} */ art = undefined, /** @type {Record<string, any>} */ daten = undefined) => { if (typeof onWarn === "function") onWarn(msg, art, daten); };
   // 108-03: with the global roof in the file (dachGlobal) the hull walls of the top storey carry their roof profile (gable up to the ridge,
@@ -231,6 +260,13 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
   const model = dachGlobal && dachGlobal.form && dachGlobal.form !== "flach"
     ? mitGiebelProfilen(modelRoh, globalesDach(modelRoh, dachGlobal.form, Number(dachGlobal.neigung_grad), geschosse)).model
     : modelRoh;
+  // 124-10 × 108-10b: fall height of a fixed lower glazing from the governing terrain in front of the wall (new ground, else existing —
+  // the rasters of the option `gelaende`, as the studio reads them); without terrain or for an inner wall the wall bottom above ±0,00
+  const gelaendeRaster = gelaende ? (gelaende.neu || gelaende.bestand || null) : null;
+  const fallhoeheIfc = (/** @type {any} */ w, /** @type {number} */ u, /** @type {number} */ breite_m) => {
+    const r = gelaendeRaster ? fallhoeheVorOeffnung({ a: w.a, b: w.b, u, breite_m, boden_m: w.elev, umriss: model.footprint, hoeheFn: (p) => hoeheBei(gelaendeRaster, p) }) : null;
+    return r ? r.fallhoehe_m : w.elev;
+  };
   // args = Attributliste OHNE äußere Klammern (Listen-Attribute klammern selbst).
   const E = (type, args) => { const id = ++nid; rows.push(`#${id}=${type}(${args});`); return `#${id}`; };
   const G = () => `'${guid(gid++)}'`;
@@ -537,6 +573,11 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
       ? E("IFCWALL", `${wandGuid},$,${S(wSb.label)},$,$,${pl},${shape(solid)},$,.${wPre || wSb.ifc.typ}.`)
       : E("IFCWALL", `${wandGuid},$,${w.name ? S(w.name) : "'Wand'"},$,$,${pl},${shape(solid)},$,.${wPre || "STANDARD"}.`);
     contain(w.level, wall);
+    if (materialZuweisung && w.key.startsWith("env:")) {
+      const k = Number(w.level) < 0 ? huellMaterial(mzLayer, "sockel") : huellMaterial(mzLayer, "fassade", { huelle_erscheinung: materialZuweisung.huelle_erscheinung });
+      // 115-06: the wall's material is its layer set (data sheet); the assigned outer surface is a property, never a second association
+      if (k) pset(wall, "Pset_BIT_Oberflaeche", [["Aussenoberflaeche", mzName(k)], ["Material_Schluessel", k], ["Rolle", Number(w.level) < 0 ? "Sockel" : "Fassade"]]);
+    }
     // Layer-set usage of a typed wall: AXIS2 (local Y of the wall placement = plan normal n), NEGATIVE, offset +th/2 — the same values as
     // the usage of the data-sheet layer sets below (checked 114-02, see there); the placement sits on the body centre line.
     if (wKat) katalogMerken(wKat, wall, "AXIS2", w.th / 2);
@@ -571,6 +612,31 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
     contain(c.level || 0, col);
     if (cSb) datenblatt(col, cSb, [["Querschnitt", s]]);
   });
+
+  // ---- W-1118-07: Kaminschacht ----
+  // One IfcChimney (IFC4) from the lower edge of its first storey to the mouth above the ridge, contained in that storey. The profile
+  // is the body rectangle with the flues as inner rings (IfcArbitraryProfileDefWithVoids), so the shaft is hollow in the file as in
+  // plan and section. Pset_BIT_Kamin carries the sizes in m. Without `kamin` nothing is written (byte-identical to before).
+  if (kamin) {
+    const g = kaminGrundriss(kamin);
+    const solid = polySolid(g.koerper, kamin.oberkante_m - kamin.unterkante_m, g.zuege);
+    const km = E("IFCCHIMNEY", `${G()},$,${S("Kamin")},$,$,${placement(0, 0, kamin.unterkante_m)},${shape(solid)},$,.NOTDEFINED.`);
+    contain(kamin.von_level, km);
+    pset(km, "Pset_BIT_Kamin", [["Zuege", { ifc: "IFCINTEGER", wert: kamin.zuege }], ["Zug_m", kamin.zug_m], ["Breite_m", kamin.b_m], ["Tiefe_m", kamin.t_m], ["UeberFirst_m", kamin.ueber_first_m]]);
+  }
+
+  // ---- W-1118-24: Lichtschacht vor dem Kellerfenster ----
+  // IFC4 has no class for a light well; one IfcBuildingElementProxy (.ELEMENT., ObjectType "Lichtschacht") per well [ASSUMED: the usual
+  // exchange of a prefabricated shaft], body = the U-shaped walls from the underside of the floor plate up to the grating plus the floor
+  // plate under the clear well. Stable GUID from the key of its opening; Pset_BIT_Lichtschacht carries the sizes and heights in m.
+  for (const ls of Array.isArray(lichtschaechte) ? lichtschaechte : []) {
+    const g = lichtschachtGrundriss(ls);
+    const unten = ls.boden_m - ls.wand_m;
+    const koerper = [polySolid(g.koerper, ls.oben_m - unten), polySolid(g.innen, ls.wand_m)].join(",");
+    const ref = E("IFCBUILDINGELEMENTPROXY", `'${bauteilGuid(projektId, "lichtschacht", { id: ls.schluessel || `${ls.level}:${ls.innen[0].x.toFixed(3)}:${ls.innen[0].z.toFixed(3)}` })}',$,${S("Lichtschacht")},$,${S("Lichtschacht")},${placement(0, 0, unten)},${shape(koerper)},$,.ELEMENT.`);
+    contain(ls.level, ref);
+    pset(ref, "Pset_BIT_Lichtschacht", [["Tiefe_m", ls.tiefe_m], ["Breite_m", ls.breite_m], ["Hoehe_m", ls.hoehe_m], ["UK_Schacht_m", ls.boden_m], ["OK_Rost_m", ls.oben_m], ["Rost", ls.rost], ["Oberkante", ls.quelle === "gelaende" ? "Gelände" : "Annahme: Sturz"]]);
+  }
 
   // ---- Decken (Slabs) ----
   // 108-06: the hull slabs with the derived stair openings (`oeffnungen_abgeleitet`); without stairs the same slab objects as before
@@ -609,12 +675,47 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
     const pos3 = E("IFCAXIS2PLACEMENT3D", `${E("IFCCARTESIANPOINT", `(0.,0.,${f(unten)})`)},${dirZ},${dirX}`);
     return E("IFCEXTRUDEDAREASOLID", `${prof},${pos3},${dirZ},${f(oben - unten)}`);
   };
+  // 115-13 part 2: the railing of a stair (treppeGelaender.js) as one IfcRailing per side (GUARDRAIL with infill, HANDRAIL without),
+  // aggregated into the stair with its flights. Body: one vertical prism per railing segment over a 0.04 m wide strip along it, from the
+  // lower nosing height up to the handrail above the higher one ([ASSUMED] block approximation of the sloped railing — IFC viewers show
+  // its extent; the bars are not written). Nothing without railing fields: the export of every stored stair stays byte-identical.
+  const gelaenderIfc = (/** @type {any} */ t, /** @type {any} */ erg, /** @type {string} */ stairPl, /** @type {string|number} */ id) => gelaenderLinien(t, erg).map((g) => {
+    const koerper = [];
+    for (let i = 0; i < g.punkte.length - 1; i += 1) {
+      const p = g.punkte[i], q = g.punkte[i + 1], l = Math.hypot(q.x - p.x, q.z - p.z);
+      if (l < 1e-3) continue;
+      const nx = (-(q.z - p.z) / l) * 0.02, nz = ((q.x - p.x) / l) * 0.02;
+      koerper.push(prisma([{ x: p.x + nx, z: p.z + nz }, { x: q.x + nx, z: q.z + nz }, { x: q.x - nx, z: q.z - nz }, { x: p.x - nx, z: p.z - nz }], Math.min(p.h, q.h), Math.max(p.h, q.h) + g.hoehe_m));
+    }
+    const ref = E("IFCRAILING", `'${bauteilGuid(projektId, "customStairs-gelaender", { id: `${id}:${g.seite}` })}',$,${S(`Geländer ${g.seite}`)},$,$,${placement(0, 0, 0, 0, stairPl)},${shape(koerper.join(","))},$,.${g.fuellung === "keine" ? "HANDRAIL" : "GUARDRAIL"}.`);
+    pset(ref, "Pset_RailingCommon", [["Height", g.hoehe_m], ["IsExternal", false]]);
+    pset(ref, "Pset_BIT_Bauteil", [["Bauteiltyp", "Treppengeländer"], ["Fuellung", g.fuellung], ["Seite", g.seite], ["KG", "359"]]);
+    return ref;
+  });
   (customStairs || []).forEach((t, ti) => {
     if (!t?.start) return;
     const lvl = Math.round(Number(t.level) || 0);
-    const y0 = elevationOf(lvl, gs);
+    // 124-39 (B-115-13-2): placed on the top of the slab below (treppeRegeln.treppenBezug), no longer on the storey level 0.25 m lower
+    const y0 = treppenBezug(model, lvl, gs).boden_m;
     const id = t._idx ?? `t${ti}`;
     const stairGuid = t.guid || bauteilGuid(projektId, "customStairs", t);
+    // 115-13 part 2: quarter-turn winder stair — IfcStair QUARTER_WINDING_STAIR (IFC4 IfcStairTypeEnum: a 90° turn with winders, no
+    // landing) aggregating ONE IfcStairFlight WINDER (its body = the tread prisms of treppeWKoerper); it keeps the flight GUID key of the
+    // straight stair, as the two-flight stair's flight 1 does.
+    if (istWTreppe(t)) {
+      const stairPl = placement(0, 0, y0);
+      const we = treppeWBerechnen(t, geschosshoehe(lvl, gs));
+      const koerper = treppeWKoerper(we).map((k) => prisma(k.ring, k.unten_m, k.oben_m)).join(",");
+      const stair = E("IFCSTAIR", `'${stairGuid}',$,${S("Treppe")},$,$,${stairPl},$,$,.QUARTER_WINDING_STAIR.`);
+      const flight = E("IFCSTAIRFLIGHT", `'${bauteilGuid(projektId, "customStairs-lauf", { id })}',$,${S("Treppenlauf")},$,$,${placement(0, 0, 0, 0, stairPl)},${shape(koerper)},$,${we.n},${we.n - 1},${f(we.s_m)},${f(we.a_m)},.WINDER.`);
+      const gel = gelaenderIfc(t, we, stairPl, id);
+      E("IFCRELAGGREGATES", `${G()},$,$,$,${stair},(${[flight, ...gel].join(",")})`);
+      contain(lvl, stair);
+      pset(stair, "Pset_StairCommon", [["NumberOfRiser", we.n], ["NumberOfTreads", we.n - 1], ["RiserHeight", we.s_m], ["TreadLength", we.a_m], ["IsExternal", false], ["LoadBearing", true]]);
+      pset(stair, "Pset_BIT_Bauteil", [["Bauteiltyp", "Treppe (viertelgewendelt)"], ["Laufbreite", we.breite_m], ["Lauflaenge", we.laufLaenge_m], ["Schrittmass", we.schrittmass_m],
+        ["Auftritt innen", we.auftrittInnen_m], ["Verzogene Stufen", we.verzogen], ["KG", "351"], ["Hinweise", we.warnungen.map((w) => w.text).join("; ") || "—"]]);
+      return;
+    }
     // 115-13: two-flight stair with intermediate landing — IfcStair HALF_TURN_STAIR (IFC4 IfcStairTypeEnum: two flights turning 180°
     // with a landing) aggregating two IfcStairFlight (STRAIGHT, attributes per flight) and the landing as IfcSlab LANDING. Flight 1 keeps
     // the flight GUID key of the straight stair (a stair whose type is switched keeps it); flight 2 and the landing get keys of their own.
@@ -626,7 +727,7 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
       const stair = E("IFCSTAIR", `'${stairGuid}',$,${S("Treppe")},$,$,${stairPl},$,$,.HALF_TURN_STAIR.`);
       const laeufe = ue.laeufe.map((l, li) => E("IFCSTAIRFLIGHT", `'${bauteilGuid(projektId, "customStairs-lauf", { id: li ? `${id}:2` : id })}',$,${S(`Treppenlauf ${li + 1}`)},$,$,${placement(0, 0, 0, 0, stairPl)},${shape(koerperVon(`lauf${li + 1}`))},$,${l.n},${l.n - 1},${f(ue.s_m)},${f(ue.a_m)},.STRAIGHT.`));
       const podest = E("IFCSLAB", `'${bauteilGuid(projektId, "customStairs-podest", { id })}',$,${S("Podest")},$,$,${placement(0, 0, 0, 0, stairPl)},${shape(koerperVon("podest"))},$,.LANDING.`);
-      E("IFCRELAGGREGATES", `${G()},$,$,$,${stair},(${[...laeufe, podest].join(",")})`);
+      E("IFCRELAGGREGATES", `${G()},$,$,$,${stair},(${[...laeufe, podest, ...gelaenderIfc(t, ue, stairPl, id)].join(",")})`);
       contain(lvl, stair);
       pset(stair, "Pset_StairCommon", [["NumberOfRiser", ue.n], ["NumberOfTreads", ue.n - 2], ["RiserHeight", ue.s_m], ["TreadLength", ue.a_m], ["IsExternal", false], ["LoadBearing", true]]);
       pset(stair, "Pset_BIT_Bauteil", [["Bauteiltyp", "Treppe (zweiläufig mit Zwischenpodest)"], ["Laufbreite", ue.breite_m], ["Lauflaenge", ue.laufLaenge_m], ["Schrittmass", ue.schrittmass_m],
@@ -643,7 +744,7 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
     const stairPl = placement(0, 0, y0); // after the bodies: the entity order of 108-06 stays (byte-identical export)
     const stair = E("IFCSTAIR", `'${stairGuid}',$,${S("Treppe")},$,$,${stairPl},$,$,.STRAIGHT_RUN_STAIR.`);
     const flight = E("IFCSTAIRFLIGHT", `'${bauteilGuid(projektId, "customStairs-lauf", { id })}',$,${S("Treppenlauf")},$,$,${placement(0, 0, 0, 0, stairPl)},${shape(koerper)},$,${erg.n},${erg.n - 1},${f(erg.s_m)},${f(erg.a_m)},.STRAIGHT.`);
-    E("IFCRELAGGREGATES", `${G()},$,$,$,${stair},(${flight})`);
+    E("IFCRELAGGREGATES", `${G()},$,$,$,${stair},(${[flight, ...gelaenderIfc(t, erg, stairPl, id)].join(",")})`);
     contain(lvl, stair);
     pset(stair, "Pset_StairCommon", [["NumberOfRiser", erg.n], ["NumberOfTreads", erg.n - 1], ["RiserHeight", erg.s_m], ["TreadLength", erg.a_m], ["IsExternal", false], ["LoadBearing", true]]);
     pset(stair, "Pset_BIT_Bauteil", [["Bauteiltyp", "Treppe (gerade)"], ["Laufbreite", b], ["Lauflaenge", erg.laufLaenge_m], ["Schrittmass", erg.schrittmass_m], ["KG", "351"], ["Hinweise", erg.warnungen.map((w) => w.text).join("; ") || "—"]]);
@@ -729,6 +830,7 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
       const traufe = globaleTraufhoehe_m(model, gs); // 108-01: the one eaves function (3D, section, IFC)
       const roof = E("IFCROOF", `'${bauteilGuid(projektId, "dach-global", { id: "global" })}',$,${S("Dach")},$,$,${placement(0, 0, traufe)},${shape(dachPlatten(dd, DECKEN_STANDARD.dach.dicke_m))},$,.${DACHTYP[dd.form]}.`);
       contain(oben, roof);
+      mzMerken(roof, [["Dachdeckung", huellMaterial(mzLayer, "dach"), "Finish"]]); // 115-06
       pset(roof, "Pset_BIT_Bauteil", [["Bauteiltyp", "Dach (Gebäudeform)"], ["Dachform", dd.form], ["Neigung", dd.neigung_grad], ["Firsthoehe", dd.anstieg_m]]);
       // 108-13: dormers on this roof — IfcRoof USERDEFINED "Gaube" with one plate per face (front, cheeks, dormer roof; absolute heights,
       // gauben.js on the same roof as the 3D view), the window as a Pset (no IfcWindow: the front is no wall of the model). A dormer the
@@ -740,6 +842,8 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
         const platten = erg.flaechen.map((fl) => geneigtePlatte(fl.punkte3d, DECKEN_STANDARD.dach.dicke_m)).join(",");
         const gaube = E("IFCROOF", `'${g.guid || bauteilGuid(projektId, "gauben", g)}',$,${S("Gaube")},$,${S("Schleppgaube")},${placement(0, 0, 0)},${shape(platten)},$,.USERDEFINED.`);
         contain(erg.level, gaube);
+        // 115-06: front, cheeks, covering of this dormer as constituents (model default and the older dach_material included)
+        mzMerken(gaube, [["Front", gaubeMaterial(g, "front", mzLayer), "Finish"], ["Wangen", gaubeMaterial(g, "wangen", mzLayer), "Finish"], ["Deckung", gaubeMaterial(g, "dach", mzLayer), "Finish"]]);
         pset(gaube, "Pset_BIT_Bauteil", [["Bauteiltyp", "Gaube (Schleppgaube)"], ["Breite", erg.breite_m], ["Tiefe", erg.tiefe_m], ["Neigung", Number(g.neigung_grad) || 20], ["Fronthoehe", erg.front_m], ["Gaubenfirst", erg.y_first_m], ["KG", "361"],
           ...(erg.fenster ? [["Fenster_Breite", erg.fenster.b], ["Fenster_Hoehe", erg.fenster.h], ["Fenster_Bruestung", erg.fenster.bruestung_m]] : []),
           ["Abstand_Giebel", erg.masse.abstandGiebel_m], ["Abstand_unter_First", erg.masse.abstandFirstVertikal_m]]);
@@ -784,6 +888,8 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
     const sp = E("IFCSPACE", `${zSb ? sguid(zSb) : G()},$,${S(z.name || "Raum")},$,$,${placement(0, 0, unterkante(z, gs))},${shape(solid)},$,.ELEMENT.,.INTERNAL.,$`);
     raumAnGeschoss(z.level || 0, sp);
     if (zSb) datenblatt(sp, zSb);
+    // W-1118-12: underfloor heating of the room, only when stated (absent field = nothing written, byte-identical)
+    if (z.fussbodenheizung === true || z.fussbodenheizung === false) pset(sp, "Pset_BIT_Haustechnik", [["Fussbodenheizung", z.fussbodenheizung]]);
     raumListe.push({ ref: sp, punkte: z.points, level: z.level || 0, netto: () => nettoFlaeche_m2(z, { stuetzen: customColumns, zonen: customZones, waende: [...(model.walls || []), ...customWalls] }) });
   });
 
@@ -860,10 +966,35 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
     // IFC4-Attributreihenfolge: …,Tag,OverallHeight,OverallWidth,PredefinedType,
     // OperationType/PartitioningType,UserDefined… (die letzten drei offen).
     // 97-02a: a door in a hull wall is an exterior door, in a drawn/workshop wall [ASSUMED] interior.
-    const ref = E(ent, `${oSb ? sguid(oSb) : o.guid ? `'${o.guid}'` : G()},$,${S(o.name || (isDoor ? "Tür" : "Fenster"))},$,$,${pl},${shape(rectSolid(d.w, 0.12, d.h))},$,${f(d.h)},${f(d.w)},$,$,$`);
+    // 124-10: a floor-to-ceiling window with fixed lower glazing is a window split by a transom: PredefinedType WINDOW, PartitioningType
+    // DOUBLE_PANEL_HORIZONTAL (IFC4 IfcWindowTypePartitioningEnum), and its fall-protection data in Pset_BIT_Absturzsicherung. Every other
+    // opening keeps `$,$,$` (byte-identical). Fall height from the terrain in front (fallhoeheIfc, 108-10b); without terrain the wall
+    // bottom above ±0.00 [ASSUMED, see verglasung.js].
+    const fv = isDoor ? null : festverglasungUnten(o, d, fallhoeheIfc(w, u, d.w));
+    const teilung = fv && fv.riegel_m != null ? ".WINDOW.,.DOUBLE_PANEL_HORIZONTAL.,$" : fv ? ".WINDOW.,.SINGLE_PANEL.,$" : "$,$,$";
+    const ref = E(ent, `${oSb ? sguid(oSb) : o.guid ? `'${o.guid}'` : G()},$,${S(o.name || (isDoor ? "Tür" : "Fenster"))},$,$,${pl},${shape(rectSolid(d.w, 0.12, d.h))},$,${f(d.h)},${f(d.w)},${teilung}`);
     E("IFCRELFILLSELEMENT", `${G()},$,$,$,${op},${ref}`);
     contain(w.level, ref);
+    if (!isDoor && wallKey.startsWith("env:")) mzMerken(ref, [["Rahmen", rahmenMaterial(o, mzLayer), "Framing"]]); // 115-06
     if (oSb) datenblatt(ref, oSb, masse);
+    if (fv) {
+      pset(ref, "Pset_BIT_Absturzsicherung", [
+        ["Absturzsichernd", true], ["Absturzsicherung_Hoehe", fv.absturzhoehe_m], ["Absturzsicherung_Quelle", fv.quelle === "oeffnung" ? "gesetzt" : "Vorgabe nach Absturzhoehe (Annahme)"],
+        ...(fv.riegel_m != null ? [["Riegel_Hoehe", fv.riegel_m]] : []), ["Absturzhoehe", fv.fallhoehe_m],
+        ["Norm", `${fv.norm} Kategorie A (absturzsichernde Verglasung)`],
+      ]);
+    }
+    // 124-11: glazing of a window (opening → project default → triple-glazing default, verglasungVon) — written only when a value was SET
+    // on the window or as project default (verglasungGesetzt), so a model without glazing values stays byte-identical (rule of 107-08)
+    if (!isDoor && verglasungGesetzt(o, verglasung)) {
+      const v = verglasungVon(o, verglasung);
+      const quelleText = (/** @type {string} */ q) => (q === "oeffnung" ? "Fenster" : q === "projekt" ? "Projektvorgabe" : "Vorgabe Dreifachverglasung (Annahme)");
+      pset(ref, "Pset_BIT_Verglasung", [
+        ["Ug", { ifc: "IFCTHERMALTRANSMITTANCEMEASURE", wert: v.ug }], ["Uw", { ifc: "IFCTHERMALTRANSMITTANCEMEASURE", wert: v.uw }],
+        ["g", { ifc: "IFCNORMALISEDRATIOMEASURE", wert: v.g }],
+        ["Ug_Quelle", quelleText(v.quelle.ug)], ["Uw_Quelle", quelleText(v.quelle.uw)], ["g_Quelle", quelleText(v.quelle.g)],
+      ]);
+    }
     return ref;
   };
   const artText = (/** @type {any} */ o) => (o.kind === "door" ? "Tür" : o.kind === "oeffnung" ? "Öffnung" : "Fenster");
@@ -1204,6 +1335,21 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
     if (!materialRef.has(name)) { const r = E("IFCMATERIAL", `${S(name)},$,$`); materialRef.set(name, r); if (schichtDetail) materialPsets(r, katalogId); }
     return materialRef.get(name);
   };
+
+  // ---- 115-06: assigned materials. One part: IfcMaterial directly; several parts (dormer): IfcMaterialConstituentSet (IFC4: Name,
+  // Description, MaterialConstituents; IfcMaterialConstituent: Name, Description, Material, Fraction, Category). Equal sets are written once.
+  const mzSaetze = new Map();
+  const mzSchon = new Set(mitMaterial.map((m) => m.ref)); // an element that already has its data-sheet material keeps that one association
+  for (const { ref, teile } of mzListe) {
+    if (mzSchon.has(ref)) continue;
+    const key = teile.map((t) => t.join(":")).join("|");
+    if (!mzSaetze.has(key)) {
+      mzSaetze.set(key, { refs: [], rel: teile.length === 1 && teile[0][0] !== "Rahmen" ? mat(mzName(teile[0][1]), null)
+        : E("IFCMATERIALCONSTITUENTSET", `$,$,(${teile.map(([n, k, kat]) => E("IFCMATERIALCONSTITUENT", `${S(n)},$,${mat(mzName(k), null)},$,${S(kat)}`)).join(",")})`) });
+    }
+    mzSaetze.get(key).refs.push(ref);
+  }
+  for (const { refs, rel } of mzSaetze.values()) E("IFCRELASSOCIATESMATERIAL", `${G()},$,$,$,(${refs.join(",")}),${rel}`);
 
   // ---- 114-02: catalogue types (only when an element is typed — otherwise nothing is written, goldens byte-identical) ----
   // Per type, in the order of its first instance: the layer set of ALL catalogue layers (a 0 m membrane included — IFC4 LayerThickness is a

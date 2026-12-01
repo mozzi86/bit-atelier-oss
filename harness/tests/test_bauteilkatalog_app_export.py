@@ -67,7 +67,7 @@ def test_format_lf_utf8_sortiert(text):
 
 def test_felder_je_typ_und_baustoff(text, k):
     d = json.loads(text)
-    assert len(d["typen"]) == 42 and len(d["baustoffe"]) == 113
+    assert len(d["typen"]) == 43 and len(d["baustoffe"]) == 118
     stoffe = {b["schluessel"] for b in d["baustoffe"]}
     for t in d["typen"]:
         assert TYP_FELDER <= set(t), t["schluessel"]

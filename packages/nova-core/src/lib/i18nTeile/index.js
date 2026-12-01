@@ -14,7 +14,8 @@
 // portfolio-112.js — imported by src/pages/AtelierDeveloper.jsx; suche-105.js — imported by src/components/Befehlspalette.jsx and KuerzelHilfe.jsx;
 // ueberschreibung-55.js — imported by RegelEditor.jsx, BitBimStudio.jsx, IfcViewer.jsx;
 // kalender-laender-w1.js (wave 1, B-81-04) — imported by RegelwerkBereich.jsx, FeiertageReiter.jsx, MonatsRaster.jsx;
-// kosten-pauschal-kd09.js (wave 1, KD-09) — imported by CostCalculator.jsx and CostControl.jsx.
+// kosten-pauschal-kd09.js (wave 1, KD-09) — imported by CostCalculator.jsx and CostControl.jsx;
+// befunde-124.js (phase 124) — imported by BitBimStudio.jsx and BimPlan2D.jsx.
 // A NEW consumer of these keys must import the
 // part the same way, else it shows German in EN mode. Move the part into the list below once the entry chunk has headroom.
 //
@@ -187,6 +188,9 @@ import { EN as VORDACH_W111829 } from "./vordach-w111829.js";
 import { EN as EXPOSE_W111828 } from "./expose-w111828.js";
 import { EN as UNDO_11505D } from "./undo-11505d.js";
 import { EN as MOEBELRUECKEN_W111822 } from "./moebelruecken-w111822.js";
+// 115-10: plan preview dialog, plan types and disciplines of the title block.
+import { EN as PLANVORSCHAU_11510 } from "./planvorschau-115-10.js";
+import { EN as BEWEGUNG_W111811 } from "./bewegung-w111811.js";
 // 105-12: personnel key in "Daten & Sicherung" (fingerprint, open folder, locked store).
 import { EN as SCHLUESSEL_105 } from "./schluessel-105.js";
 // 106-01: labels of the pointing states (zeigen/zustaende.js)
@@ -311,6 +315,8 @@ export const TEILE_EN = Object.freeze({
   ...EXPOSE_W111828,
   ...UNDO_11505D,
   ...MOEBELRUECKEN_W111822,
+  ...PLANVORSCHAU_11510,
+  ...BEWEGUNG_W111811,
   ...SCHLUESSEL_105,
   ...ZEIGEN_106,
   ...AENDERUNGEN_106,

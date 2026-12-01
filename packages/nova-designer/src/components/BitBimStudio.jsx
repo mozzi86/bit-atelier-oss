@@ -46,15 +46,22 @@ const DEFAULT_LAYERS = [
   { id: "walls", name: "Wände", visible: true, locked: false },
   { id: "columns", name: "Stützen", visible: true, locked: false },
   { id: "zones", name: "Räume/Zonen", visible: true, locked: false },
+  // 115-11 (D-115-46): the furniture of the interior plan as white-model bodies (lib/moebelSzene.js)
+  { id: "moebel", name: "Möblierung", visible: true, locked: false },
+  // W-1118-11: movement areas per object on the floor plan sheet (PDF / DXF A_BEWEGUNGSFLAECHE); no 3D object carries it
+  { id: "bewegung", name: "Bewegungsflächen", visible: true, locked: false },
   { id: "openings", name: "Fenster/Türen", visible: true, locked: false },
   { id: "dimensions", name: "Bemaßung", visible: true, locked: false },
   { id: "labels", name: "Beschriftung", visible: true, locked: false },
 ];
 
+/** 115-10: the layers a plan sheet reads (planGrafik / schnittGrafik switches) — the ones the preview dialog offers. */
+const PLAN_EBENEN = ["shell", "attika", "walls", "columns", "zones", "moebel", "bewegung", "openings", "dimensions", "labels"];
+
 // Layer-Kombinationen: welche Ebenen je Kombination sichtbar sind.
 const LAYER_COMBOS = {
-  "Alle zeigen": ["terrain", "terrainNeu", "context", "shell", "attika", "walls", "columns", "zones", "openings", "dimensions", "labels"],
-  "Architektur 1:100": ["shell", "attika", "walls", "columns", "zones", "openings", "dimensions", "labels"],
+  "Alle zeigen": ["terrain", "terrainNeu", "context", "shell", "attika", "walls", "columns", "zones", "moebel", "bewegung", "openings", "dimensions", "labels"],
+  "Architektur 1:100": ["shell", "attika", "walls", "columns", "zones", "moebel", "bewegung", "openings", "dimensions", "labels"],
   "Lageplan": ["terrain", "terrainNeu", "context", "shell", "attika"],
   "Rohbau": ["shell", "attika", "walls", "columns"],
   "Plan-Ausgabe": ["shell", "attika", "walls", "columns", "zones", "openings", "dimensions", "labels"],
@@ -95,6 +102,8 @@ import { useProject } from "@core/lib/ProjectContext";
 import { bauartVon } from "@core/lib/bauart";
 import { useI18n, englischErgaenzen } from "@core/lib/i18n";
 englischErgaenzen(ERSCHEINUNG_EN);
+import MaterialWahl from "@designer/components/MaterialWahl.jsx"; // 115-06: material roles of the building model
+import { MATERIAL_LEER, huellMaterial, gaubeMaterial } from "@core/lib/bauteil/materialZuweisung.js";
 import { zustandFelder } from "@designer/components/ZustandFelder";
 import { steckbriefFelder } from "@designer/components/SteckbriefFelder";
 import { aufbauEditorFelder, AUFBAUTEN_LEER } from "@designer/components/AufbauEditor";
@@ -116,22 +125,41 @@ import { wandGeometrie, wandDicke_m, eckfueller } from "@core/lib/bauteil/refere
 // 107-02: every storey elevation, wall/column height, slab thickness and roof slope comes from this one file (no own level × storeyHeight here)
 import { elevationOf, unterkante, wandHoehe, stuetzenHoehe, geschosshoehe, deckenLage, oberkanteFolgtGeschoss, dachFirsthoehe_m, dachNeigung_grad, dachMigrieren, geschosseAus, MAX_NEIGUNG_GRAD, FLACHDACH_BIS_GRAD, DECKEN_STANDARD, kniestockAus, kniestockVerwaist, patchKniestock, MAX_KNIESTOCK_M } from "@core/lib/bauteil/hoehen.js";
 import { vollgeschossAusDach } from "@core/lib/bauteil/vollgeschoss.js"; // 108-02: full-storey rule of the attic from the roof geometry
+import { dachgeschossHoehen, woflvRaum, woflvSummen } from "@core/lib/bauteil/hoehenLinien.js"; // 124-12: living area after WoFlV per room
 import { dachBerechnen, dachDreiecke, dachVonDachelement, globalesDach, schnittAchseQuerZumFirst, dachEbenen } from "@core/lib/bauteil/dachGeometrie.js"; // 107-10: one roof library for 3D, IFC and solid relations
+import { schnittRahmenAus, schnittLinieAus, schnittFlaechenImRahmen, schnittLinieSetzen } from "@core/lib/bauteil/schnittRahmen.js"; // 115-08: stored section position
+import { EN as EN_SCHNITTLINIE_11508 } from "@core/lib/i18nTeile/schnittlinie-115-08.js"; // 115-08: lazy i18n part
 import { gelaendeEbenen, erdmassenZwischen, gelaendeProfil, hoeheBei } from "@core/lib/massing/gelaendeEbenen.js"; // 108-10: existing and new ground
-import { oeffnungGegenGelaende, geschosseGegenGelaende, umrissUeberGelaende, UNTER_GELAENDE_TOL_M, VOLLGESCHOSS_UEBER_GELAENDE_M } from "@core/lib/massing/gelaendePruefung.js"; // 108-10: checks against the ground
+import { fallhoeheVorOeffnung, oeffnungGegenGelaende, geschosseGegenGelaende, umrissUeberGelaende, UNTER_GELAENDE_TOL_M, VOLLGESCHOSS_UEBER_GELAENDE_M } from "@core/lib/massing/gelaendePruefung.js"; // 108-10: checks against the ground
 import { rasterGeometrie, gelaendeMaterial } from "@designer/lib/gelaendeEbenenNetz"; // 108-10
+import { punktSetzen, eckZeilen } from "@core/lib/massing/gelaendeEcken.js"; // W-1118-23: terrain heights per building corner
+import { sockelJeSeite, aussentreppeBedarf, ANSICHT_RICHTUNGEN } from "@core/lib/massing/gelaendeSockel.js"; // W-1118-23: plinth per side, outside stair
+import { ansichtGrafik, ANSICHT_NAMEN } from "@designer/lib/ansichtGrafik"; // W-1118-23: elevations with the terrain line
+import AnsichtSvg from "@designer/components/AnsichtSvg";
+import GelaendeEckenKarte from "@designer/components/GelaendeEckenKarte";
 import { startLageSite } from "@core/lib/massing/lage.js"; // 108-10: site position of the model origin for the sandbox terrain
-import { treppeBerechnen, mitTreppenLoechern, treppeKoerper, neueTreppe } from "@core/lib/bauteil/treppe.js"; // 108-06: stairs as elements, derived slab openings
-import { istUTreppe, treppeUBerechnen, treppeUKoerper } from "@core/lib/bauteil/treppeU.js"; // 115-13: two-flight stair with landing (3D)
-import { gaubeBerechnen, gaubenDreiecke, neueGaube, GAUBE_STANDARD } from "@core/lib/bauteil/gauben.js"; // 108-13: dormers on the global roof
+import { treppeBerechnen, mitTreppenLoechern, treppeKoerper, neueTreppe, STANDARD_BREITE_M } from "@core/lib/bauteil/treppe.js"; // 108-06: stairs as elements, derived slab openings
+import { istUTreppe, TREPPE_U } from "@core/lib/bauteil/treppeU.js"; // 115-13: two-flight stair with landing (3D, stair tool)
+import { istWTreppe, TREPPE_W } from "@core/lib/bauteil/treppeW.js"; // 115-13 part 2: winder stair
+import { treppenBezug } from "@core/lib/bauteil/treppeRegeln.js"; // 124-39: the floor a stair stands on
+import { gelaenderLinien, gelaenderStaebe, STAB_M } from "@core/lib/bauteil/treppeGelaender.js"; // 115-13 part 2: railings
+import { treppeErgebnis, treppePrismen } from "@core/lib/plan/treppePlan.js";
+import { gaubeBerechnen, gaubenDreiecke, neueGaube, GAUBE_STANDARD, gaubeGrenzen, gaubenHuellOeffnungen, gaubeBuendig } from "@core/lib/bauteil/gauben.js"; // 108-13: dormers on the global roof; 2.3: flush, limits, knee-wall openings
 import { vordachBerechnen, quaderDreiecke, neuesVordach, VORDACH_STANDARD } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopies on a hull wall
-import { mitGiebelProfilen, mitWandProfilen } from "@core/lib/bauteil/giebel.js"; // 108-03: hull walls of the top storey up to the roof contour; drawn attic walls cut at the roof
+// 2.8 (block 2): chimney element (W-1118-07), window-area proof (W-1118-26), underfloor heating (W-1118-12)
+import { kaminElement, kaminPruefung } from "@core/lib/bauteil/kamin.js";
+import { lichteHoehenJeGeschoss, geschosshoeheFuerLichteHoehe } from "@core/lib/bauteil/lichteGeschosshoehe.js"; // W-1118-27: clear height per storey
+import { lichtschachtVon, lichtschachtKoerper, lichtschachtGrundriss as lichtschachtGrundriss3d, kellerfensterPruefung, LICHTSCHACHT_STANDARD, LICHTSCHACHT_ROSTE } from "@core/lib/bauteil/lichtschacht.js"; // W-1118-24: light well of a basement window
+import { fensterFuerNachweis, fensterflaechenNachweis, aufenthaltsraumVon } from "@core/lib/bauteil/fensterNachweis.js";
+import { hatFussbodenheizung } from "@core/lib/bauteil/fussbodenheizung.js";
+import { mitGiebelProfilen, mitWandProfilen, eckfuellerAmDach } from "@core/lib/bauteil/giebel.js"; // 108-03: hull walls of the top storey up to the roof contour; drawn attic walls cut at the roof
 import { SOLIDRELATIONEN_LEER, relationenVon, relationAnlegen, relationAktivSetzen, aktiveRelationenFuer, relationWirkt, istSeoCacheSchluessel } from "@core/lib/bauteil/seoRelationen.js"; // 107-10: stored solid relations (pure; seo.js loads lazily)
 import { csgWarnungText } from "@core/lib/bauteil/csgWarnung.js";
 import { BRILLEN, brilleVon, sichtbarUnter, zeigtStatus, STANDARD_BRILLE } from "@core/lib/plan/brillen.js";
 import BrillenLeiste from "@designer/components/BrillenLeiste";
 import FehlplanungHinweise from "@designer/components/FehlplanungHinweise";
 import { planGrafik, vektorPlanPdf, schnittGrafik, plansatzPdf } from "@designer/lib/vektorPlan";
+import { planSchluessel, planartAusLayer, planartInLayer, planartKopf, PLANART_VORGABE } from "@core/lib/plan/planart.js"; // 115-10 (D-115-42): plan type per plan
 import { objektFreigeben } from "@core/lib/threeFreigeben";
 // 106-01: one ray pick and one highlighter for every viewer (hover, click, later VR controllers).
 import { identitaetAus, pickDrossel, zeigerPick, zeigerArt, TIPP_TOLERANZ_PX, strahlPick, weltNormale } from "@core/lib/zeigen/strahlPick.js";
@@ -181,6 +209,7 @@ const AbgleichHinweise = React.lazy(() => import("@core/components/abgleich/Abgl
 const AnsichtOptionen = React.lazy(() => import("@designer/components/AnsichtOptionen.jsx"));
 // 115-13: inspector rows of a stair (type choice with preview, U stair fields) — lazy, the designer chunk is the largest of the build
 const TreppeInspektor = React.lazy(() => import("@designer/components/TreppeInspektor.jsx"));
+const PlanVorschauDialog = React.lazy(() => import("@designer/components/PlanVorschauDialog.jsx")); // 115-10: preview before every plan output
 // 115-13 review 20.11. (finding 7): the lazily loaded stair rows get their own boundary — a chunk that fails to load (deploy, offline)
 // shows a hint in place of the rows; the inspector frame (title, "Löschen") and the studio keep working
 import { TeilFehlergrenze } from "@core/components/ModulFehlergrenze";
@@ -211,6 +240,8 @@ import { fehlplanungPruefen } from "@core/lib/bauteil/pruefregeln.js";
 // 107-04: sizes, host and height anchor of an opening come from this one file (3D hole, plan symbol, room module and IFC read the same numbers);
 // the click in the plan and the click on a wall face in 3D create the record through the same function (neueOeffnung).
 import { oeffnungsMasse, oeffnungMitte_m, oeffnungPasst, lochImWand, ankerFuerWand, wirtVon, neueOeffnung, wandPunkt, rechteckAufWand, deckenLochRechteck, durchbruchImWirt, durchbruchTiefe, lochInDecke, lochUeberlappt, istOeffnungOhneFuellung, BRUESTUNG_BEZUEGE, DURCHBRUCH_TIEFE_OHNE_WIRT_M } from "@core/lib/bauteil/oeffnungen.js";
+import { festverglasungUnten, ABSTURZ_NORM, verglasungVon, VERGLASUNG_STANDARD, MAX_U_GLAS } from "@core/lib/bauteil/verglasung.js"; // 124-10: fixed lower glazing; 124-11: glazing values
+import { EN as EN_BEFUNDE_124 } from "@core/lib/i18nTeile/befunde-124.js"; // 124-10: lazy part of phase 124 (entry chunk budget)
 import { bitApi } from "@core/api/bitApi";
 import { useElevationGrid } from "@designer/lib/useElevationGrid";
 import { useOsmBuildings } from "@designer/lib/useOsmBuildings";
@@ -223,13 +254,16 @@ import { EN as EN_ANSICHT_10712 } from "@core/lib/i18nTeile/ansicht-107-12.js"; 
 import { EN as EN_UEB_55 } from "@core/lib/i18nTeile/ueberschreibung-55.js"; // 55-01: graphic rules editor / presets
 import { EN as EN_GRUNDRISS } from "@core/lib/i18nTeile/grundriss-bedienung.js"; // lazy part like efh-108.js
 import { EN as EN_EFH_108 } from "@core/lib/i18nTeile/efh-108.js"; // 108-01: lazy part of phase 108 (entry chunk budget)
+import { EN as EN_TREPPE_11513 } from "@core/lib/i18nTeile/treppe-115-13.js"; // 108-07: stair type names of the stair tool
+import { EN as EN_TREPPE_11513B } from "@core/lib/i18nTeile/treppe-115-13b.js"; // 108-07 / 115-13 part 2: stair tool, winder stair
 import { createBuildingModel, footprintToMeters, flaecheImModellrahmen, modelBBox, aufbautenListe, compositeById, WINDOW_TYPES, windowTypeById, DOOR_TYPES, doorTypeById, openingTypeById, DEFAULT_FOOTPRINT } from "@core/lib/buildingModel";
 import { Link } from "react-router-dom";
 import { Sketch } from "@sketch/lib/sketchModel.js";
 import { runSolve } from "@sketch/lib/solveCore.js";
 import SketchGeometry from "@sketch/components/SketchGeometry.jsx";
 import SketchEditOverlay from "./SketchEditOverlay.jsx";
-import { autoEnvOpenings, entranceOpening, ENTRANCE_DEFAULT, ENTRANCE_START, eingangWirksam, eigeneEgTuer } from "@designer/lib/autoOpenings"; // 108-01: entrance in effect (D-EFH-04)
+import { autoEnvOpenings, regelfensterAn, entranceOpening, ENTRANCE_DEFAULT, ENTRANCE_START, eingangWirksam, eigeneEgTuer, kantenWahl, kanteSetzen } from "@designer/lib/autoOpenings"; // 108-01: entrance in effect (D-EFH-04); 108-04: edge switch
+import { huellOeffnungenListe } from "@core/lib/bauteil/huellOeffnungen.js"; // 108-04: all hull openings as one resolved list
 import { loadBimModel, saveBimModel, bimModelNachschreiben, bimModelStandPruefen, aufFremdenStand, aufBimModelAenderung, feldSperren, feldFreigeben, feldGesperrt, felderZurueckgehalten, storeGehoertZu } from "@core/lib/useBimModelSync";
 // 115-05a (D-115-50): stand protection — a clean tab reloads a foreign state, a tab with own changes merges with the full base,
 // nothing is written before the own project is loaded, a pending change is flushed on a project switch
@@ -265,8 +299,12 @@ englischErgaenzen(EN_ANSICHT_10712);
 englischErgaenzen(EN_UEB_55);
 englischErgaenzen(EN_DATEN_SYNC); // fix/projekt-daten-sync: hull counts in the status bar
 englischErgaenzen(EN_EFH_108);
+englischErgaenzen(EN_TREPPE_11513);
+englischErgaenzen(EN_TREPPE_11513B);
 englischErgaenzen(EN_GRUNDRISS); // Grundriss-Bedienung part 1: hints of the wall-end drag, snap names, selection
+englischErgaenzen(EN_BEFUNDE_124); // 124-10: floor-to-ceiling window with fixed lower glazing
 englischErgaenzen(EN_STANDSCHUTZ); // 115-05a: labels of the lists merged live, notes of the stand protection
+englischErgaenzen(EN_SCHNITTLINIE_11508); // 115-08: section position (reset button)
 
 // 107-01: effective wall thickness, reference-line offset and corner fillers come from @core
 // (bauteil/referenz.js: wandDicke_m, wandGeometrie, eckfueller) — one derivation for 3D, plan, PDF and IFC.
@@ -308,6 +346,12 @@ function buildGlazing(type, u, glassMat, frameMat, kind, leafMat) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w + bar, bar, 0.12), frameMat);
     m.position.set(u, y, 0); g.add(m);
   }
+  // 124-10: transom of the fixed lower glazing at the fall-protection height (type.riegel_m in m above the opening bottom, from
+  // festverglasungUnten); a stronger profile than a glazing bar, so the elevation (orthographic 3D) shows it as the frame line
+  if (Number.isFinite(type.riegel_m)) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w + bar, bar * 1.6, 0.14), frameMat);
+    m.position.set(u, y0 + type.riegel_m, 0); m.userData.teil = "riegel"; g.add(m);
+  }
   return g;
 }
 
@@ -324,6 +368,8 @@ function applyLayerVisibility(t, layers) {
       if (id && id in vis) m.visible = vis[id];
     });
   });
+  // 115-11: the furniture group lives beside the four groups (its own lazy rebuild); one switch for the whole group
+  if (t.moebelGruppe && "moebel" in vis) t.moebelGruppe.visible = vis.moebel;
   applyBrille3d(t); // the lens of the 3D view hides on top of the layers (and repaints), see there
 }
 
@@ -421,6 +467,8 @@ const WHEEL_PAUSE_MS = 180;
 // W-1118-28: editor of the exposé layer, loaded when it is opened; the empty layer (a stable object for useFachlayer)
 const ExposePanel = React.lazy(() => import("@designer/components/ExposePanel.jsx"));
 const EXPOSE_LEER = Object.freeze({});
+/** W-1118-23: empty terrain point layer (`gelaende_layer`, a stable object for useFachlayer). */
+const GELAENDE_LEER = Object.freeze({ punkte: [] });
 const EMISSIVE_KINDS = new Set(["wall", "column", "zone", "cslab", "croof", "stair", "gaube", "vordach"]);
 
 /** Layer a selection type lives on (a locked layer refuses the selection, by mouse and by command). */
@@ -868,6 +916,12 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // änderbar (Breite/Höhe/Lage/Kante) und mit dem Modell gespeichert (KD-19).
   // 108-01 (D-EFH-04): the start value has no `enabled` — "not set" is decided by eingangWirksam (off with an own ground-floor door)
   const [entranceCfg, setEntranceCfg] = useState(/** @type {{width: number, height: number, uRel: number, edge: number|null, enabled?: boolean}} */ (ENTRANCE_START));
+  // 108-04 (part): switch of the rule windows ({aus, kanten}); null = never set, the rule of before applies
+  const [autoFenster, setAutoFenster] = useState(/** @type {{aus?: boolean, kanten?: Record<string, boolean>}|null} */ (null));
+  // 124-11: project default of the glazing ({ug, uw, g}; null = never set, the triple-glazing default of bauteil/verglasung.js applies)
+  const [verglasung, setVerglasung] = useState(/** @type {{ug?: number, uw?: number, g?: number}|null} */ (null));
+  // 115-08 (W-1115-08): position / view direction of the sections A-A and B-B (bauteil/schnittRahmen.js); null = never set (through the origin)
+  const [schnittLinien, setSchnittLinien] = useState(/** @type {import("@core/lib/bauteil/schnittRahmen.js").SchnittLinienFeld|null} */ (null));
   const [envComposite, setEnvComposite] = useState(null); // Hüllwand-Aufbau (Composite) oder null=einschichtig
   // Optional envelope surface from the appearance catalogue (baustoff key). Absent = today's preset / first skin.
   const [huelleErscheinung, setHuelleErscheinungRoh] = useState(/** @type {string|null} */ (null));
@@ -900,6 +954,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   const [showMappe, setShowMappe] = useState(false);
 
   // ---- Editor-Zustand (ArchiCAD-Stil) ----
+  const [treppenWerkzeugArt, setTreppenWerkzeugArt] = useState("gerade"); // 108-07: type of the next stair drawn with the stair tool
   const [tool, setTool] = useState("arrow"); // arrow | wall | column | window
   // 261110-vf3: section of the 3D view (kind, position in % of the model box, side) and whether its small panel is open.
   // A view setting of this session: not stored in the model and not yet in a saved view.
@@ -1059,6 +1114,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     storeyHeight, geschosse,
     ausschnitte: views, // 107-12: saving / deleting a view is a step of the drawing undo
     entranceCfg, // 108-01 review: the automatic entrance (on/off, size, position) is a stored model field → one undo step per change
+    autoFenster, // 108-04 (part): the switch of the rule windows, one undo step per change
+    verglasung, // 124-11: project default of the glazing, one undo step per change
+    schnittLinien, // 115-08: one undo step per drag / turn of a section line (BimPlan2D calls onGriffStart)
     huelle_erscheinung: huelleErscheinung, // appearance key of the envelope; absent on older snapshots
   };
   const setHuelleErscheinung = (/** @type {string|null} */ v) => { merken(); setHuelleErscheinungRoh(v || null); };
@@ -1092,6 +1150,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // 108-01 review: edits of the entrance in the panel (checkbox, hint button, size, position) go through the drawing undo; load and the
   // change stream of other devices keep the plain setter (they record nothing, like the other fields)
   const setEntranceCfgSchritt = useCallback((/** @type {any} */ v) => { merken(); setEntranceCfg(v); }, [merken]);
+  const setAutoFensterSchritt = useCallback((/** @type {any} */ v) => { merken(); setAutoFenster(v); }, [merken]); // 108-04 (part)
+  const setVerglasungSchritt = useCallback((/** @type {any} */ v) => { merken(); setVerglasung(v); }, [merken]); // 124-11
   // Grundriss-Bedienung part 1: the walls and openings at the start of a grip drag — a wall-end drag computes from THIS state on every
   // move, so pulling an end over an opening and back puts the opening where it was (no creeping from move to move)
   const griffStandRef = useRef(/** @type {{customWalls: any[], customWindows: any[]}|null} */ (null));
@@ -1125,7 +1185,16 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   const [aufbautenLayer, setAufbautenLayer] = useFachlayer(projectId, "aufbauten_layer", AUFBAUTEN_LEER);
   // W-1118-28: what the exposé picture needs beyond the building elements (lib/exposeSzene.js) — ONE writer: the panel below
   const [exposeLayer, setExposeLayer] = useFachlayer(projectId, "expose_layer", EXPOSE_LEER);
+  // 115-06 (W-1115-06): material assignment of roof, plinth, window frames and dormers (bauteil/materialZuweisung.js) — ONE source for
+  // 3D, elevation, IFC, quantities and the exposé picture; the facade stays huelle_erscheinung. A draft field (saved with "Speichern").
+  const [materialLayer, setMaterialLayer] = useFachlayer(projectId, "material_layer", MATERIAL_LEER, { entwurf: true });
+  /** @param {string} feld @param {string|null} v */
+  const setzeMaterial = (feld, v) => setMaterialLayer((/** @type {any} */ alt) => { const n = { ...(alt || {}) }; if (v) n[feld] = v; else delete n[feld]; return n; });
   const [exposeOffen, setExposeOffen] = useState(false);
+  // W-1118-23: terrain heights typed per building corner (gelaendeEcken.js) — ONE writer: the card "Gelände je Gebäudeecke" of the layer panel
+  const [gelaendeLayer, setGelaendeLayer] = useFachlayer(projectId, "gelaende_layer", GELAENDE_LEER);
+  const [gelaendeEckFehler, setGelaendeEckFehler] = useState("");
+  const [ansichtRichtung, setAnsichtRichtung] = useState(/** @type {import("@core/lib/massing/gelaendeSockel.js").Richtung} */ ("sued")); // W-1118-23: shown elevation, not saved
   // set while rendering (before the children read it), once per layer value; released again on unmount so the ids "p-1" … of this project
   // never resolve in the next one (the effect also re-sets it: React StrictMode runs effect cleanups once on mount)
   useMemo(() => setzeProjektAufbauten(aufbautenLayer), [aufbautenLayer]);
@@ -1193,6 +1262,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     setHuelleDeckeDicke(w.huelle_decke_dicke_m); setHuelleDeckeBezug(w.huelle_decke_bezug);
     setParapet(w.parapet); setDachform(w.dachform); setDachneigung(w.dachneigung); setDachIfc(w.dachform_ifc);
     setEntranceCfg(w.entranceCfg); // 108-01: a stored `enabled` stays, none is added
+    setAutoFenster(w.autoFenster ?? null); // 108-04 (part)
+    setVerglasung(w.verglasung ?? null); // 124-11
+    setSchnittLinien(w.schnittLinien ?? null); // 115-08
     setAttributLayer(w.bauteil_attribute_layer); attributRef.current = w.bauteil_attribute_layer; // 115-05c: a studio value (draft)
     if (!nurStudioFelder) {
       setZeigePunkte([]);
@@ -1293,8 +1365,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     const werte = {
       customWalls, customColumns, customWindows, envOpenings, customZones, customSlabs, customRoofs, customStairs, gauben, planNotizen, vordaecher,
       envComposite, envThickness, huelle_bezug: huelleBezug, huelle_erscheinung: huelleErscheinung, huelle_decke_dicke_m: huelleDeckeDicke,
-      huelle_decke_bezug: huelleDeckeBezug, parapet, dachform, dachneigung, entranceCfg, verschneidung, dachform_ifc: dachIfc,
-      bauteil_attribute_layer: attributLayer,
+      huelle_decke_bezug: huelleDeckeBezug, parapet, dachform, dachneigung, entranceCfg, autoFenster, verglasung, verschneidung, dachform_ifc: dachIfc,
+      bauteil_attribute_layer: attributLayer, schnittLinien, // 115-08
     };
     // 115-05c (D-115-12): the values are a DRAFT until "Speichern" - reported to the draft (local copy after 800 ms), never written
     // here. Equal to the stored image (just loaded, just saved, a foreign state taken over): nothing is unsaved.
@@ -1309,7 +1381,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     void Promise.all([entwurfModul(), studioEntwurfModul(), loadBimModel(pid).catch(() => null)])
       .then(([E, SE, rec]) => { if (geladenFuerRef.current === pid) SE.studioMelden(E, pid, werte, bild, rec); });
     return undefined;
-  }, [projectId, ladeEnde, speicherEnde, envComposite, envThickness, huelleBezug, huelleErscheinung, huelleDeckeDicke, huelleDeckeBezug, parapet, dachform, dachneigung, entranceCfg, customWalls, customColumns, customWindows, envOpenings, customZones, customSlabs, customRoofs, customStairs, gauben, planNotizen, vordaecher, verschneidung, dachIfc, attributLayer]);
+  }, [projectId, ladeEnde, speicherEnde, envComposite, envThickness, huelleBezug, huelleErscheinung, huelleDeckeDicke, huelleDeckeBezug, parapet, dachform, dachneigung, entranceCfg, autoFenster, verglasung, customWalls, customColumns, customWindows, envOpenings, customZones, customSlabs, customRoofs, customStairs, gauben, planNotizen, vordaecher, verschneidung, dachIfc, attributLayer, schnittLinien]);
 
   /**
    * 115-05a (A-3): writes a pending autosave of a project the studio left (switch) or of itself unmounting (tab switch, route
@@ -1496,7 +1568,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     return { x: l.x, y: l.y };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bp.footprintLageM, drawn, complexData?.buildings, complexData?.site_parcel]);
-  const gelaende = useMemo(() => gelaendeEbenen({ massing: massingLayer, demGrid: grid, patch_m: 200, umriss: model.footprint, lageSite: gelaendeLageSite, okffNHN_m: okffNHN }), [massingLayer, grid, model.footprint, gelaendeLageSite, okffNHN]);
+  // W-1118-23: plus the heights typed per building corner (gelaende_layer) where the sandbox has no raster of that layer
+  const gelaende = useMemo(() => gelaendeEbenen({ massing: massingLayer, demGrid: grid, patch_m: 200, umriss: model.footprint, lageSite: gelaendeLageSite, okffNHN_m: okffNHN, punkte: gelaendeLayer }), [massingLayer, grid, model.footprint, gelaendeLageSite, okffNHN, gelaendeLayer]);
   // the offline stand-in of the elevation model is invented terrain: shown in 3D as a backdrop, never used for numbers, sections or IFC
   const gelaendeDemo = gelaende.quelleBestand === "hoehenmodell" && gelaendeOffline;
   const erdmassen = useMemo(() => (gelaendeDemo ? null : erdmassenZwischen(gelaende.bestand, gelaende.neu)), [gelaende, gelaendeDemo]);
@@ -1687,21 +1760,52 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // Quelle für 3D und IFC-Export, damit Modell und Export nicht auseinandergehen
   // (KD-16). Benutzerplatzierte Öffnungen verdrängen das Auto-Fenster an
   // derselben Stelle (keine überlappenden Löcher/Voids).
+  // 108-01: the global roof form once (globalesDach) — section, 3D and solid relations read the same roof; the section axis across the ridge
+  const globalDach = useMemo(() => globalesDach(model, dachform, dachneigung, gs), [model, dachform, dachneigung, gs]);
+  // W-1118-07: the ONE chimney of the model (record expose_layer.kamin, edited in the exposé panel) as a building element — plan, section, 3D and IFC
+  const kaminEl = useMemo(() => kaminElement(exposeLayer && typeof exposeLayer === "object" ? /** @type {any} */ (exposeLayer).kamin : null, { model, geschosse: gs, dach: globalDach }), [exposeLayer, model, gs, globalDach]);
+  // 2.3 (108-13b): the hull openings of the model = the placed ones + the knee-wall part of every flush dormer's window (derived from
+  // `gauben`, never stored). 3D, plan, sheet, solids and IFC read this list; editing and the exposé keep reading `envOpenings`.
+  const envOeffnungenModell = useMemo(() => {
+    const abgeleitet = gaubenHuellOeffnungen(gauben, model, globalDach, gs);
+    return abgeleitet.length ? [...envOpenings, ...abgeleitet] : envOpenings;
+  }, [envOpenings, gauben, model, globalDach, gs]);
   const placedEnv = useMemo(
-    () => envOpenings.map((o) => ({ level: o.level, edge: o.edge, u: o.u, width: oeffnungsMasse(o).w })), // 107-04: own width of the opening first
-    [envOpenings],
+    () => envOeffnungenModell.map((o) => ({ level: o.level, edge: o.edge, u: o.u, width: oeffnungsMasse(o).w })), // 107-04: own width of the opening first
+    [envOeffnungenModell],
   );
   // 108-01 (D-EFH-04): the entrance in effect — a stored choice wins, "not set" is off with an own hull door on the ground floor
   const eingangAn = eingangWirksam(entranceCfg, envOpenings);
   const entranceWirksam = useMemo(() => ({ ...entranceCfg, enabled: eingangAn }), [entranceCfg, eingangAn]);
   const autoOpenings = useMemo(
-    () => autoEnvOpenings(model.walls, { entrance: entranceWirksam }, placedEnv),
-    [model, entranceWirksam, placedEnv],
+    // 108-04: + the governing terrain, so a released basement edge keeps only windows above the ground (108-10 rest)
+    () => autoEnvOpenings(model.walls, { entrance: entranceWirksam, autoFenster, gelaendeFn, umriss: model.footprint }, placedEnv),
+    [model, entranceWirksam, placedEnv, autoFenster, gelaendeFn],
   );
+  // W-1118-26: window-area proof per room (BayBO Art. 45 Abs. 2, 1/8 of the net area) from the windows the model really has — hull
+  // (placed + rule windows) and drawn walls; read by the room stamp in the plan and the room inspector
+  const raumNachweise = useMemo(() => {
+    const fenster = fensterFuerNachweis({ huellWaende: model.walls, huellOeffnungen: [...envOeffnungenModell, ...autoOpenings], waende: customWalls, oeffnungen: customWindows });
+    const waende = [...model.walls, ...customWalls];
+    return new Map(customZones.map((z) => [z._idx, { fenster: fensterflaechenNachweis(z, { netto_m2: nettoFlaeche_m2(z, { stuetzen: customColumns, zonen: customZones, waende }), fenster, alleZonen: customZones }) }]));
+  }, [model, envOeffnungenModell, autoOpenings, customWalls, customWindows, customZones, customColumns]);
   /** 108-01: the effective entrance opening for plan and PDF (null = off: no door symbol, no dimension cut). */
   const eingangOeffnung = useMemo(() => entranceOpening(model.walls, entranceWirksam), [model, entranceWirksam]);
-  // 108-01: the global roof form once (globalesDach) — section, 3D and solid relations read the same roof; the section axis across the ridge
-  const globalDach = useMemo(() => globalesDach(model, dachform, dachneigung, gs), [model, dachform, dachneigung, gs]);
+  /**
+   * 124-10 × 108-10b: fall height in front of an opening for the default fall-protection height of a fixed lower glazing — floor level
+   * minus the lowest governing ground outside the wall (gelaendePruefung.fallhoeheVorOeffnung). Without terrain, or for an inner wall,
+   * the wall bottom above ±0,00 as before (124-10 assumption: terrain at ±0,00).
+   * @param {{a: {x: number, z: number}, b: {x: number, z: number}}} w host wall (m) @param {number} u middle along the wall (m)
+   * @param {number} breite_m opening width (m) @param {number} boden_m floor level = wall bottom, m relative to ±0,00
+   * @returns {number} m
+   */
+  const fallhoeheAn = useCallback((w, u, breite_m, boden_m) => {
+    const r = fallhoeheVorOeffnung({ a: w.a, b: w.b, u, breite_m, boden_m, umriss: model.footprint, hoeheFn: gelaendeFn });
+    return r ? r.fallhoehe_m : boden_m;
+  }, [model, gelaendeFn]);
+  /** The same for the screen plan (BimPlan2D fallhoeheFn): hull walls carry `elevation`, drawn walls their bottom from the storey table. */
+  const fallhoeheFuerPlan = useCallback((/** @type {any} */ o, /** @type {any} */ w, /** @type {number} */ breite_m, /** @type {number} */ u) =>
+    fallhoeheAn(w, u, breite_m, w.edge != null && w._idx == null ? Number(w.elevation) || 0 : unterkante(w, gs)), [fallhoeheAn, gs]);
   // 108-03: the hull walls of the top storey with their profile under that roof (gable walls up to the ridge); same model object without a pitched roof
   const giebel = useMemo(() => mitGiebelProfilen(model, globalDach), [model, globalDach]);
   // 108-03 follow-up (user 08.11.2026 "die selektierte Wand durchdringt das Dach"): drawn walls of the attic are cut at the global roof in 3D and
@@ -1718,19 +1822,25 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     const ueberGelaende_m = boden_ueber && boden_ueber.mittel_m > VOLLGESCHOSS_UEBER_GELAENDE_M ? boden_ueber.mittel_m : null;
     return vollgeschossAusDach({ grundriss: model.footprint, dachEbenen: dachEbenen(globalDach), boden_m: boden, ueberGelaende_m });
   }, [model, globalDach, gelaendeFn]);
+  // W-1118-27: clear height per storey (finished floor to the underside of the ceiling slab) for the storey table; entering it sets the storey height
+  const lichteHoehen = useMemo(() => new Map(lichteHoehenJeGeschoss({ model, geschosse: gs, gezeichnet: customSlabs }).map((z) => [z.level, z])), [model, gs, customSlabs]);
+  // 124-12 (W-1118-06): the attic (same floor and roof as vollgeschossDg) with its dormers — clear height of the rooms after WoFlV § 4
+  const dgHoehen = useMemo(() => dachgeschossHoehen({ model, dach: globalDach, gauben, geschosse: gs }), [model, globalDach, gauben, gs]);
   /** @type {"x"|"z"} */
   const schnittAchse = schnittAchseWahl ?? schnittAchseQuerZumFirst(globalDach) ?? "x";
+  // 115-08 (W-1115-08): the ONE frame of the shown section — axis plus the stored position / view direction of its line
+  const schnittR = useMemo(() => schnittRahmenAus(schnittAchse, schnittLinien), [schnittAchse, schnittLinien]);
   // 108-10: terrain profiles along the section line, 3 m beyond the building on both sides (the reach of the ground line). The existing
   // ground of the elevation model goes into the drawing as an assumption; the invented offline heights never do.
   const gelaendeSchnitt = useMemo(() => {
     const fp = Array.isArray(model.footprint) ? model.footprint : [];
     if (fp.length < 3) return null;
-    const werte = fp.map((/** @type {{x: number, z: number}} */ q) => (schnittAchse === "z" ? q.z : q.x));
+    const werte = fp.map((/** @type {{x: number, z: number}} */ q) => schnittR.s(q)); // 115-08: s of the section frame
     const von = Math.min(...werte) - 3, bis = Math.max(...werte) + 3;
-    const bestand = gelaendeDemo ? [] : gelaendeProfil(gelaende.bestand, schnittAchse, von, bis);
-    const neu = gelaendeProfil(gelaende.neu, schnittAchse, von, bis);
+    const bestand = gelaendeDemo ? [] : gelaendeProfil(gelaende.bestand, schnittR, von, bis);
+    const neu = gelaendeProfil(gelaende.neu, schnittR, von, bis);
     return bestand.length || neu.length ? { bestand, neu, annahme: gelaende.quelleBestand === "hoehenmodell" } : null;
-  }, [gelaende, gelaendeDemo, model.footprint, schnittAchse]);
+  }, [gelaende, gelaendeDemo, model.footprint, schnittR]);
 
   // ---- 107-04: opening chain (host, sizes, height anchor, new opening) ----
   // The walls an opening can sit in (drawn + hull walls), for wirtVon() — the ONE host resolver (also used by the IFC export).
@@ -1754,7 +1864,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // walls may be inner walls — the ground inside the house is no measure); a warning in the layer panel, never a block.
   const gelaendePruefung = useMemo(() => {
     if (!gelaendeFn) return null;
-    /** @type {Array<{kind: string, level: number, edge: number, unter_m: number, ganz: boolean}>} */
+    /** @type {Array<{kind: string, level: number, edge: number, unter_m: number, ganz: boolean, schacht?: boolean}>} */
     const unter = [];
     const pruefe = (/** @type {any} */ o) => {
       const wirt = wirtVon(o, wirtModell);
@@ -1762,7 +1872,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       const m = masseAmWand(o, wirt.wand, wirt.wand.unterkante_m);
       const sill = wirt.wand.unterkante_m + m.sill;
       const r = oeffnungGegenGelaende({ a: wirt.wand.a, b: wirt.wand.b, u: wirt.u ?? o.u, breite_m: m.w, bruestung_m: sill, oben_m: sill + m.h, umriss: model.footprint, hoeheFn: gelaendeFn });
-      if (r && r.unter_m > UNTER_GELAENDE_TOL_M) unter.push({ kind: o.kind || "window", level: o.level, edge: o.edge, unter_m: r.unter_m, ganz: r.ganz });
+      // W-1118-24: an opening with a light well stays in the list, marked — the panel shows it as covered, not as a warning
+      if (r && r.unter_m > UNTER_GELAENDE_TOL_M) unter.push({ kind: o.kind || "window", level: o.level, edge: o.edge, unter_m: r.unter_m, ganz: r.ganz, schacht: !!lichtschachtVon(o) });
     };
     envOpenings.forEach(pruefe);
     autoOpenings.forEach(pruefe);
@@ -1770,6 +1881,84 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     return { unter, geschosse };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gelaendeFn, envOpenings, autoOpenings, wirtModell, model, customSlabs, gs]);
+  // ---- W-1118-23: terrain per building corner — plinth per side, outside stair, elevations ----
+  // the two layers as height functions for the elevations (existing ground never from the invented offline heights)
+  const gelaendeFnBestand = useMemo(() => {
+    const r = gelaendeDemo ? null : gelaende.bestand;
+    return r ? (/** @type {{x: number, z: number}} */ p) => hoeheBei(r, p) : null;
+  }, [gelaende, gelaendeDemo]);
+  const gelaendeFnNeu = useMemo(() => {
+    const r = gelaende.neu;
+    return r ? (/** @type {{x: number, z: number}} */ p) => hoeheBei(r, p) : null;
+  }, [gelaende]);
+  // visible plinth per side against the ground floor level (±0,00 = level 0 of the storey table)
+  const gelaendeSockel = useMemo(() => sockelJeSeite(model.footprint, gelaendeFn, { okff_m: elevationOf(0, gs) }), [model.footprint, gelaendeFn, gs]);
+  // 108-04: ALL hull openings as one resolved list (placed incl. the knee-wall part of flush dormer windows, rule windows, entrance) with
+  // the sizes 3D cuts (masseAmWand), the 124-10 transom and the fall height in front (108-10b). Section (screen and sheet), elevations
+  // and the exposé read it — the same openings as 3D and IFC.
+  const huellOeffnungen = useMemo(() => huellOeffnungenListe({
+    walls: model.walls, placed: envOeffnungenModell, regel: autoOpenings,
+    masse: (o, w) => masseAmWand(o, w, w.elevation),
+    fallhoehe: (o, w, m, u) => fallhoeheAn(w, u, m.w, Number(w.elevation) || 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [model, envOeffnungenModell, autoOpenings, fallhoeheAn, customSlabs, gs]);
+  // W-1118-24: the light wells of the placed hull openings (record field `lichtschacht`), built from the same resolved sizes as 3D and
+  // the section, their top on the governing terrain (gelaendeFn — heights per building corner, 108-10b). Plan, section, elevation, 3D
+  // and IFC read this one list. Rule openings carry no record of their own and get no well [ASSUMED: a basement window is placed].
+  const lichtschaechte = useMemo(() => {
+    /** @type {Array<import("@core/lib/bauteil/lichtschacht.js").LichtschachtKoerper>} */
+    const out = [];
+    for (const o of huellOeffnungen) {
+      if (o.quelle !== "eigen") continue;
+      const schacht = lichtschachtVon(o.satz);
+      const wirt = schacht ? wirtVon(o.satz, wirtModell) : null;
+      if (!wirt) continue;
+      const k = lichtschachtKoerper({ wand: wirt.wand, u: o.u, breite_m: o.width, bruestung_m: o.unten_m, oben_m: o.unten_m + o.height, umriss: model.footprint, hoeheFn: gelaendeFn, schacht });
+      if (k) out.push({ ...k, schluessel: `env:${o.level}:${o.edge}:${o.satz?._idx ?? ""}` });
+    }
+    return out;
+  }, [huellOeffnungen, wirtModell, model, gelaendeFn]);
+  // hull openings with their sizes for the elevations — from the one list (before: placed and rule openings resolved here once more)
+  const ansichtOeffnungen = useMemo(() => {
+    /** @type {import("@designer/lib/ansichtGrafik").AnsichtOeffnung[]} */
+    const out = [];
+    for (const o of huellOeffnungen) {
+      const w = model.walls.find((/** @type {any} */ x) => x.level === o.level && x.edge === o.edge);
+      if (!w) continue;
+      out.push({ a: w.a, b: w.b, u: o.u, breite_m: o.width, unten_m: o.unten_m, oben_m: o.unten_m + o.height, art: o.kind, riegel_m: o.riegel_m != null ? o.unten_m + o.riegel_m : null });
+    }
+    return out;
+  }, [huellOeffnungen, model]);
+  // outside stair in front of the entrance: the automatic entrance in effect, else the first own door of the ground floor [ASSUMED: the
+  // entrance of a house with its own doors is the first door placed on level 0]; it follows the governing ground (aussentreppeBedarf)
+  const aussentreppe = useMemo(() => {
+    if (!gelaendeFn) return null;
+    const tuer = eingangOeffnung || envOpenings.find((/** @type {any} */ o) => o?.kind === "door" && (Number(o.level) || 0) === 0);
+    const wirt = tuer ? wirtVon(tuer, wirtModell) : null;
+    if (!tuer || !wirt) return null;
+    const m = masseAmWand(tuer, wirt.wand, wirt.wand.unterkante_m);
+    const r = aussentreppeBedarf({ a: wirt.wand.a, b: wirt.wand.b, u: wirt.u ?? tuer.u, breite_m: m.w, schwelle_m: wirt.wand.unterkante_m + m.sill, umriss: model.footprint, hoeheFn: gelaendeFn });
+    return r ? { ...r, wand: { a: wirt.wand.a, b: wirt.wand.b } } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gelaendeFn, eingangOeffnung, envOpenings, wirtModell, model, customSlabs, gs]);
+  // corner rows of the card: stored value and the height the drawings use, per layer
+  const gelaendeEckZeilen = useMemo(() => eckZeilen(model.footprint, gelaendeLayer, { bestand: gelaendeFnBestand, neu: gelaendeFnNeu }), [model.footprint, gelaendeLayer, gelaendeFnBestand, gelaendeFnNeu]);
+  /** Stores one corner height (or clears it); a value outside ±50 m (a typed sea level) is refused with the reason. */
+  const gelaendeEckeSetzen = (/** @type {{x: number, z: number}} */ p, /** @type {"bestand"|"neu"} */ art, /** @type {number|null} */ wert) => {
+    try { setGelaendeLayer(punktSetzen(gelaendeLayer, p, art, wert)); setGelaendeEckFehler(""); } catch (e) { setGelaendeEckFehler(String(/** @type {any} */ (e)?.message || e)); }
+  };
+  /**
+   * One elevation as a sheet graphic (screen, single PDF and plan set build it here, so they cannot differ).
+   * @param {import("@core/lib/massing/gelaendeSockel.js").Richtung} richtung @param {number} massstab denominator @param {boolean} sw black and white
+   * @param {Record<string, boolean>|null} vis layer visibility
+   */
+  const ansichtGrafikFuer = (richtung, massstab, sw, vis) => ansichtGrafik({
+    model, dach: globalDach, richtung, massstab, sw, layerVis: vis, t: tz,
+    gelaende: { bestand: gelaendeFnBestand, neu: gelaendeFnNeu, annahme: gelaende.quelleBestand === "hoehenmodell" },
+    oeffnungen: ansichtOeffnungen, treppe: aussentreppe, treppeWand: aussentreppe?.wand || null,
+    lichtschaechte, // W-1118-24: grating line and the hidden well
+    materialien: { fassade: huelleErscheinung, dach: huellMaterial(materialLayer, "dach"), sockel: huellMaterial(materialLayer, "sockel") }, // 115-06
+  });
   /** The type object of an opening with its own sizes laid over it (columns, rows, glass from the type) — what buildGlazing needs. */
   const typAmWand = (o, w, unterkante_m) => ({ ...openingTypeById(o.kind, o.typeId), ...masseAmWand(o, w, unterkante_m) });
   // Executed penetrations of the openings planning that lie IN their host wall (drawn or hull): a hole through all layers, like an opening without a filling.
@@ -1823,7 +2012,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     for (const w of model.walls) {
       const k = `env:${w.level}:${w.edge}`;
       const ops = autoOpenings.filter((o) => o.level === w.level && o.edge === w.edge).map((o) => ({ u: o.u, sill: o.sill, width: o.width, height: o.height }));
-      envOpenings.filter((e) => e.level === w.level && e.edge === w.edge).forEach((e) => { const ty = masseAmWand(e, w, w.elevation); ops.push({ u: e.u, sill: ty.sill, width: ty.w, height: ty.h }); });
+      envOeffnungenModell.filter((e) => e.level === w.level && e.edge === w.edge).forEach((e) => { const ty = masseAmWand(e, w, w.elevation); ops.push({ u: e.u, sill: ty.sill, width: ty.w, height: ty.h }); }); // 2.3: incl. flush dormer windows
       m.set(k, ops);
     }
     for (const w of customWalls) {
@@ -1834,7 +2023,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     for (const l of durchbruchLoecher) m.get(l.schluessel)?.push({ u: l.u, sill: l.sill, width: l.width, height: l.height });
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verschneidung, seoAktiv, model, customWalls, customWindows, envOpenings, autoOpenings, durchbruchLoecher, gs]);
+  }, [verschneidung, seoAktiv, model, customWalls, customWindows, envOeffnungenModell, autoOpenings, durchbruchLoecher, gs]);
   const vGuids = useMemo(() => {
     /** @type {Map<string, string>} */
     const m = new Map();
@@ -1916,11 +2105,14 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     const fp = model.footprint || [];
     const x0 = Math.min(...fp.map((q) => q.x)) - 50, x1 = Math.max(...fp.map((q) => q.x)) + 50;
     const huelle = [...vBaender.jeSchluessel.entries()].filter(([k]) => k.startsWith("env:")).flatMap(([, b]) => b);
-    return vModul.schnittFlaechen(huelle, waende, { a: { x: x0, z: 0 }, b: { x: x1, z: 0 } }).map((f) => ({ ...f, color: vSchicht(f.schluessel, f.schicht).color }));
+    // 115-08: the A-A line at its stored position (z = lage), x read as s of the frame (a turned-round view mirrors it)
+    const rA = schnittRahmenAus("x", schnittLinien);
+    const z = rA.lage_m;
+    return schnittFlaechenImRahmen(vModul.schnittFlaechen(huelle, waende, { a: { x: x0, z }, b: { x: x1, z } }), rA).map((f) => ({ ...f, color: vSchicht(f.schluessel, f.schicht).color }));
   };
   const vSchnittFlaechen = useMemo(() => vSchnittFlaechenFuer(vSolidsAktuell?.waende || null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [vBaender, vSolidsAktuell, vModul, model]);
+    [vBaender, vSolidsAktuell, vModul, model, schnittLinien]);
   /**
    * Data-sheet entry of an intersected component: quantity and source, warning of the volume comparison (null = none yet / not intersected).
    * @param {string} k component key ("env:…", "cw:…", "decke:<_idx>")
@@ -2208,13 +2400,14 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   }, [oeffnungsProblemText]);
 
   // ---- Werkzeug wählen ----
-  const FUNCTIONAL = ["arrow", "wall", "column", "window", "door", "oeffnung", "zone", "slab", "roof", "section", "punkte"]; // bereits aktiv
+  const FUNCTIONAL = ["arrow", "wall", "column", "window", "door", "oeffnung", "zone", "slab", "roof", "section", "punkte", "treppe"]; // bereits aktiv (108-07: treppe)
   const selectTool = (id) => {
     // 261111-zs1: the points tool keeps the selection ("selected wall + one point" for a door)
     if (id !== "punkte") { setSelected(null); setMultiSel([]); } setDraft([]); setHover(null); planHoverRef.current = null; setHint(""); fangZeigen(null);
     setMassEingabe(""); setMassFehler(false); // part 3: a typed length belongs to the chain of the tool
     ecke3dRef.current = null; // 107-04: a half-drawn 3D rectangle is dropped with the tool
     if (id === "section") { setView("schnitt"); setTool("arrow"); return; }
+    if (id === "elevation") { setView("ansicht"); setTool("arrow"); return; } // W-1118-23: the elevations
     if (!FUNCTIONAL.includes(id)) { setHint(`Werkzeug „${id}" kommt in einer späteren Welle.`); return; }
     setTool(id);
     // Zeichnen passiert im Grundriss — except windows, doors and wall openings: they also go onto a wall face in 3D (107-04, Glue-To)
@@ -2233,6 +2426,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       { id: "window", label: "Fenster", icon: AppWindow },
       { id: "oeffnung", label: "Öffnung", icon: SquareDashed },
       { id: "zone", label: "Zone", icon: Frame },
+      { id: "treppe", label: "Treppe", icon: Footprints }, // 108-07: stair tool (antritt, direction)
       { id: "punkte", label: "Punkte", icon: Crosshair }, // 261111-zs1: numbered pointing points for „Zeigen und Sagen“
     ] },
     { group: "Viewpoint", items: [
@@ -2347,6 +2541,11 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     if (!din277Offen) return null;
     return din277Flaechen({ zonen: customZones, waende: raumWandEintraege, stuetzen: customColumns, footprint: model.footprint || [], ebenen: ebenenListe(model) });
   }, [din277Offen, customZones, raumWandEintraege, customColumns, model]);
+  // 124-12 (W-1118-06): living area after WoFlV per storey beside the DIN 277 rows — the same net areas as the table, attic by clear height
+  const woflv = useMemo(() => {
+    if (!din277Offen) return null;
+    return woflvSummen(customZones, (z) => nettoFlaeche_m2(z, { stuetzen: customColumns, zonen: customZones, waende: raumWandEintraege }), dgHoehen);
+  }, [din277Offen, customZones, raumWandEintraege, customColumns, dgHoehen]);
 
   // ---- Zeichen-Interaktion aus dem Grundriss ----
   const onPoint = (p0, e = null, roh = null, pxJeM = 0) => {
@@ -2380,6 +2579,23 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       } else {
         setHint(tz(meldung || ""));
       }
+    } else if (tool === "treppe") {
+      // 108-07 (Task 4): the stair tool — first click = antritt (middle of the first riser), second click = the direction of ascent; the
+      // stair gets the type chosen beside the hint (gerade / zweiläufig / viertelgewendelt) and the standard width, then it is selected so
+      // the inspector shows it (width, risers, railing there). Direction snapped to 15° unless Alt is held ([ASSUMED] the plan's 15° snap).
+      // The "Treppe einfügen" button stays as the quick way (108-06).
+      if (!draft.length) { setDraft([p]); return; }
+      const a = draft[0];
+      const dx = p.x - a.x, dz = p.z - a.z;
+      if (Math.hypot(dx, dz) < 0.2) { setHint(tz("Treppe: die Laufrichtung weiter vom Antritt entfernt klicken")); return; }
+      let grad = (Math.atan2(dz, dx) * 180) / Math.PI;
+      if (!e?.altKey) grad = Math.round(grad / 15) * 15;
+      grad = Math.round((((grad % 360) + 360) % 360) * 10) / 10;
+      const idx = idRef.current++;
+      const neu = { level: ebeneKlemmen(model, planLevel), art: treppenWerkzeugArt, start: { x: a.x, z: a.z }, richtung_grad: grad, breite_m: STANDARD_BREITE_M, _idx: idx };
+      setCustomStairs((ts) => [...ts, neu]);
+      setDraft([]); setHover(null); planHoverRef.current = null;
+      setTool("arrow"); setSelected({ type: "stair", index: idx });
     } else if (tool === "slab" || tool === "roof") {
       // Polygon: Punkte sammeln (Abschluss per Doppelklick → onFinish)
       setDraft((d) => (d.length && Math.hypot(p.x - d[d.length - 1].x, p.z - d[d.length - 1].z) < 0.05 ? d : [...d, p]));
@@ -3203,19 +3419,17 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     try {
       const { exposeBildRendern, EXPOSE_BILD } = await import("@designer/lib/exposeBild.js");
       const layer = exposeLayer && typeof exposeLayer === "object" ? exposeLayer : null;
-      // hull openings with the sizes the 3D view cuts into the wall (masseAmWand: sill converted to the wall bottom), so the
-      // picture's frames sit exactly in the holes
-      const oeffnungen = envOpenings.map((/** @type {any} */ e) => {
-        const w = (model.walls || []).find((/** @type {any} */ x) => x.level === e.level && x.edge === e.edge);
-        if (!w) return e;
-        const ty = masseAmWand(e, w, w.elevation);
-        return { ...e, width: ty.w, height: ty.h, y_unten_m: w.elevation + ty.sill };
-      });
+      // 108-04: ALL hull openings of the one list (placed, rule windows, entrance; huellOeffnungen) with the sizes the 3D view cuts into
+      // the wall, so the picture's frames and door leaves sit exactly in the holes — before, rule windows and the automatic entrance
+      // stayed bare holes in the picture; `riegel_m` = 124-10 transom above the bottom
+      // (the knee-wall part of a dormer window is left out: exposeSzene frames the dormer window as a whole)
+      const oeffnungen = huellOeffnungen.filter((o) => o.satz?.abgeleitet !== "gaube").map((o) => ({ ...o.satz, level: o.level, edge: o.edge, kind: o.kind, u: o.u, width: o.width, height: o.height, sill: o.sill, y_unten_m: o.unten_m, riegel_m: o.riegel_m }));
       // furniture: the furnishing of the apartment planner with storey and type (exposeMoebel.js gives it bodies)
-      const [{ moebelAufloesen }, { MOEBEL_KATALOG, raumGuid }] = await Promise.all([import("@designer/lib/exposeMoebel.js"), import("@designer/lib/moebel.js")]);
+      // 115-11: every catalogue type (office, living, kitchen, bath, utility) — before, only the office groups resolved and living pieces were missing
+      const [{ moebelAufloesen }, { alleKatalogTypen, raumGuid }] = await Promise.all([import("@designer/lib/exposeMoebel.js"), import("@designer/lib/moebel.js")]);
       const moebel = moebelAufloesen(complexData?.moeblierung || null, customZones.map((/** @type {any} */ z) => ({ ...z, guid: raumGuid(z) })),
-        [...MOEBEL_KATALOG.flatMap((/** @type {any} */ g) => g.typen), ...(Array.isArray(complexData?.moebel_eigene) ? complexData.moebel_eigene : [])]);
-      const daten = { model, dach: globalDach, gs, gauben, envOpenings: oeffnungen, layer, moebel, customWalls };
+        alleKatalogTypen(Array.isArray(complexData?.moebel_eigene) ? complexData.moebel_eigene : []));
+      const daten = { model, dach: globalDach, gs, gauben, envOpenings: oeffnungen, layer, moebel, customWalls, materialien: materialLayer }; // 115-06: + model materials
       const blicke = einBlick ? [einBlick] : alleBlicke && Array.isArray(layer?.blicke) ? layer.blicke.filter((/** @type {any} */ b) => Array.isArray(b?.pos) && Array.isArray(b?.ziel)) : [];
       if (alleBlicke && !blicke.length) { setHint(tz("Für dieses Projekt sind keine Blickpunkte gespeichert.")); return; }
       const d = new Date(), stempel = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
@@ -3330,9 +3544,13 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     const vorPins = /** @type {Record<string, any>} */ ({ customWalls, customColumns, customZones, customSlabs, customRoofs, customStairs, gauben });
     if (warSauber && Object.entries(gepinnt).some(([k, v]) => v !== vorPins[k])) exportPinsSpeichernRef.current = projectId || null;
     const ifc = exportIFC(model, {
-      customWalls: gepinnt.customWalls, customColumns: gepinnt.customColumns, customWindows, envOpenings, autoOpenings, // (drawn attic walls get their roof profile inside exportIFC)
+      customWalls: gepinnt.customWalls, customColumns: gepinnt.customColumns, customWindows, envOpenings: envOeffnungenModell, autoOpenings, // (drawn attic walls get their roof profile inside exportIFC); 2.3: + knee-wall part of flush dormer windows
       customZones: gepinnt.customZones, customSlabs: gepinnt.customSlabs, customRoofs: gepinnt.customRoofs.map(dachMigrieren), storeyHeight, geschosse, // 107-02: a roof with only `pitch` is read as ridge rise in m, whatever path created it
       vordaecher, // W-1118-29: canopies (IfcRoof USERDEFINED "Vordach")
+      kamin: kaminEl, // W-1118-07: chimney shaft (IfcChimney with its flues as voids of the profile)
+      lichtschaechte, // W-1118-24: light wells (IfcBuildingElementProxy "Lichtschacht")
+      verglasung, // 124-11: project default glazing → Pset_BIT_Verglasung of the windows (only once set)
+      materialZuweisung: { layer: materialLayer, huelle_erscheinung: huelleErscheinung }, // 115-06: IfcMaterial of roof, dormers, window frames, facade/plinth
       customStairs: gepinnt.customStairs, gauben: gepinnt.gauben, // 108-06: IfcStair + derived slab openings; 108-13: dormers on the global roof (need dachGlobal)
       netz: netzLayer, // Phase 41 (NETZ-05): Leitungen als Segment-Elemente
       // 97-02a: every element with its data sheet (stable GUID, Pset_BIT_Bauteil, material, DIN 276); beams from statik_layer.
@@ -3542,17 +3760,25 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // current storey with the lens applied; 106-11: plus the marks of unreleased AI changes.
   // 107-12: built from a VIEW (the applied saved one or the state), not from loose state: lens, level, scale, S/W, layers and the
   // view parameters come from `aus`.
-  const aktuelleGrafik = (/** @type {any} */ aus, /** @type {import("@core/lib/zeigen/planStand.js").ModellStand|null} */ st = null, /** @type {Map<string, any>|null} */ schichtFlaechen = null, /** @type {Record<string, any>} */ zusatz = {}) => {
+  /** W-1118-11: resolved furniture for the sheet ({liste, stufe, blatt}), filled lazily by the effect beside the 3D furniture. */
+  const blattMoebelRef = useRef(/** @type {{liste: any[], stufe: "standard"|"B"|"R", blatt: (l: any[], level: number, s: "standard"|"B"|"R") => {koerper: Array<Array<{x: number, z: number}>>, flaechen: Array<Array<{x: number, z: number}>>}}|null} */ (null));
+  const aktuelleGrafik = (/** @type {any} */ aus, /** @type {import("@core/lib/zeigen/planStand.js").ModellStand|null} */ st = null, /** @type {Map<string, any>|null} */ schichtFlaechen = null, /** @type {Record<string, any>} */ zusatzRoh = {}) => {
     const brille = brilleVon(aus.brille);
     const lvl = ebeneKlemmen(model, aus.level);
+    // 115-10: `ebenen` = the layer switches of the preview dialog for this output only (override on top of the view's set)
+    const { ebenen: ebenenAusgabe, ...zusatz } = zusatzRoh;
     // named combination = its set, "Eigene" = the layers stored with the view (review 107-12); only a state without either reads the switches
-    const vis = ebenenSichtbarkeit(aus, DEFAULT_LAYERS, LAYER_COMBOS) || layerVis;
+    const visAnsicht = ebenenSichtbarkeit(aus, DEFAULT_LAYERS, LAYER_COMBOS) || layerVis;
+    const vis = ebenenAusgabe ? { ...visAnsicht, ...ebenenAusgabe } : visAnsicht;
     const grafik = planGrafik({ model, level: lvl, customWalls: sichtbarUnter(brille, customWalls), customColumns: sichtbarUnter(brille, customColumns),
       customSlabs: sichtbarUnter(brille, customSlabs), customRoofs: sichtbarUnter(brille, customRoofs), customZones, brille,
       customStairs, gauben, dach: globalDach, geschosse: gs, // 108-06 / 108-13: stair symbol and dormer outline on the sheet
       vordaecher, // W-1118-29: canopy outline (dashed, above the cut plane)
+      schnittLinien: schnittLinien ?? {}, // 115-08: section lines A-A / B-B at their stored position (DIN 1356-1)
+      kamin: kaminEl, schnittHoehe: cutHeight, // 2.8: chimney shaft (W-07), low walls as view lines (W-08)
+      lichtschaechte, // W-1118-24: light wells of the basement windows
       // 106-11 review: openings only locate the mark of a changed opening on its drawn host wall (the sheet draws no openings)
-      customWindows, envOpenings,
+      customWindows, envOpenings: envOeffnungenModell, // 2.3: + knee-wall part of flush dormer windows
       huelleStatus: zeigtStatus(brille, attributeVon(attributLayer, "hull-wall")?.status) ? attributeVon(attributLayer, "hull-wall")?.status ?? null : null, massstab: aus.scale, sw: aus.sw,
       // Print what the plan shows: the layer switches and the workshop walls (same inputs as BimPlan2D).
       layerVis: zeigtStatus(brille, attributeVon(attributLayer, "hull-wall")?.status) ? vis : { ...vis, shell: false },
@@ -3561,6 +3787,10 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       ansicht: ansichtVon(aus, aus === aktiverAusschnitt),
       blattDrehung: blattDrehungWirksam(planDrehungen), // 115-04: sheet orientation of the floor plan (0 = the sheet as before)
       eingang: eingangOeffnung, // 108-01: no entrance symbol when the automatic entrance is off (D-EFH-04)
+      autoFenster, // 108-04 (part): the switch of the rule windows
+      autoOpenings, // 108-04: rule windows and entrance from the one list (position and width as in 3D)
+      // W-1118-11: furniture bodies and movement areas of this storey (layers "moebel" / "bewegung"); null until resolved = none
+      moebel: blattMoebelRef.current ? blattMoebelRef.current.blatt(blattMoebelRef.current.liste, lvl, blattMoebelRef.current.stufe) : null,
       ...zusatz }); // W-1118-21: the plan set adds the dimension chains and always a view state (opening symbols)
     return { grafik, brille, lvl, vis };
   };
@@ -3586,37 +3816,53 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     return vModul.aktuelleSolids(vBaenderSolid, r?.waende || vSolids?.waende || null);
   };
   // 104-06: the current floor plan as DXF R12 (layers A_WAND, A_STUETZE, A_DECKE …, metres).
-  const exportPlanDXF = async () => {
+  /**
+   * 115-10: the sheet options of the preview dialog (or none) applied to the view: scale override, layer override, plan type of
+   * the plan (the stored one when the dialog did not hand one — e.g. "An Plan ablegen"). The view identity of `ansichtVon` is
+   * taken from the unchanged view object, so a scale override never drops the applied saved view.
+   * @param {{massstab?: number, ebenen?: Record<string, boolean>, planart?: any}} o
+   * @param {"grundriss"|"schnitt"|"ansicht"|"plansatz"} art
+   */
+  const ausgabeOptionen = (o, art) => {
+    const basis = aktiverAusschnitt || zustandJetzt; // 107-12: the saved view while it is applied
+    const aus = o.massstab ? { ...basis, scale: o.massstab } : basis;
+    const schluessel = planSchluessel({ art, level: ebeneKlemmen(model, basis.level), achse: schnittAchse, richtung: ansichtRichtung });
+    const eintrag = o.planart !== undefined ? o.planart : planartAusLayer(ansichtLayer, schluessel);
+    return { basis, aus, zusatz: { ansicht: ansichtVon(basis, basis === aktiverAusschnitt), ...(o.ebenen ? { ebenen: o.ebenen } : {}) }, planart: eintrag ? planartKopf(eintrag) : null, schluessel };
+  };
+  const exportPlanDXF = async (/** @type {{massstab?: number, ebenen?: Record<string, boolean>, planart?: any}} */ o = {}) => {
     if (view !== "grundriss") { setHint(tz("DXF nur aus dem Grundriss — bitte Ansicht Grundriss wählen.")); return; }
     if (ausgabeLaeuft) return;
     setAusgabeLaeuft(true);
     try {
-      const aus = aktiverAusschnitt || zustandJetzt; // 107-12: the saved view while it is applied
+      const { aus, zusatz, planart } = ausgabeOptionen(o, "grundriss");
       const a = await ausgabeStand();
       if (!a) return;
       const lvlPlan = ebeneKlemmen(model, aus.level);
       // 107-12: waits for the solids (time limit), then the outlines; a fallback to the bands is written into the drawing
       const abl = await ableitungFuerAusgabe(() => vSolidsFertig(), (vw) => (vBaender ? vPlanFlaechenFuer(lvlPlan, vw) : null));
       const sw = await seoFertig(); // review 107-10: the walls cut under a roof, from their solid (as on the screen)
-      const { grafik, lvl } = aktuelleGrafik(aus, a.st, planMitSeo(abl.flaechen, seoPlanFuer(lvlPlan, sw)));
+      const { grafik, lvl } = aktuelleGrafik(aus, a.st, planMitSeo(abl.flaechen, seoPlanFuer(lvlPlan, sw)), zusatz);
       const geschoss = ebeneName(model, lvl); // 107-13: "1. UG" → file name Grundriss_1_UG (dxfDateiname)
       // 106-11: the model state always goes along (the visible note follows from it, no switch to leave it out)
-      const daten = grundrissDxfDaten(grafik, { massstab: aus.scale, geschoss, projekt: project?.name || "", modellstand: a.st, ableitungsVermerk: abl.rueckfall ? RUECKFALL_VERMERK : null });
+      const daten = grundrissDxfDaten(grafik, { massstab: aus.scale, geschoss, projekt: project?.name || "", modellstand: a.st, ableitungsVermerk: abl.rueckfall ? RUECKFALL_VERMERK : null, planart });
       if (daten.leer) { setHint(tz("Keine Zeichnung auf diesem Geschoss.")); return; }
       const { bytes, uebersprungen } = dxfDatei(daten);
       dateiAnbieten(bytes, dxfDateiname(project?.name || "", `Grundriss_${geschoss}`), DXF_MIME);
       setHint(tz("Grundriss als DXF erstellt (R12, Meter, Ebenen je Bauteil).") + (uebersprungen ? ` ${uebersprungen} ${tz("Objekt(e) ohne gültige Koordinaten ausgelassen.")}` : "")
         + (daten.vermerk ? ` ${tz("Mit Vermerk „enthält ungeprüfte KI-Änderungen“.")}` : "")
         + (abl.rueckfall ? ` ${tz("Mit Vermerk „Wände aus Bändern abgeleitet“.")}` : "")
-        + (!ansichtVon(aus, aus === aktiverAusschnitt) ? ` ${ohneAusschnittHinweis()}` : ""));
+        + (!zusatz.ansicht ? ` ${ohneAusschnittHinweis()}` : ""));
     } catch (e) { setHint(`${tz("DXF-Export fehlgeschlagen")}: ${e?.message || e}`); } finally { setAusgabeLaeuft(false); }
   };
   // 97-09 floor plan / 100-01 section: VECTOR at true scale from the model data (lens applied, status
   // colours, ISO 128 line weights, title block with lens and legend; the section with level marks).
   // Before 100-01 the section was a stretched screen image stamped "nicht maßstäblich".
   // 110 follow-up: one builder for both the download and "An Plan ablegen" (null = the state check stopped it, hint already set).
-  const planPdfErstellen = async () => {
-    const ansicht = aktiverAusschnitt || zustandJetzt; // 107-12: the saved view while it is applied
+  const planPdfErstellen = async (/** @type {{massstab?: number, ebenen?: Record<string, boolean>, planart?: any}} */ o = {}) => {
+    // 115-10: options of the preview dialog (scale, layers, plan type); without them the view as before plus the stored plan type
+    const opt = ausgabeOptionen(o, view === "schnitt" ? "schnitt" : view === "ansicht" ? "ansicht" : "grundriss");
+    const ansicht = opt.aus;
     const aus = await ausgabeStand();
     if (!aus) return null;
     const lvlPlan = ebeneKlemmen(model, ansicht.level);
@@ -3624,37 +3870,39 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     const abl = await ableitungFuerAusgabe(() => vSolidsFertig(), (vw) => ({ plan: vBaender ? vPlanFlaechenFuer(lvlPlan, vw) : null, schnitt: vBaender ? vSchnittFlaechenFuer(vw) : null }),
       { flaechenVon: (f) => (view === "schnitt" ? f.schnitt : f.plan) });
     const sw = await seoFertig(); // review 107-10: the walls cut under a roof, from their solid (plan and section as on the screen)
-    const { grafik, brille, lvl, vis } = aktuelleGrafik(ansicht, aus.st, planMitSeo(abl.flaechen.plan, seoPlanFuer(lvlPlan, sw)));
+    const { grafik, brille, lvl, vis } = aktuelleGrafik(ansicht, aus.st, planMitSeo(abl.flaechen.plan, seoPlanFuer(lvlPlan, sw)), opt.zusatz);
     const huelleStatus = attributeVon(attributLayer, "hull-wall")?.status ?? null;
     const vSchnittExport = abl.flaechen.schnitt;
     const g = view === "schnitt"
       // same layer choice as the screen: a lens that hides the hull hides the shell (BimPlan2D planLayerVis)
-      ? schnittGrafik({ model, storeyHeight, layerVis: zeigtStatus(brille, huelleStatus) ? vis : { ...vis, shell: false }, brille,
+      ? schnittGrafik({ model, storeyHeight, autoFenster, layerVis: zeigtStatus(brille, huelleStatus) ? vis : { ...vis, shell: false }, brille,
         huelleStatus: zeigtStatus(brille, huelleStatus) ? huelleStatus : null, sw: ansicht.sw, massstab: ansicht.scale,
         // 108-01: the cut layers exist for A-A only; B-B falls back to the wall rectangles (as on the screen)
         schnittFlaechen: schnittAchse === "x" ? schnittMitSeoFuer(seoSchnittFuer(sw, vSchnittExport), vSchnittExport) : null,
-        ansicht: ansichtVon(ansicht, ansicht === aktiverAusschnitt), dach: globalDach, achse: schnittAchse, gelaende: gelaendeSchnitt,
-        vordaecher, geschosse: gs }) // W-1118-29: canopy in the section
+        ansicht: opt.zusatz.ansicht, dach: globalDach, achse: schnittAchse, gelaende: gelaendeSchnitt,
+        schnittLinie: schnittLinieAus(schnittLinien, schnittAchse), // 115-08: cut at the stored position, in the stored view direction
+        vordaecher, gauben, geschosse: gs, treppen: customStairs, oeffnungen: huellOeffnungen, lichtschaechte }) // W-1118-29: canopy in the section; 2.3: dormers in the section; 115-13: stairs; 108-04: all openings
+      : view === "ansicht" ? ansichtGrafikFuer(ansichtRichtung, ansicht.scale, !!ansicht.sw, vis) // W-1118-23: the elevation on screen
       : grafik;
     // 107-13: name by level; 108-01: the section names its axis ("Schnitt A-A" / "Schnitt B-B")
-    const planinhalt = view === "schnitt" ? `Schnitt ${schnittAchse === "z" ? "B-B" : "A-A"}` : `Grundriss ${ebeneName(model, lvl)}`.trim();
+    const planinhalt = view === "schnitt" ? `Schnitt ${schnittAchse === "z" ? "B-B" : "A-A"}` : view === "ansicht" ? ANSICHT_NAMEN[ansichtRichtung] : `Grundriss ${ebeneName(model, lvl)}`.trim();
     const scale = ansicht.scale;
     // 106-11: model state in the title block and the keywords; the note follows from it (no switch to leave it out)
     const { bytes, format, vermerk } = await vektorPlanPdf(g, { massstab: scale, projekt: project?.name || "", planinhalt, brille, datum: new Date().toLocaleDateString("de-DE"), modellstand: aus.st,
-      ableitungsVermerk: abl.rueckfall ? RUECKFALL_VERMERK : null });
+      ableitungsVermerk: abl.rueckfall ? RUECKFALL_VERMERK : null, planart: opt.planart });
     // Rule 7 (concept §5): the lens has its own scale — say so when the sheet differs.
     const zusatz = (vermerk ? ` ${tz("Mit Vermerk „enthält ungeprüfte KI-Änderungen“.")}` : "")
       + (abl.rueckfall ? ` ${tz("Mit Vermerk „Wände aus Bändern abgeleitet“.")}` : "")
-      + (view === "grundriss" && !ansichtVon(ansicht, ansicht === aktiverAusschnitt) ? ` ${ohneAusschnittHinweis()}` : "");
+      + (view === "grundriss" && !opt.zusatz.ansicht ? ` ${ohneAusschnittHinweis()}` : "");
     const brilleHinweis = brille.massstab !== scale ? ` — Hinweis: die Brille „${brille.label}“ ist für 1:${brille.massstab} gedacht.` : "";
     return { bytes, format, planinhalt, scale, zusatz, brilleHinweis };
   };
-  const exportPlanPDF = async () => {
+  const exportPlanPDF = async (/** @type {{massstab?: number, ebenen?: Record<string, boolean>, planart?: any}} */ o = {}) => {
     if (view === "3d") { setHint("PDF-Plan nur aus Grundriss/Schnitt — bitte 2D-Ansicht wählen."); return; }
     if (ausgabeLaeuft) return;
     setAusgabeLaeuft(true);
     try {
-      const pdf = await planPdfErstellen();
+      const pdf = await planPdfErstellen(o);
       if (!pdf) return;
       const url = URL.createObjectURL(new Blob([/** @type {any} */ (pdf.bytes)], { type: "application/pdf" }));
       const a = document.createElement("a");
@@ -3668,14 +3916,15 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // from the same graphic functions as the single sheet (aktuelleGrafik / schnittGrafik) and the same model state, so the set cannot
   // show another building than the plan on screen. The floor plans always carry the opening symbols (the chains measure them), so a
   // set does not depend on a saved view being applied. Scale: the set's own choice (1:50 by default), not the scale of the screen.
-  const exportPlansatz = async () => {
-    if (ausgabeLaeuft) return;
-    setAusgabeLaeuft(true);
-    try {
-      const basis = aktiverAusschnitt || zustandJetzt;
+  // 115-10: builder (preview and download) and download split; options of the preview dialog: scale, layers, plan type of the set.
+  /** @returns {Promise<{satz: {bytes: Uint8Array, blaetter: Array<{planinhalt: string, format: string, massstab: number}>, vermerk: boolean}, scale: number, kettenFehler: number}|null>} */
+  const plansatzErstellen = async (/** @type {{massstab?: number, ebenen?: Record<string, boolean>, planart?: any}} */ o = {}) => {
+      const opt = ausgabeOptionen({ ...o, massstab: undefined }, "plansatz");
+      const basis = opt.basis;
       const aus = await ausgabeStand();
-      if (!aus) return;
-      const scale = plansatzMassstab === 100 ? 100 : 50;
+      if (!aus) return null;
+      const m = o.massstab ?? plansatzMassstab;
+      const scale = m === 100 ? 100 : 50;
       const ebenen = [...new Set((model?.walls || []).map((/** @type {any} */ w) => Number(w.level)).filter(Number.isFinite))].sort((a, b) => a - b);
       const abl = await ableitungFuerAusgabe(() => vSolidsFertig(), (vw) => ({ plan: new Map(ebenen.map((l) => [l, vBaender ? vPlanFlaechenFuer(l, vw) : null])), schnitt: vBaender ? vSchnittFlaechenFuer(vw) : null }),
         { flaechenVon: (f) => f.schnitt });
@@ -3688,28 +3937,40 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       for (const l of ebenen) {
         const fl = abl.flaechen.plan.get(l) || null;
         const { grafik } = aktuelleGrafik({ ...basis, level: l, scale }, aus.st, planMitSeo(fl, seoPlanFuer(l, sw)),
-          { massketten: true, ansicht: ansichtP || { strukturdarstellung: "gesamt", optionen: null, regeln: null } });
+          { massketten: true, ansicht: ansichtP || { strukturdarstellung: "gesamt", optionen: null, regeln: null }, ...(o.ebenen ? { ebenen: o.ebenen } : {}) });
         kettenFehler += (grafik.kettenPruefung || []).filter((/** @type {{ok: boolean}} */ p) => !p.ok).length;
         blaetter.push({ grafik, planinhalt: `Grundriss ${ebeneName(model, l)}`.trim(), massstab: scale, ableitungsVermerk: abl.zeitUeber || rueckfallAnzahl(fl) > 0 ? RUECKFALL_VERMERK : null });
       }
       const huelleStatus = attributeVon(attributLayer, "hull-wall")?.status ?? null;
-      const vis = ebenenSichtbarkeit(basis, DEFAULT_LAYERS, LAYER_COMBOS) || layerVis;
+      const vis = { ...(ebenenSichtbarkeit(basis, DEFAULT_LAYERS, LAYER_COMBOS) || layerVis), ...(o.ebenen || {}) };
       for (const achse of /** @type {Array<"x"|"z">} */ (["x", "z"])) {
-        blaetter.push({ grafik: schnittGrafik({ model, storeyHeight, layerVis: zeigtStatus(brille, huelleStatus) ? vis : { ...vis, shell: false }, brille,
+        blaetter.push({ grafik: schnittGrafik({ model, storeyHeight, autoFenster, layerVis: zeigtStatus(brille, huelleStatus) ? vis : { ...vis, shell: false }, brille,
           huelleStatus: zeigtStatus(brille, huelleStatus) ? huelleStatus : null, sw: basis.sw, massstab: scale,
           // as in the single sheet: cut layers exist for A-A only, the terrain profile for the section axis shown on screen
           schnittFlaechen: achse === "x" ? schnittMitSeoFuer(seoSchnittFuer(sw, abl.flaechen.schnitt), abl.flaechen.schnitt) : null,
           ansicht: ansichtP, dach: globalDach, achse, gelaende: achse === schnittAchse ? gelaendeSchnitt : null,
-          vordaecher, geschosse: gs }), // W-1118-29: canopy in the section
+          schnittLinie: schnittLinieAus(schnittLinien, achse), // 115-08: each section of the set at its stored position
+          vordaecher, gauben, geschosse: gs, treppen: customStairs, oeffnungen: huellOeffnungen, lichtschaechte }), // W-1118-29: canopy in the section; 2.3: dormers in the section; 115-13: stairs; 108-04: all openings
         planinhalt: `Schnitt ${achse === "z" ? "B-B" : "A-A"}`, massstab: scale, ableitungsVermerk: achse === "x" && abl.rueckfall ? RUECKFALL_VERMERK : null });
       }
-      const satz = await plansatzPdf(blaetter, { projekt: project?.name || "", brille, datum: new Date().toLocaleDateString("de-DE"), modellstand: aus.st });
+      // W-1118-23: the four elevations with the terrain line, plinth and outside stair (ansichtGrafik — the same graphic as the screen)
+      for (const r of ANSICHT_RICHTUNGEN) blaetter.push({ grafik: ansichtGrafikFuer(r, scale, !!basis.sw, vis), planinhalt: ANSICHT_NAMEN[r], massstab: scale, ableitungsVermerk: null });
+      const satz = await plansatzPdf(blaetter, { projekt: project?.name || "", brille, datum: new Date().toLocaleDateString("de-DE"), modellstand: aus.st, planart: opt.planart });
+      return { satz, scale, kettenFehler };
+  };
+  const exportPlansatz = async (/** @type {{massstab?: number, ebenen?: Record<string, boolean>, planart?: any}} */ o = {}) => {
+    if (ausgabeLaeuft) return;
+    setAusgabeLaeuft(true);
+    try {
+      const r = await plansatzErstellen(o);
+      if (!r) return;
+      const { satz, scale, kettenFehler } = r;
       const url = URL.createObjectURL(new Blob([/** @type {any} */ (satz.bytes)], { type: "application/pdf" }));
       const a = document.createElement("a");
       a.href = url; a.download = planPdfDateiname(project?.name || "", "Plansatz", scale);
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setHint(tz("Plansatz 1:{{m}} erstellt — {{n}} Blätter ({{liste}}), maßstäblich, Grundrisse mit Maßketten. Ansichten sind noch nicht enthalten.")
+      setHint(tz("Plansatz 1:{{m}} erstellt — {{n}} Blätter ({{liste}}), maßstäblich, Grundrisse mit Maßketten, Ansichten mit Gelände.")
         .replace("{{m}}", String(scale)).replace("{{n}}", String(satz.blaetter.length)).replace("{{liste}}", satz.blaetter.map((b) => `${b.planinhalt} ${b.format}`).join(", "))
         + (kettenFehler ? ` ${tz("Achtung: {{n}} Maßkette(n) gehen nicht auf das Gesamtmaß auf.").replace("{{n}}", String(kettenFehler))}` : "")
         + (satz.vermerk ? ` ${tz("Mit Vermerk „enthält ungeprüfte KI-Änderungen“.")}` : ""));
@@ -3731,9 +3992,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // Default plan: the one whose title matches the current sheet ("Grundriss EG" ↔ "Grundriss Erdgeschoss"); a manual pick stays.
   const ablageVorschlag = useMemo(() => {
     if (view === "3d") return null;
-    const inhalt = view === "schnitt" ? `Schnitt ${schnittAchse === "z" ? "B-B" : "A-A"}` : `Grundriss ${ebeneName(model, ebeneKlemmen(model, (aktiverAusschnitt || zustandJetzt).level))}`;
+    const inhalt = view === "schnitt" ? `Schnitt ${schnittAchse === "z" ? "B-B" : "A-A"}` : view === "ansicht" ? ANSICHT_NAMEN[ansichtRichtung] : `Grundriss ${ebeneName(model, ebeneKlemmen(model, (aktiverAusschnitt || zustandJetzt).level))}`;
     return passenderPlan(ablagePlaene, inhalt);
-  }, [view, schnittAchse, model, aktiverAusschnitt, zustandJetzt, ablagePlaene]);
+  }, [view, schnittAchse, ansichtRichtung, model, aktiverAusschnitt, zustandJetzt, ablagePlaene]);
   const ablageZiel = ablagePlaene.find((p) => p.id === (ablagePlanId || ablageVorschlag?.id)) || null;
   const planPdfAblegen = async () => {
     if (view === "3d") { setHint("PDF-Plan nur aus Grundriss/Schnitt — bitte 2D-Ansicht wählen."); return; }
@@ -3754,13 +4015,52 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       setHint(tz("PDF 1:{{massstab}} an Plan „{{plan}}“ abgelegt.").replace("{{massstab}}", String(pdf.scale)).replace("{{plan}}", planWahlText(ablageZiel)) + pdf.zusatz);
     } catch (e) { setHint(`${tz("Plandatei konnte nicht abgelegt werden")}: ${e?.message || e}`); } finally { setAusgabeLaeuft(false); }
   };
+  // 115-10 (D-115-42): every plan output goes through the preview dialog (sheet as printed, scale, layers, plan type). The dialog
+  // calls back into the same builders as the download; "Ausgeben" stores the plan type per plan in ansicht_layer.plan_arten.
+  const [vorschauArt, setVorschauArt] = useState(/** @type {"pdf"|"dxf"|"plansatz"|null} */ (null));
+  const vorschauOeffnen = (/** @type {"pdf"|"dxf"|"plansatz"} */ art) => {
+    if (art === "dxf" && view !== "grundriss") { setHint(tz("DXF nur aus dem Grundriss — bitte Ansicht Grundriss wählen.")); return; }
+    if (art === "pdf" && view === "3d") { setHint("PDF-Plan nur aus Grundriss/Schnitt — bitte 2D-Ansicht wählen."); return; }
+    if (ausgabeLaeuft) return;
+    setVorschauArt(art);
+  };
+  const vorschauProps = vorschauArt ? (() => {
+    const art = vorschauArt === "plansatz" ? "plansatz" : view === "schnitt" ? "schnitt" : view === "ansicht" ? "ansicht" : "grundriss";
+    const opt = ausgabeOptionen({}, art);
+    const titel = art === "plansatz" ? tz("Plansatz") : art === "schnitt" ? `Schnitt ${schnittAchse === "z" ? "B-B" : "A-A"}` : art === "ansicht" ? ANSICHT_NAMEN[ansichtRichtung] : `Grundriss ${ebeneName(model, ebeneKlemmen(model, opt.basis.level))}`.trim();
+    const vis = ebenenSichtbarkeit(opt.basis, DEFAULT_LAYERS, LAYER_COMBOS) || layerVis;
+    const massstab = vorschauArt === "plansatz" ? plansatzMassstab : Number(opt.basis.scale) || 100;
+    /** @param {{massstab: number, ebenen: Record<string, boolean>, planart: any}} o */
+    const vorschau = async (o) => {
+      if (vorschauArt === "plansatz") {
+        const r = await plansatzErstellen(o);
+        if (!r) throw new Error(tz("Modell wird gerade gespeichert — Plan gleich noch einmal ausgeben."));
+        return { bytes: r.satz.bytes, format: [...new Set(r.satz.blaetter.map((b) => b.format))].join("/"), seiten: r.satz.blaetter.length };
+      }
+      // the DXF is drawn from the same plan graphic: its preview is that graphic on the sheet
+      const pdf = await planPdfErstellen(o);
+      if (!pdf) throw new Error(tz("Modell wird gerade gespeichert — Plan gleich noch einmal ausgeben."));
+      return { bytes: pdf.bytes, format: pdf.format, seiten: 1 };
+    };
+    /** @param {{massstab: number, ebenen: Record<string, boolean>, planart: any}} o */
+    const ausgeben = async (o) => {
+      setAnsichtLayer((alt) => planartInLayer(alt, opt.schluessel, o.planart));
+      if (vorschauArt === "plansatz") { if (o.massstab === 50 || o.massstab === 100) setPlansatzMassstab(o.massstab); await exportPlansatz(o); }
+      else if (vorschauArt === "dxf") await exportPlanDXF(o);
+      else await exportPlanPDF(o);
+    };
+    return { art: vorschauArt, titel, vorschau, ausgeben,
+      start: { massstab, ebenen: Object.fromEntries(PLAN_EBENEN.map((id) => [id, vis?.[id] !== false])), planart: planartAusLayer(ansichtLayer, opt.schluessel) || { planart: PLANART_VORGABE, fachrichtung: "architektur", felder: {} } },
+      ebenenListe: DEFAULT_LAYERS.filter((l) => PLAN_EBENEN.includes(l.id)).map((l) => ({ id: l.id, name: l.name })),
+      massstaebe: vorschauArt === "plansatz" ? [50, 100] : [...new Set([50, 100, 200, massstab])].sort((a, b) => a - b) };
+  })() : null;
   // 107-12: "PDF"/"DXF" at a saved view applies it first; the export starts once the studio shows exactly that view (deterministic:
-  // the sheet is built from the stored object, never from a half-applied state)
+  // the sheet is built from the stored object, never from a half-applied state). 115-10: "starts" = the preview dialog opens.
   useEffect(() => {
     if (!ausgabeWunsch) return;
     if (aktiverAusschnitt?.id === ausgabeWunsch.id) {
       setAusgabeWunsch(null);
-      if (ausgabeWunsch.art === "dxf") exportPlanDXF(); else exportPlanPDF();
+      vorschauOeffnen(ausgabeWunsch.art === "dxf" ? "dxf" : "pdf");
       return;
     }
     // review 107-12: applying a view takes one render; when it is still not the active view two renders later (e.g. an own
@@ -3930,6 +4230,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       if (Array.isArray(s.vordaecher)) setVordaecherRoh(s.vordaecher); // W-1118-29 (older snapshots have none: the canopies stay)
       if (Array.isArray(s.planNotizen)) setPlanNotizenRoh(s.planNotizen); // 261111-zs1 (older snapshots have none: the notes stay)
       if (s.entranceCfg) setEntranceCfg(s.entranceCfg); // 108-01 review (snapshots from before have none: the entrance stays)
+      if ("autoFenster" in s) setAutoFenster(s.autoFenster ?? null); // 108-04 (part; snapshots from before have none: the switch stays)
+      if ("verglasung" in s) setVerglasung(s.verglasung ?? null); // 124-11 (older snapshots have none: the glazing stays)
+      if ("schnittLinien" in s) setSchnittLinien(s.schnittLinien ?? null); // 115-08
       if ("huelle_erscheinung" in s) setHuelleErscheinungRoh(s.huelle_erscheinung || null);
       bp.set({
         storeys: s.storeys, untergeschosse: s.untergeschosse, footprintM: s.footprintM,
@@ -4339,8 +4642,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
   // confirmed here: the change arrives as confirmed by the person on the other device, with its origin (D-IM-04).
   const studioWerteRef = useRef(/** @type {Record<string, any>} */ ({}));
   studioWerteRef.current = { envComposite, envThickness, huelle_bezug: huelleBezug, huelle_decke_dicke_m: huelleDeckeDicke, huelle_decke_bezug: huelleDeckeBezug,
-    parapet, dachform, dachneigung, entranceCfg, verschneidung, dachform_ifc: dachIfc, huelle_erscheinung: huelleErscheinung, // 115-05a: + appearance
-    bauteil_attribute_layer: attributLayer }; // 115-05c: + attribute layer
+    parapet, dachform, dachneigung, entranceCfg, autoFenster, verglasung, verschneidung, dachform_ifc: dachIfc, huelle_erscheinung: huelleErscheinung, // 115-05a: + appearance; 108-04 (part): + autoFenster; 124-11: + verglasung
+    bauteil_attribute_layer: attributLayer, schnittLinien }; // 115-05c: + attribute layer; 115-08: + section lines
   // 106-09 review: the attribute layer and the sketch mode as they are now (read inside the holder callback)
   const attributRef = useRef(attributLayer);
   attributRef.current = attributLayer;
@@ -4351,6 +4654,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     /** @type {Record<string, (v: any) => void>} */
     const wertSetzer = { envComposite: setEnvComposite, envThickness: setEnvThickness, huelle_bezug: setHuelleBezug, huelle_decke_dicke_m: setHuelleDeckeDicke,
       huelle_decke_bezug: setHuelleDeckeBezug, parapet: setParapet, dachform: setDachform, dachneigung: setDachneigung, entranceCfg: setEntranceCfg,
+      autoFenster: (/** @type {any} */ v) => setAutoFenster(v ?? null), // 108-04 (part)
+      verglasung: (/** @type {any} */ v) => setVerglasung(v ?? null), // 124-11
+      schnittLinien: (/** @type {any} */ v) => setSchnittLinien(v ?? null), // 115-08
       verschneidung: (/** @type {any} */ v) => { setVerschneidung(v === true); hatteVerschneidungRef.current = true; },
       dachform_ifc: (/** @type {any} */ v) => { setDachIfc(v === true); hatteDachIfcRef.current = true; }, // 107-10 review
       // 115-05a: the envelope appearance is claimed and merged like the other envelope values (before it stayed in the sync's vorbehalt)
@@ -4402,7 +4708,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       const jetzt = { ...Object.fromEntries(IDX_LISTEN.map((k) => [k, modellRef.current?.[k]])), ...studioWerteRef.current };
       const sauber = studioSauber({ abbild: abbildRef.current, jetzt, ausstehend: ausstehendRef.current != null, imFlug: speichertRef.current,
         fehler: saveStateRef.current === "error", gesperrt: felderZurueckgehalten(projectId, STUDIO_SPEICHER_FELDER), ziehe: historieRef.current.ziehe });
-      const historieFelder = [...IDX_LISTEN, "entranceCfg", "huelle_erscheinung"];
+      const historieFelder = [...IDX_LISTEN, "entranceCfg", "autoFenster", "verglasung", "schnittLinien", "huelle_erscheinung"];
       if (server && standEntscheiden({ basis: f.basis, server, sauber }) === "neu-laden") {
         historieStillRef.current = true;
         try { abbildRef.current = modellLaden(server, { nurStudioFelder: true }); } finally { historieStillRef.current = false; }
@@ -4585,6 +4891,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       },
       // 107-04: test hook — select an opening (a 3D glazing group is not pickable; the plan symbol is, by mouse)
       oeffnungWaehlen: (/** @type {number} */ index, /** @type {string} */ scope = "custom") => setSelected({ type: "opening", index, scope }),
+      // 2.8 (W-1118-12/-26): test hook — select a room (zone _idx) so its inspector shows
+      raumWaehlen: (/** @type {number} */ index) => setSelected({ type: "zone", index }),
       // 107-04: test hook — put the camera (orbit angles in rad, radius in m, target point in m) and read the pixel of a world point, so a test can
       // click ON a wall face in 3D. The camera is set at once (the render loop would do it one frame later).
       kamera: (/** @type {{theta?: number, phi?: number, radius?: number, ziel?: {x: number, y: number, z: number}}} */ opt) => {
@@ -5156,7 +5464,10 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
         : new THREE.MeshStandardMaterial({ color: envComp ? new THREE.Color(envComp.skins[0].color) : 0xeef2f6, roughness: 0.9, metalness: 0.0 }));
     const slabMat = new THREE.MeshStandardMaterial({ color: 0x9aa6b2, roughness: 0.85 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x7fb6d6, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.55 });
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b4654, roughness: 0.6 });
+    // 115-06: model default of the window frames (an opening's own `rahmen` still wins below)
+    const frameMat = materialFuerSchluessel(huellMaterial(materialLayer, "fenster_rahmen"), 1) || new THREE.MeshStandardMaterial({ color: 0x3b4654, roughness: 0.6 });
+    // 115-06: plinth material of the basement hull walls (render mode without it: concrete as before)
+    const sockelMat = materialFuerSchluessel(huellMaterial(materialLayer, "sockel"), 8);
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.7 });
 
     // Regel-Öffnungen (Auto-Fenster + Eingangstür) kommen aus autoOpenings —
@@ -5165,7 +5476,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       const autos = autoOpenings.filter((o) => o.level === w.level && o.edge === w.edge);
       const ops = /** @type {Array<{u: number, sill: number, width: number, height: number, rund?: boolean}>} */ (autos.map((o) => ({ u: o.u, sill: o.sill, width: o.width, height: o.height })));
       // benutzerplatzierte Öffnungen auf dieser Hüllwand
-      const myEnv = envOpenings.filter((e) => e.level === w.level && e.edge === w.edge);
+      const myEnv = envOeffnungenModell.filter((e) => e.level === w.level && e.edge === w.edge); // 2.3: incl. the knee-wall part of flush dormer windows
       myEnv.forEach((e) => { const ty = masseAmWand(e, w, w.elevation); ops.push({ u: e.u, sill: ty.sill, width: ty.w, height: ty.h }); });
       // 107-04: executed penetrations of the openings planning in this wall are holes like openings without a filling
       durchbruchLoecher.filter((l) => l.schluessel === `env:${w.level}:${w.edge}`).forEach((l) => ops.push({ u: l.u, sill: l.sill, width: l.width, height: l.height, rund: l.rund }));
@@ -5178,11 +5489,13 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       const vs = w.profil ? null : seoSolid(`env:${w.level}:${w.edge}`) || (w.composite ? vSolidsAktuell?.waende.get(`env:${w.level}:${w.edge}`) : null); // 107-10: a wall cut under a roof first
       // 107-13 review: in render mode a basement wall gets concrete (slabMat), not the facade preset - clinker below ground is wrong (A2)
       const weg = huellMeshWeg({ hatSolid: !!vs?.geometrie, hatAufbau: !!hComp, kellerImRender: renderMode && w.level < 0 });
-      const ganz = weg.beton ? slabMat : wallMat;
+      const sockel = w.level < 0 && sockelMat ? sockelMat : null; // 115-06
+      const ganz = sockel || (weg.beton ? slabMat : wallMat);
+      const aussenMat = sockel || huelleZugewiesen;
       const huellMeshes = weg.weg === "solid"
-        ? [solidMesh(vs, weg.aussen ? hComp : null, weg.einMaterial ? ganz : null, weg.aussen ? huelleZugewiesen : null)]
+        ? [solidMesh(vs, weg.aussen ? hComp : null, weg.einMaterial ? ganz : null, weg.aussen ? aussenMat : null)]
         : weg.weg === "schichten"
-          ? buildSchichtWand(w, hComp, ops, huelleZugewiesen)
+          ? buildSchichtWand(w, hComp, ops, aussenMat)
           : [buildWallMeshWithHoles(w, ganz, ops)];
       huellMeshes.forEach((m) => {
         m.userData.layer = "shell"; m.userData.kind = "wallShell"; m.userData.level = w.level; m.userData.edge = w.edge;
@@ -5202,11 +5515,14 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       // Verglasung/Türblatt für platzierte Hüllwand-Öffnungen
       myEnv.forEach((e) => {
         if (istOeffnungOhneFuellung(e)) return; // 107-04: an opening without a filling is only the hole
-        const ty = typAmWand(e, w, w.elevation);
+        const ty0 = typAmWand(e, w, w.elevation);
+        const ty = { ...ty0, riegel_m: festverglasungUnten(e, ty0, fallhoeheAn(w, oeffnungMitte_m(e.u, ty0.w, Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) || 1), ty0.w, w.elevation))?.riegel_m ?? null }; // 124-10 × 108-10b: fall height from the terrain in front
         const hlen = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) || 1;
         const g = buildGlazing(ty, oeffnungMitte_m(e.u, ty.w, hlen), materialFuerSchluessel(e.glas, ty.w, true) || glassMat, materialFuerSchluessel(e.rahmen, ty.w) || frameMat, e.kind, leafMat);
         g.position.set(hx, w.elevation, hz); g.rotation.y = rotY;
-        g.traverse((c) => { if (c.isMesh) { c.userData.layer = "openings"; c.userData.kind = e.kind; c.userData.id = e._idx; c.userData.scope = "env"; } });
+        // 2.3: the knee-wall part of a dormer window picks its dormer (it has no opening record of its own)
+        const ausGaube = e.abgeleitet === "gaube";
+        g.traverse((c) => { if (c.isMesh) { c.userData.layer = "openings"; c.userData.kind = ausGaube ? "gaube" : e.kind; c.userData.id = ausGaube ? e.gaube_idx : e._idx; if (ausGaube) c.userData.teil = "fenster"; else c.userData.scope = "env"; } });
         t.buildingGroup.add(g);
       });
     });
@@ -5249,9 +5565,11 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
 
     // Globale Dachform über dem Footprint (Sattel/Walm/Pult) auf der obersten Decke
     if (dachform && dachform !== "flach") {
-      const roofMat = renderMode
+      // 115-06: the roof covering of the model (catalogue colour/texture); without one the old default (tile red)
+      const zweiseitig = (/** @type {any} */ m) => { if (m) m.side = THREE.DoubleSide; return m; };
+      const roofMat = zweiseitig(materialFuerSchluessel(huellMaterial(materialLayer, "dach"), 4)) || (renderMode
         ? new THREE.MeshStandardMaterial({ color: 0x8a5a44, roughness: 0.85, side: THREE.DoubleSide }) // Ziegelrot im Render
-        : new THREE.MeshStandardMaterial({ color: 0xb05a3c, roughness: 0.85, side: THREE.DoubleSide });
+        : new THREE.MeshStandardMaterial({ color: 0xb05a3c, roughness: 0.85, side: THREE.DoubleSide }));
       // 107-10: roof library (shed: slope as set, see there); 108-01: eaves from globaleTraufhoehe_m (one function for 3D, IFC, section)
       const dd = globalesDach(model, dachform, dachneigung, gs);
       const roof = dd && dd.ok ? dachMesh(dd, roofMat, wallMat, giebel.profile.size > 0) : null; // 108-03: gable = the hull wall itself (profile); without profiles the triangle in the facade material
@@ -5268,11 +5586,15 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
         const erg = gaubeBerechnen(g, model, dd, gs);
         if (!erg.ok) return;
         const grp = new THREE.Group();
+        // 115-06: front, cheeks and roof of THIS dormer from the model (dormer field, model default), else the defaults above
+        const gMat = { front: zweiseitig(materialFuerSchluessel(gaubeMaterial(g, "front", materialLayer), 2)) || wandMat,
+          wangen: zweiseitig(materialFuerSchluessel(gaubeMaterial(g, "wangen", materialLayer), 2)) || wandMat,
+          dach: zweiseitig(materialFuerSchluessel(gaubeMaterial(g, "dach", materialLayer), 2)) || roofMat };
         for (const fl of erg.flaechen) {
           const geo = new THREE.BufferGeometry();
           geo.setAttribute("position", new THREE.Float32BufferAttribute(gaubenDreiecke({ ...erg, flaechen: [fl] }), 3));
           geo.computeVertexNormals();
-          const m = new THREE.Mesh(geo, fl.id === "dach" ? roofMat : wandMat); m.castShadow = true; m.receiveShadow = true;
+          const m = new THREE.Mesh(geo, String(fl.id).startsWith("dach") ? gMat.dach : fl.id === "front" ? gMat.front : gMat.wangen); // "dach-2": second roof face of a cross gable m.castShadow = true; m.receiveShadow = true;
           m.userData.layer = "attika"; m.userData.kind = "gaube"; m.userData.id = g._idx; m.userData.teil = fl.id;
           grp.add(m);
         }
@@ -5281,7 +5603,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
           // the pane 2 cm in front of the dormer front (towards the outside = away from the ridge line)
           const n = { x: erg.frontLinie[0].x - erg.grundriss[3].x, z: erg.frontLinie[0].z - erg.grundriss[3].z };
           const nl = Math.hypot(n.x, n.z) || 1;
-          const pts = erg.fenster.punkte3d.map((p) => ({ x: p.x + (n.x / nl) * 0.02, y: p.y, z: p.z + (n.z / nl) * 0.02 }));
+          // 2.3: a flush dormer's window below the wall crown is glazed in the knee wall (envOeffnungenModell) — the pane starts on the crown
+          const yAb = erg.fenster.kniestock ? erg.fenster.kniestock.oben_m : -Infinity;
+          const pts = erg.fenster.punkte3d.map((p) => ({ x: p.x + (n.x / nl) * 0.02, y: Math.max(p.y, yAb), z: p.z + (n.z / nl) * 0.02 }));
           geo.setAttribute("position", new THREE.Float32BufferAttribute(gaubenDreiecke({ ...erg, flaechen: [{ id: "front", punkte3d: pts }] }), 3));
           geo.computeVertexNormals();
           const m = new THREE.Mesh(geo, glasMat);
@@ -5319,7 +5643,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     applyLayerVisibility(t, layersRef.current);
     // Hülle wurde neu gebaut — Aura auf Hüllwand/Auto-Fenster wiederherstellen
     applyPickHighlight(t, selectedRef.current, multiSelRef.current);
-  }, [model, giebel, envOpenings, autoOpenings, renderMode, facadePreset, huelleErscheinung, dachform, dachneigung, customSlabs, customStairs, gauben, vordaecher, gs, durchbruchLoecher, vSolidsAktuell, seoJeSchluessel]);
+  }, [model, giebel, envOeffnungenModell, autoOpenings, fallhoeheAn, renderMode, facadePreset, huelleErscheinung, dachform, dachneigung, customSlabs, customStairs, gauben, vordaecher, gs, durchbruchLoecher, vSolidsAktuell, seoJeSchluessel, materialLayer]);
 
   // Kamera nur bei Modelländerung neu ausrichten (nicht bei jeder Öffnung)
   useEffect(() => {
@@ -5329,6 +5653,62 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     t.target.set((bb.minX + bb.maxX) / 2, bb.height / 2, (bb.minZ + bb.maxZ) / 2);
     orbit.current.radius = Math.max(35, span * 2.2);
   }, [model]);
+
+  // ---- 115-11 (D-115-46): furniture of the interior plan in 3D, visible when walking through ----
+  // Own group beside customGroup (that one is cleared on every element change); the module loads on demand so the studio
+  // chunk does not grow. Bodies from exposeMoebel.js through lib/moebelSzene.js (rooms by GUID, W-1118-02).
+  const moebelDaten = complexData?.moeblierung || null;
+  const moebelEigene = Array.isArray(complexData?.moebel_eigene) ? complexData.moebel_eigene : null;
+  useEffect(() => {
+    let aktuell = true;
+    const t = three.current; if (!t.scene) return undefined;
+    const leer = !moebelDaten || !Object.values(moebelDaten).some((l) => Array.isArray(l) && l.length);
+    (async () => {
+      /** @type {any} */
+      let neu = null;
+      if (!leer) {
+        try {
+          const { moebelQuader, moebelGruppe } = await import("@designer/lib/moebelSzene.js");
+          if (!aktuell) return;
+          neu = moebelGruppe(moebelQuader({ moeblierung: moebelDaten, zonen: customZones, eigene: moebelEigene, geschosse: gs }));
+        } catch (e) {
+          console.error("Möbel in 3D fehlgeschlagen:", e);
+          return;
+        }
+      }
+      if (!aktuell) return;
+      if (t.moebelGruppe) {
+        const { moebelGruppeFreigeben } = await import("@designer/lib/moebelSzene.js");
+        moebelGruppeFreigeben(t.moebelGruppe);
+        t.moebelGruppe = null;
+      }
+      if (neu) { t.scene.add(neu); t.moebelGruppe = neu; applyLayerVisibility(t, layersRef.current); }
+    })();
+    return () => { aktuell = false; };
+  }, [moebelDaten, moebelEigene, customZones, gs]);
+
+  // ---- W-1118-11: furniture and its movement areas for the floor plan sheet (PDF / DXF) ----
+  // Resolved on demand like the 3D bodies (rooms by GUID first); aktuelleGrafik reads the ref synchronously. Level of the areas =
+  // the project's choice in the interior plan (complexData.bewegung_stufe, default standard).
+  const bewegungStufe = complexData?.bewegung_stufe === "B" || complexData?.bewegung_stufe === "R" ? complexData.bewegung_stufe : "standard";
+  useEffect(() => {
+    let aktuell = true;
+    const leer = !moebelDaten || !Object.values(moebelDaten).some((l) => Array.isArray(l) && l.length);
+    if (leer) { blattMoebelRef.current = null; return undefined; }
+    (async () => {
+      try {
+        const [{ moebelAufloesen }, { alleKatalogTypen, raumGuid }, { blattMoebel }] = await Promise.all([
+          import("@designer/lib/exposeMoebel.js"), import("@designer/lib/moebel.js"), import("@designer/lib/moebelBewegung.js")]);
+        if (!aktuell) return;
+        const liste = moebelAufloesen(moebelDaten, customZones.map((/** @type {any} */ z) => ({ ...z, guid: raumGuid(z) })), alleKatalogTypen(moebelEigene || []));
+        blattMoebelRef.current = { liste, stufe: bewegungStufe, blatt: blattMoebel };
+      } catch (e) {
+        console.error("Möbel für den Plan fehlgeschlagen:", e);
+        blattMoebelRef.current = null;
+      }
+    })();
+    return () => { aktuell = false; };
+  }, [moebelDaten, moebelEigene, customZones, bewegungStufe]);
 
   // ---- Custom-Elemente (gezeichnete Wände/Stützen) in 3D ----
   useEffect(() => {
@@ -5386,7 +5766,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
         const leafMat = new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.7 });
         myWins.forEach((cw) => {
           if (istOeffnungOhneFuellung(cw)) return; // 107-04: an opening without a filling is only the hole
-          const ty = typAmWand(cw, w, elev);
+          const ty0 = typAmWand(cw, w, elev);
+          const ty = { ...ty0, riegel_m: festverglasungUnten(cw, ty0, fallhoeheAn(w, oeffnungMitte_m(cw.u, ty0.w, len), ty0.w, elev))?.riegel_m ?? null }; // 124-10 × 108-10b
           const glassMat = materialFuerSchluessel(cw.glas, ty.w, true) || glassStd;
           const frameMat = materialFuerSchluessel(cw.rahmen, ty.w) || frameStd;
           const g = buildGlazing(ty, oeffnungMitte_m(cw.u, ty.w, len), glassMat, frameMat, cw.kind, leafMat); // position kept in the wall like the hole and the IFC
@@ -5437,7 +5818,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     // Eckfüller (Wand-Cleanup an Berührungspunkten) — 107-01: sits on the body corner, not on the line end
     // 107-09: with the switch the corners of walls drawn from their solid are closed by it — no filler there. Review 107-09: only walls
     // whose solid is really drawn; while it is computed or after a failed comparison the layer boxes come back and keep their filler
-    eckfueller(vSolidsAktuell ? customWalls.filter((w) => !vSolidsAktuell.waende.get(`cw:${w._idx}`)?.geometrie) : customWalls, undefined, gs).forEach((f) => {
+    // 29.11.2026: fillers of the attic are cut at the global roof like the walls they close (giebel.js eckfuellerAmDach)
+    eckfuellerAmDach(eckfueller(vSolidsAktuell ? customWalls.filter((w) => !vSolidsAktuell.waende.get(`cw:${w._idx}`)?.geometrie) : customWalls, undefined, gs), globalDach, Math.max(0, storeys - 1)).forEach((f) => {
       const mat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.85 });
       const m = new THREE.Mesh(new THREE.BoxGeometry(f.dicke_m, f.hoehe_m, f.dicke_m), mat);
       m.castShadow = true; m.receiveShadow = true;
@@ -5454,6 +5836,35 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
       m.userData.layer = "columns"; m.userData.kind = "column"; m.userData.id = c._idx;
       t.customGroup.add(m);
     });
+    // W-1118-07: the chimney shaft from its lowest storey to above the roof (one box; the flue is shown in plan and section). The
+    // exposé picture draws its own head over a gable roof and hides this box there (exposeSzene `ersetzt`, kind "kamin").
+    if (kaminEl) {
+      const hk = kaminEl.oberkante_m - kaminEl.unterkante_m;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(kaminEl.b_m, hk, kaminEl.t_m), new THREE.MeshStandardMaterial({ color: 0xa8a29e, roughness: 0.9 }));
+      m.castShadow = true; m.receiveShadow = true;
+      m.position.set(kaminEl.x, kaminEl.unterkante_m + hk / 2, kaminEl.z);
+      m.userData.layer = "walls"; m.userData.kind = "kamin";
+      t.customGroup.add(m);
+    }
+    // W-1118-24: light wells — the U-shaped walls and the floor plate as extruded rings (model ring x/z → shape (x, −z), rotated up),
+    // the grating as a thin dark plate at the top (on the terrain)
+    for (const ls of lichtschaechte) {
+      const prisma = (/** @type {Array<{x: number, z: number}>} */ ring, /** @type {number} */ unten_m, /** @type {number} */ hoehe_m, /** @type {any} */ mat, /** @type {string} */ teil) => {
+        const form = new THREE.Shape(ring.map((q) => new THREE.Vector2(q.x, -q.z)));
+        const geo = new THREE.ExtrudeGeometry(form, { depth: Math.max(0.005, hoehe_m), bevelEnabled: false });
+        geo.rotateX(-Math.PI / 2);
+        const m = new THREE.Mesh(geo, mat);
+        m.position.y = unten_m;
+        m.castShadow = true; m.receiveShadow = true;
+        m.userData.layer = "openings"; m.userData.kind = "lichtschacht"; m.userData.teil = teil;
+        t.customGroup.add(m);
+      };
+      const ring = lichtschachtGrundriss3d(ls);
+      const beton = new THREE.MeshStandardMaterial({ color: 0xb8b2a7, roughness: 0.95 });
+      prisma(ring.koerper, ls.boden_m - ls.wand_m, ls.oben_m - ls.boden_m + ls.wand_m, beton, "wand");
+      prisma(ring.innen, ls.boden_m - ls.wand_m, ls.wand_m, beton, "boden");
+      prisma(ring.innen, ls.oben_m - 0.03, 0.03, new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.6, metalness: 0.5, transparent: true, opacity: 0.8 }), "rost");
+    }
     // Decken (gezeichnete Slabs) — Polygon extrudiert, 107-02: Dicke/Bezug aus dicke_m/bezug (Standard 0,22 m, Oberkante = Geschossdecke)
     customSlabs.forEach((s) => {
       if (!s.points || s.points.length < 3) return;
@@ -5487,13 +5898,45 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     // 108-06: stairs — one box per tread (treppeKoerper: tread width × depth, massive down to the flight plate [ASSUMED]), placed along the
     // direction of ascent from the antritt on the floor of `level`; picked as one element (kind "stair")
     const stairMat = new THREE.MeshStandardMaterial({ color: 0xb8b2a7, roughness: 0.8 });
+    const gelMat = new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.5, metalness: 0.4 });
+    const glasMat = new THREE.MeshStandardMaterial({ color: 0xbfdbfe, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+    // 115-13 part 2: a thin bar from a to b (three.js world points), `d` m thick — handrail pieces and infill bars of the railing
+    const stab = (/** @type {THREE.Vector3} */ a, /** @type {THREE.Vector3} */ b, /** @type {number} */ d, /** @type {THREE.Material} */ mat, /** @type {number} */ idx) => {
+      const l = a.distanceTo(b); if (l < 1e-4) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(d, l, d), mat);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      m.userData.layer = "walls"; m.userData.kind = "stair"; m.userData.id = idx;
+      t.customGroup.add(m);
+    };
     customStairs.forEach((st) => {
       if (!st?.start) return;
       const lvl = Math.round(Number(st.level) || 0);
-      const y0 = elevationOf(lvl, gs);
-      // 115-13: two-flight stair — treads of both flights and the landing plate as prisms over their plan rings (treppeUKoerper, m)
-      if (istUTreppe(st)) {
-        treppeUKoerper(treppeUBerechnen(st, geschosshoehe(lvl, gs))).forEach((k) => {
+      // 124-39 (B-115-13-2): the stair stands on the top of the slab below (treppeRegeln.treppenBezug), no longer 0.25 m deep in it
+      const y0 = treppenBezug(model, lvl, gs).boden_m;
+      // 115-13 part 2: railing (treppeGelaender.js) of every type — handrail gelaenderHoehe() above the nosing line, bars or a glass panel
+      const ergAlle = treppeErgebnis(st, geschosshoehe(lvl, gs));
+      for (const g of gelaenderLinien(st, ergAlle)) {
+        const V = (/** @type {{x: number, z: number, h: number}} */ p, /** @type {number} */ dh) => new THREE.Vector3(p.x, y0 + p.h + dh, p.z);
+        for (let i = 0; i < g.punkte.length - 1; i += 1) {
+          const p = g.punkte[i], q = g.punkte[i + 1];
+          stab(V(p, g.hoehe_m), V(q, g.hoehe_m), 0.045, gelMat, st._idx);
+          if (g.fuellung === "glas") {
+            const geo = new THREE.BufferGeometry();
+            const pts = [V(p, 0.05), V(q, 0.05), V(q, g.hoehe_m - 0.05), V(p, g.hoehe_m - 0.05)];
+            geo.setFromPoints([pts[0], pts[1], pts[2], pts[0], pts[2], pts[3]]); geo.computeVertexNormals();
+            const m = new THREE.Mesh(geo, glasMat); m.userData.layer = "walls"; m.userData.kind = "stair"; m.userData.id = st._idx;
+            t.customGroup.add(m);
+          }
+        }
+        for (const p of gelaenderStaebe(g)) stab(V(p, 0), V(p, g.hoehe_m), STAB_M, gelMat, st._idx);
+        // end posts down to the nosing line, also without infill
+        for (const p of [g.punkte[0], g.punkte[g.punkte.length - 1]]) stab(V(p, 0), V(p, g.hoehe_m), 0.04, gelMat, st._idx);
+      }
+      // 115-13: two-flight stair — treads of both flights and the landing plate as prisms over their plan rings (treppeUKoerper, m);
+      // 115-13 part 2: the winder stair the same way (treppeWKoerper)
+      if (istUTreppe(st) || istWTreppe(st)) {
+        treppePrismen(st, ergAlle).forEach((k) => {
           const sh = new THREE.Shape();
           k.ring.forEach((p, i) => (i ? sh.lineTo(p.x, -p.z) : sh.moveTo(p.x, -p.z)));
           const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: k.oben_m - k.unten_m, bevelEnabled: false }), stairMat);
@@ -5609,7 +6052,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
     applyLayerVisibility(t, layersRef.current);
     applyPickHighlight(t, selectedRef.current, multiSelRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customWalls, customWallsAmDach, customColumns, customWindows, customZones, customSlabs, customRoofs, customStairs, storeyHeight, gs, aufbautenKey, model, durchbruchLoecher, durchbruchVormerkungen, vSolidsAktuell, seoJeSchluessel]);
+  }, [customWalls, customWallsAmDach, customColumns, customWindows, customZones, customSlabs, customRoofs, customStairs, storeyHeight, gs, aufbautenKey, model, fallhoeheAn, durchbruchLoecher, durchbruchVormerkungen, vSolidsAktuell, seoJeSchluessel, globalDach, storeys, kaminEl, lichtschaechte]);
 
   // 261110-vf3: the section of the 3D view. The plane comes from kind, position and side over the model box (footprint ×
   // total height, m); "off" parks it far away. Storeys below ground are outside that box [ASSUMED: the box starts at
@@ -5911,6 +6354,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
               { id: "3d", label: "3D", icon: Box },
               { id: "grundriss", label: "Grundriss", icon: Grid2x2 },
               { id: "schnitt", label: "Schnitt", icon: Scissors },
+              { id: "ansicht", label: "Ansicht", icon: Eye }, // W-1118-23: elevations with the terrain line
             ].map((v) => (
               <button key={v.id} type="button" onClick={() => setView(v.id)} data-testid={`bim-ansicht-${v.id}`}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 ${view === v.id ? "bg-primary text-primary-foreground" : "text-slate-600 hover:bg-slate-50"}`}
@@ -5933,6 +6377,25 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                   title={a === "x" ? tz("Schnitt A-A: entlang x durch die Gebäudemitte") : tz("Schnitt B-B: entlang z durch die Gebäudemitte")}
                   className={`px-2 py-1.5 ${schnittAchse === a ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>
                   {tz("Schnitt")} {name}
+                </button>
+              ))}
+              {/* 115-08: the line of this section is moved / turned round in the floor plan; back to the middle in one click (one undo step) */}
+              {!schnittR.standard && (
+                <button type="button" data-testid="schnitt-lage-zuruecksetzen" title={tz("Schnittlinie im Grundriss ziehen, Buchstabe anklicken dreht die Blickrichtung")}
+                  onClick={() => { merken(); setSchnittLinien((alt) => schnittLinieSetzen(alt, schnittAchse, { lage_m: 0, umgekehrt: false })); }}
+                  className="px-2 py-1.5 border-l border-border text-muted-foreground hover:bg-muted">
+                  {tz("Schnittlage zurücksetzen")}
+                </button>
+              )}
+            </div>
+          )}
+          {/* W-1118-23: which elevation (south, east, north, west — as the viewer stands); not saved */}
+          {view === "ansicht" && (
+            <div className="flex items-center rounded-lg border border-border overflow-hidden text-xs" role="group" aria-label={tz("Ansichtsseite")} data-testid="ansicht-richtung">
+              {ANSICHT_RICHTUNGEN.map((r) => (
+                <button key={r} type="button" onClick={() => setAnsichtRichtung(r)} aria-pressed={ansichtRichtung === r} data-richtung={r}
+                  className={`px-2 py-1.5 ${ansichtRichtung === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>
+                  {tz(ANSICHT_NAMEN[r])}
                 </button>
               ))}
             </div>
@@ -6024,6 +6487,21 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                       <ZahlFeld min={2} max={8} step="0.05" value={+geschosshoehe(st.level, gs).toFixed(3)} testid={`geschosshoehe-${st.level}`}
                         onCommit={(v) => setGeschossHoehe(st.level, v)} className="w-16 rounded border border-border px-1 py-0.5 text-right bg-card" ariaLabel={`${tz("Geschosshöhe")} ${st.name}`} />
                     </label>
+                    {/* W-1118-27: clear height of this storey (OKFF to the underside of the ceiling slab); an entry changes the storey height by the
+                        difference — the slab thickness stays the field "Dicke der Hüllplatten" */}
+                    {(() => {
+                      const lz = lichteHoehen.get(st.level);
+                      if (!lz || lz.lichte_m == null) return null;
+                      return (
+                        <label className="flex items-center justify-between gap-2 py-0.5 pl-2"
+                          title={tz("Lichte Höhe = OK Fertigfußboden bis UK Rohdecke ({{d}} m Decke). Eingabe ändert die Geschosshöhe um die Differenz.").replace("{{d}}", koteZahl(lz.deckenDicke_m))}>
+                          <span>{tz("lichte Höhe")}</span>
+                          <ZahlFeld min={1.5} max={7.5} step="0.05" value={+lz.lichte_m.toFixed(3)} testid={`lichte-hoehe-${st.level}`}
+                            onCommit={(v) => { const h = geschosshoeheFuerLichteHoehe(lz, v); if (h != null) setGeschossHoehe(st.level, Math.max(2, Math.min(8, h))); }}
+                            className="w-16 rounded border border-border px-1 py-0.5 text-right bg-card" ariaLabel={`${tz("lichte Höhe")} ${st.name}`} />
+                        </label>
+                      );
+                    })()}
                     {/* 108-02 (D-EFH-01): knee wall only at the top storey and only under a pitched roof; empty = no knee wall */}
                     {st.level === storeys - 1 && dachform && dachform !== "flach" && (
                       <label className="flex items-center justify-between gap-2 py-0.5 pl-2">
@@ -6102,6 +6580,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
               <React.Suspense fallback={null}>
                 <ExposePanel layer={exposeLayer} onChange={setExposeLayer} onSchliessen={() => setExposeOffen(false)} onBild={(b) => exportExpose(false, b)}
                   tueren={envOpenings.filter((/** @type {any} */ o) => o.kind === "door" && (o.level ?? 0) === 0)}
+                  // W-1118-07: storeys for the chimney's first storey and the mouth check (MFeuV § 9: ≥ 0.40 m above the ridge, a warning only)
+                  geschossListe={(model.storeys || []).map((/** @type {any} */ s) => ({ level: s.level, name: s.name || String(s.level) }))}
+                  kaminHinweis={kaminPruefung(kaminEl).status === "warn" ? tz("Kaminmündung weniger als 0,40 m über First (MFeuV § 9 Abs. 1)") : null}
                   kamera={() => {
                     const t3 = three.current, k = t3?.kameraPersp ?? t3?.camera;
                     if (view !== "3d" || !k || !t3.target) return null;
@@ -6142,6 +6623,24 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                 )}
               </label>
             )}
+            {/* 108-04 (part): rule windows of the hull (one per ~3.5 m) on / off for the whole house */}
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title={tz("Regelfenster der Gebäudehülle: je etwa 3,5 m ein Fenster 1,40 × 1,40 m, wo kein eigenes Fenster liegt. Aus: nur die gesetzten Fenster.")}>
+              <input type="checkbox" checked={regelfensterAn(autoFenster, null)} data-testid="regelfenster-auto"
+                onChange={(e) => setAutoFensterSchritt((/** @type {any} */ c) => ({ ...(c || {}), aus: !e.target.checked }))}
+                className="accent-primary" aria-label={tz("Regelfenster")} />
+              {tz("Regelfenster")}
+            </label>
+            {/* 124-11: project default of the glazing (empty = triple-glazing default of bauteil/verglasung.js); one undo step per value */}
+            <span className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="verglasung-projekt"
+              title={tz("Verglasung des Projekts: gilt für jedes Fenster ohne eigenen Wert (Raumklima, Bauphysik, IFC). Leer = Dreifachverglasung Ug 0,6 / Uw 0,8 W/(m²K), g 0,50 (Annahme).")}>
+              {tz("Verglasung")}
+              {/** @type {Array<["ug"|"uw"|"g", string, number]>} */ ([["ug", "Ug", MAX_U_GLAS], ["uw", "Uw", MAX_U_GLAS], ["g", "g", 1]]).map(([k, label, max]) => (
+                <ZahlFeld key={k} min={0.01} max={max} step="0.05" value={verglasung?.[k] ?? ""} placeholder={`${label} ${String(VERGLASUNG_STANDARD[k]).replace(".", ",")}`}
+                  className="w-14 rounded-md border border-input px-1 py-0.5 bg-background" ariaLabel={`${tz("Verglasung")} ${label}`} testid={`verglasung-${k}`}
+                  onCommit={(v) => setVerglasungSchritt((/** @type {any} */ c) => ({ ...(c || {}), [k]: v }))}
+                  onLeer={() => setVerglasungSchritt((/** @type {any} */ c) => { const n = { ...(c || {}) }; delete n[k]; return n; })} /* {} stays: the save writes the removal (studioPatch) */ />
+              ))}
+            </span>
             {/* Eingangstür — Vorgabe, aber konfigurierbar (KD-19) */}
             <label className="flex items-center gap-1.5 text-xs text-slate-600"
               title="Eingangstür der Gebäudehülle. Vorgabe: 1,20 × 2,10 m, mittig (50 %) auf der ersten EG-Kante.">
@@ -6458,7 +6957,14 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                 </label>
               </div>
             )}
-            {view !== "3d" && (() => {
+            {/* W-1118-23: the elevation — the same graphic as the PDF sheet (ansichtGrafik), drawn by AnsichtSvg */}
+            {view === "ansicht" && (
+              <div className="relative w-full overflow-auto bg-white" style={{ height: planHoehe }} data-testid="bim-ansicht">
+                <AnsichtSvg grafik={ansichtGrafikFuer(ansichtRichtung, scale, swPlan, layerVis)} massstab={scale} hoehe={planHoehe - 4}
+                  leerText={tz("Kein Umriss — erst einen Baukörper anlegen.")} />
+              </div>
+            )}
+            {view !== "3d" && view !== "ansicht" && (() => {
               // 97-03: the lens hides statuses (never elements without status); openings go with
               // their wall. The input lens returns the same arrays — plan unchanged.
               const brille = brilleVon(brilleId);
@@ -6486,10 +6992,12 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                 detailMassstab={scale} // review 107-12: level of detail from the chosen scale, like the PDF and the option boxes
                 schichtFlaechen={planFlaechenMitSeo} schnittFlaechen={schnittAchse === "x" ? schnittMitSeo : null} // 107-10: plus the walls cut under a roof (plan and section, review); 107-09: intersected layers (solid cut or bands), null = today's plan; 108-01: the cut layers exist for A-A only
                 drehung={planDrehungen.plan} // 115-04: floor plan turned in 90° steps (display only; the section is never turned)
-                dach={globalDach} achse={schnittAchse} gelaendeSchnitt={gelaendeSchnitt} eingang={eingangOeffnung} baufeldUmriss={baufeldUmriss} baufeldMittig={baufeldMittig} // 108-01: roof in the section, section axis, entrance in effect, building envelope
-                layerVis={planLayerVis} envOpenings={huelleSichtbar ? sichtbarUnter(brille, envOpenings) : []} customZones={customZones} customSlabs={sichtbarUnter(brille, customSlabs)} customRoofs={sichtbarUnter(brille, customRoofs)} unit={unit}
+                dach={globalDach} achse={schnittAchse} gelaendeSchnitt={gelaendeSchnitt} eingang={eingangOeffnung} autoFenster={autoFenster} autoOpenings={autoOpenings} huellOeffnungen={huellOeffnungen} fallhoeheFn={fallhoeheFuerPlan} baufeldUmriss={baufeldUmriss} baufeldMittig={baufeldMittig} // 108-01: roof in the section, section axis, entrance in effect, building envelope
+                layerVis={planLayerVis} envOpenings={huelleSichtbar ? sichtbarUnter(brille, envOeffnungenModell) : []} customZones={customZones} customSlabs={sichtbarUnter(brille, customSlabs)} customRoofs={sichtbarUnter(brille, customRoofs)} unit={unit}
                 vordaecher={vordaecher} // W-1118-29: canopy outline in its storey
+                kamin={kaminEl} schnittHoehe={cutHeight} raumNachweise={raumNachweise} lichtschaechte={lichtschaechte} // W-1118-24: light wells; 2.8: chimney (W-07), low walls as view lines (W-08), window-area proof in the room stamp (W-26)
                 customStairs={customStairs} gauben={gauben} geschosse={gs} // 108-06 / 108-13: stair symbol (this storey and the one above), dormer outline in the top storey
+                schnittLinien={schnittLinien ?? {}} onSchnittLinien={setSchnittLinien} // 115-08: section lines in the plan (drag, turn round; undo via onGriffStart), the section cuts there
                 edit={view === "grundriss" && !sketchEdit ? { tool, draft, hover, customWalls: planWalls, customColumns: sichtbarUnter(brille, customColumns), customWindows: planWindows, selected, multiSel, onPoint, onHover: (/** @type {any} */ q, /** @type {any} */ roh, /** @type {any} */ e, /** @type {number} */ pxJeM) => {
                   const p = planFang(q, roh, e, pxJeM, true);
                   const alt = planHoverRef.current;
@@ -6633,6 +7141,22 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                 </label>
               );
               const storeyOpts = ebenenListe(model).map((s) => <option key={s.level} value={s.level}>{s.name}</option>); // 107-13: basements included, ascending
+              /**
+               * 108-04: rule windows of ONE hull edge (model field autoFenster.kanten, regelOeffnungen.kanteSetzen) — "Automatisch" = the
+               * house rule (none next to an own opening, D-EFH-03; none in the basement), "An" = also next to own openings and in the
+               * basement (there only above the ground), "Aus" = none. One undo step (setAutoFensterSchritt).
+               * @param {{level?: number, edge?: number}} wand hull wall
+               */
+              const kantenFeld = (wand) => {
+                const wahl = kantenWahl(autoFenster, wand);
+                return field(tz("Regelfenster dieser Kante"), (
+                  <select className={selCls} data-testid="regelfenster-kante" aria-label={tz("Regelfenster dieser Kante")} value={wahl === true ? "an" : wahl === false ? "aus" : "auto"}
+                    title={tz("Automatisch: je etwa 3,5 m ein Regelfenster, außer die Kante hat ein eigenes Fenster oder eine eigene Tür (im Keller keine). An: auch neben eigenen Öffnungen, im Keller nur über dem Gelände. Aus: keine.")}
+                    onChange={(e) => { const v = e.target.value; setAutoFensterSchritt((/** @type {any} */ c) => kanteSetzen(c, wand, v === "an" ? true : v === "aus" ? false : undefined)); }}>
+                    <option value="auto">{tz("Automatisch")}</option><option value="an">{tz("An")}</option><option value="aus">{tz("Aus")}</option>
+                  </select>
+                ));
+              };
               // 73-07: condition + Erfassungsgrad rows, only in an existing-building project.
               const zfOpts = { bauart: bauartVon(project).bauart, field, selCls, t: tz };
               // 97-02a: data sheet rows under the attributes (same element object, optional fields).
@@ -6712,7 +7236,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                   value={o[feld] ?? ""} ariaLabel={label} testid={`oeffnung-${feld}`} onCommit={(v) => patchOpening(o._idx, scope, { [feld]: v })} onLeer={() => patchOpening(o._idx, scope, { [feld]: undefined })} />);
                 body = [
                   field("Art", <select className={selCls} value={o.kind} onChange={(e) => { const k = e.target.value; const def = k === "door" ? DOOR_TYPES[0].id : k === "oeffnung" ? "oeffnung" : WINDOW_TYPES[0].id; patchOpening(o._idx, scope, { kind: k, typeId: def }); }}><option value="window">Fenster</option><option value="door">Tür</option><option value="oeffnung">{tz("Öffnung (ohne Füllung)")}</option></select>),
-                  ...(ohneFuellung ? [] : [field("Typ", <select className={selCls} value={o.typeId} onChange={(e) => patchOpening(o._idx, scope, { typeId: e.target.value })}>{types.map((ty) => <option key={ty.id} value={ty.id}>{ty.name}</option>)}</select>)]),
+                  ...(ohneFuellung ? [] : [field("Typ", <select className={selCls} value={o.typeId} onChange={(e) => patchOpening(o._idx, scope, { typeId: e.target.value })}>{types.map((ty) => <option key={ty.id} value={ty.id}>{tz(ty.name)}</option>)}</select>)]),
                   field("Position (m)", <ZahlFeld className={numCls} step="0.25" min={0.2} value={+o.u.toFixed(2)} testid="oeffnung-u" ariaLabel={tz("Abstand (m)")} onCommit={(v) => patchOpening(o._idx, scope, { u: Math.max(0.2, v) })} />),
                   masseFeld("width", typ0.w, tz("Breite (m)"), "0.1"),
                   masseFeld("height", typ0.h, tz("Höhe (m)"), "0.1"),
@@ -6722,6 +7246,29 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                     onChange={(e) => patchOpening(o._idx, scope, { bruestung_bezug: e.target.value === "wand_uk" ? undefined : e.target.value })}>
                     <option value="wand_uk">{tz("Wand-Unterkante")}</option><option value="okrd">{tz("OK Rohdecke (OKRD)")}</option><option value="okff">{tz("OK Fertigfußboden (OKFF)")}</option></select>),
                   field(tz("Sturz (m)"), <span className="text-muted-foreground" data-testid="oeffnung-sturz">{mO.sturz.toFixed(2)}</span>),
+                  // 124-10: fall-protection height of the fixed lower glazing (empty = default by fall height: 0.90 m, above 12 m 1.10 m)
+                  ...(() => {
+                    const fv = festverglasungUnten(o, mO, wirtO ? fallhoeheAn(wirtO.wand, wirtO.u ?? o.u, mO.w, wirtO.wand.unterkante_m) : 0); // 108-10b: terrain in front
+                    if (!fv) return [];
+                    return [
+                      field(tz("Absturzsicherung (m)"), <ZahlFeld className={numCls} step="0.05" min={0.5} max={2} placeholder={fv.absturzhoehe_m.toFixed(2)} value={o.absturzhoehe ?? ""}
+                        title={tz("Oberkante der festen, absturzsichernden Verglasung über Unterkante Öffnung; leer = Vorgabe nach Absturzhöhe (bis 12 m 0,90 m, darüber 1,10 m, BayBO Art. 36 Abs. 4)")}
+                        ariaLabel={tz("Absturzsicherung (m)")} testid="oeffnung-absturzhoehe"
+                        onCommit={(v) => patchOpening(o._idx, scope, { absturzhoehe: v })} onLeer={() => patchOpening(o._idx, scope, { absturzhoehe: undefined })} />),
+                      <p key="absturz-hinweis" className="px-3 py-1 text-[10px] leading-snug text-warnung" data-testid="oeffnung-absturz-hinweis">
+                        {tz("Feste Verglasung unten absturzsichernd nach")} {ABSTURZ_NORM} {tz("(Kategorie A) — Nachweis durch Hersteller oder Prüfzeugnis; Höhe ab Unterkante Öffnung, bei Fußbodenaufbau Brüstung ab OKFF wählen.")}
+                        {fv.riegel_m == null ? ` ${tz("Kein Riegel: das Element ist niedriger als die Absturzsicherung.")}` : ""}
+                      </p>,
+                    ];
+                  })(),
+                  // 124-11: glazing of this window (empty = project default; Uw is the data-sheet U-value `u_wert`, one field for both places)
+                  ...(o.kind === "window" ? (() => {
+                    const pv = verglasungVon(null, verglasung);
+                    return /** @type {Array<["ug"|"u_wert"|"g", string, number, number]>} */ ([["ug", "Ug (W/(m²K))", pv.ug, MAX_U_GLAS], ["u_wert", "Uw (W/(m²K))", pv.uw, MAX_U_GLAS], ["g", tz("g-Wert"), pv.g, 1]])
+                      .map(([k, label, platz, max]) => field(label, <ZahlFeld className={numCls} step="0.05" min={0.01} max={max} placeholder={String(platz).replace(".", ",")} value={o[k] ?? ""}
+                        title={tz("leer = Verglasung des Projekts")} ariaLabel={label} testid={`oeffnung-${k}`}
+                        onCommit={(v) => patchOpening(o._idx, scope, { [k]: v })} onLeer={() => patchOpening(o._idx, scope, { [k]: undefined })} />));
+                  })() : []),
                   field(tz("Rahmenbaustoff"), <select className={selCls} value={o.rahmen || ""} data-testid="oeffnung-rahmen" aria-label={tz("Rahmenbaustoff")}
                     onChange={(e) => patchOpening(o._idx, scope, { rahmen: e.target.value || undefined })}>
                     <option value="">{tz("wie bisher")}</option>
@@ -6741,6 +7288,45 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                     field(tz("Aufschlag"), <select className={selCls} value={o.aufschlag === "aussen" ? "aussen" : "innen"} data-testid="tuer-aufschlag" aria-label={tz("Aufschlag")} onChange={(e) => patchOpening(o._idx, scope, { aufschlag: e.target.value === "aussen" ? "aussen" : undefined })}>
                       <option value="innen">{tz("innen")}</option><option value="aussen">{tz("außen")}</option></select>),
                   ] : []),
+                  // W-1118-24: light well in front of a window of a hull wall (part of the opening; record field `lichtschacht`, absent = none)
+                  ...(scope === "env" && o.kind !== "door" ? (() => {
+                    const lsRec = o.lichtschacht && typeof o.lichtschacht === "object" ? o.lichtschacht : {};
+                    const lsSetzen = (/** @type {Record<string, any>} */ p) => {
+                      const neu = { ...lsRec, ...p };
+                      for (const k of Object.keys(neu)) if (neu[k] === undefined) delete neu[k];
+                      patchOpening(o._idx, scope, { lichtschacht: neu });
+                    };
+                    const an = !!lichtschachtVon(o);
+                    const k = an ? lichtschaechte.find((x) => x.schluessel === `env:${o.level}:${o.edge}:${o._idx}`) : null;
+                    // the sill against the ground in front (the check of 108-10) — warning without a well, a note for a very deep one
+                    const sillO = wirtO ? wirtO.wand.unterkante_m + mO.sill : null;
+                    const gg = wirtO && gelaendeFn && sillO != null ? oeffnungGegenGelaende({ a: wirtO.wand.a, b: wirtO.wand.b, u: wirtO.u ?? o.u, breite_m: mO.w, bruestung_m: sillO, oben_m: sillO + mO.h, umriss: model.footprint, hoeheFn: gelaendeFn }) : null;
+                    const pr = kellerfensterPruefung({ unter_m: gg ? gg.unter_m : null, schacht: k || null });
+                    const z = (/** @type {number} */ v) => koteZahl(v);
+                    return [
+                      field(tz("Lichtschacht"), <input type="checkbox" className="accent-primary" checked={an} data-testid="oeffnung-lichtschacht" aria-label={tz("Lichtschacht")}
+                        onChange={(e) => patchOpening(o._idx, scope, { lichtschacht: e.target.checked ? {} : undefined })} />),
+                      ...(an ? [
+                        field(tz("Schachttiefe (m)"), <ZahlFeld className={numCls} step="0.05" min={0.2} max={3} placeholder={String(LICHTSCHACHT_STANDARD.tiefe_m)} value={lsRec.tiefe_m ?? ""}
+                          title={tz("Lichte Tiefe vor der Außenfläche der Wand; leer = 0,40 m (Annahme: übliches Fertigteil)")} ariaLabel={tz("Schachttiefe (m)")} testid="lichtschacht-tiefe"
+                          onCommit={(v) => lsSetzen({ tiefe_m: v })} onLeer={() => lsSetzen({ tiefe_m: undefined })} />),
+                        field(tz("Schachtbreite (m)"), <ZahlFeld className={numCls} step="0.05" min={0.3} max={6} placeholder={(mO.w + 2 * LICHTSCHACHT_STANDARD.seitlich_m).toFixed(2)} value={lsRec.breite_m ?? ""}
+                          title={tz("Lichte Breite längs der Wand; leer = Fensterbreite + 2 × 0,10 m")} ariaLabel={tz("Schachtbreite (m)")} testid="lichtschacht-breite"
+                          onCommit={(v) => lsSetzen({ breite_m: v })} onLeer={() => lsSetzen({ breite_m: undefined })} />),
+                        field(tz("Rost"), <select className={selCls} value={lichtschachtVon(o)?.rost || "maschen"} data-testid="lichtschacht-rost" aria-label={tz("Rost")}
+                          onChange={(e) => lsSetzen({ rost: e.target.value === "maschen" ? undefined : e.target.value })}>
+                          {Object.entries(LICHTSCHACHT_ROSTE).map(([kk, label]) => <option key={kk} value={kk}>{tz(label)}</option>)}</select>),
+                        ...(k ? [field(tz("Schachthöhen"), <span className="text-muted-foreground" data-testid="lichtschacht-hoehen" data-oben={k.oben_m} data-boden={k.boden_m} data-quelle={k.quelle}
+                          title={tz(k.quelle === "gelaende" ? "Oberkante Rost = maßgebendes Gelände an der Außenkante des Schachts (höchster Punkt, Höhen je Gebäudeecke)" : "Kein Gelände modelliert: Oberkante Rost = Sturz des Fensters (Annahme)")}>
+                          {tz("UK {{u}} · OK Rost {{o}} · {{h}} m").replace("{{u}}", z(k.boden_m)).replace("{{o}}", z(k.oben_m)).replace("{{h}}", z(k.hoehe_m))}</span>)] : []),
+                      ] : []),
+                      ...(pr.status !== "pass" ? [<p key="lichtschacht-pruefung" className="px-3 py-1 text-[10px] leading-snug text-warnung" data-testid="lichtschacht-pruefung" data-code={pr.code}>
+                        {pr.code === "ohne_schacht"
+                          ? tz("Brüstung {{m}} m unter Gelände ohne Lichtschacht — Lichtschacht, Abgrabung oder dichtes Festelement vorsehen (Hinweis, keine Sperre).").replace("{{m}}", z(pr.unter_m ?? 0))
+                          : tz("Lichtschacht tiefer als 1,30 m — Aufstockelement, Ortbetonschacht oder Abgrabung prüfen (Hinweis).")}
+                      </p>] : []),
+                    ];
+                  })() : []),
                   field("Lage", <span className="text-slate-400">{scope === "env" ? "Hüllwand" : "Innenwand"}</span>),
                   ...zustandFelder(o, (p) => patchOpening(o._idx, scope, p), zfOpts),
                   ...sbFelder(o, o.kind === "door" ? (scope === "env" ? "tuer-aussen" : "tuer-innen") : ohneFuellung ? "oeffnung" : "fenster", `oeffnung|${scope === "env" ? `env:${o.level}:${o.edge}` : `cw:${o.wallIdx}`}|${o.kind}|${o._idx}`, (p) => patchOpening(o._idx, scope, p)),
@@ -6763,10 +7349,32 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                     onChange={(e) => patchZone(z._idx, { messregel: e.target.value === "referenzlinie" ? "referenzlinie" : undefined })}>
                     <option value="innenkante">{tz("Innenkante")}</option><option value="referenzlinie">{tz("Referenzlinie")}</option></select>),
                   field(tz("Netto-Fläche"), <span className="text-muted-foreground" data-testid="raum-netto">{nettoFlaeche_m2(z, { stuetzen: customColumns, zonen: customZones, waende: [...model.walls, ...customWalls] }).toFixed(2)} m²</span>),
+                  // 124-12 (W-1118-06): living area after WoFlV — attic rooms by clear height (§ 4 Nr. 1–2), stairs/basement/balcony by rule
+                  (() => {
+                    const w = woflvRaum(z, nettoFlaeche_m2(z, { stuetzen: customColumns, zonen: customZones, waende: [...model.walls, ...customWalls] }), dgHoehen);
+                    const titel = tz(w.grund) + (w.hoehen ? ` · ${tz("unter 1 m")} ${w.hoehen.unter1m_m2.toFixed(2)} m² · ${tz("1–2 m")} ${w.hoehen.zwischen1und2m_m2.toFixed(2)} m² · ${tz("ab 2 m")} ${w.hoehen.ab2m_m2.toFixed(2)} m²` : "");
+                    return field(tz("Wohnfläche (WoFlV)"), <span className="text-muted-foreground" data-testid="raum-woflv" data-regel={w.regel} title={titel}>{w.woflv_m2.toFixed(2)} m²{w.faktor < 1 ? ` (${Math.round(w.faktor * 100)} %)` : ""}</span>);
+                  })(),
                   field(tz("DIN 277"), <select className={selCls} value={z.din277_gruppe || ""} data-testid="raum-din277" aria-label={tz("DIN-277-Gruppe")}
                     onChange={(e) => patchZone(z._idx, { din277_gruppe: e.target.value || undefined })}>
                     <option value="">{tz("abgeleitet: {{gruppe}}").replace("{{gruppe}}", tz(DIN277_ZU_NUTZUNG[din277Gruppe({ ...z, din277_gruppe: undefined }).gruppe]?.label || ""))}</option>
                     {Object.entries(DIN277_ZU_NUTZUNG).map(([k, v]) => <option key={k} value={k}>{tz(v.label)}</option>)}</select>),
+                  // W-1118-26: habitable room (stated or derived) and the window-area proof 1/8 (BayBO Art. 45 Abs. 2) — a hint, not a block
+                  field(tz("Aufenthaltsraum"), <select className={selCls} value={z.aufenthaltsraum === true ? "ja" : z.aufenthaltsraum === false ? "nein" : ""} data-testid="raum-aufenthalt" aria-label={tz("Aufenthaltsraum")}
+                    onChange={(e) => patchZone(z._idx, { aufenthaltsraum: e.target.value === "ja" ? true : e.target.value === "nein" ? false : undefined })}>
+                    <option value="">{tz("abgeleitet: {{gruppe}}").replace("{{gruppe}}", aufenthaltsraumVon({ ...z, aufenthaltsraum: undefined }).ja ? tz("ja") : tz("nein"))}</option>
+                    <option value="ja">{tz("ja")}</option><option value="nein">{tz("nein")}</option></select>),
+                  (() => {
+                    const n = raumNachweise.get(z._idx)?.fenster;
+                    if (!n || n.status === "entfaellt") return field(tz("Fensterfläche"), <span className="text-muted-foreground" data-testid="raum-fenster" data-status="entfaellt">{tz("kein Aufenthaltsraum")}</span>);
+                    return field(tz("Fensterfläche"), <span className={n.status === "warn" ? "text-warnung" : "text-muted-foreground"} data-testid="raum-fenster" data-status={n.status}
+                      title={`${n.norm}: ${tz("Rohbaumaß der Fenster mindestens 1/8 der Netto-Grundfläche")} · ${n.anzahl} ${tz("Fenster")}`}>
+                      {`${n.fenster_m2.toFixed(2)} m² ${n.status === "warn" ? "<" : "≥"} ${n.bedarf_m2.toFixed(2)} m² (1/8)`}</span>);
+                  })(),
+                  // W-1118-12: underfloor heating yes / no / not stated (read by Haustechnik and the IFC export)
+                  field(tz("Fußbodenheizung"), <select className={selCls} value={hatFussbodenheizung(z) === true ? "ja" : hatFussbodenheizung(z) === false ? "nein" : ""} data-testid="raum-fbh" aria-label={tz("Fußbodenheizung")}
+                    onChange={(e) => patchZone(z._idx, { fussbodenheizung: e.target.value === "ja" ? true : e.target.value === "nein" ? false : undefined })}>
+                    <option value="">{tz("keine Angabe")}</option><option value="ja">{tz("ja")}</option><option value="nein">{tz("nein")}</option></select>),
                   ...sbFelder(z, "raum", "customZones", (p) => patchZone(z._idx, p)),
                 ];
               } else if (panelSel.type === "slab") {
@@ -6796,25 +7404,59 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                 const erg = gaubeBerechnen(g, model, globalDach, gs);
                 const fw = g.fenster === null ? null : { ...GAUBE_STANDARD.fenster, ...(g.fenster || {}) };
                 const kanten = (model.footprint || []).map((_, i) => i);
+                // 2.3 / W-1118-25: the input limits come from the main roof of this eave (gaubeGrenzen); without one the old fixed limits
+                const gr = gaubeGrenzen(model, globalDach, g, gs);
+                const buendig = gaubeBuendig(g);
+                // a floor-length window shows its derived sill/height (it follows the front height) and locks the two inputs
+                const fe = erg.ok && erg.fenster ? erg.fenster : null;
+                const bodentief = fw?.bodentief === true;
                 title = tz("Gaube");
+                const zwerch = g.typ === "zwerch";
                 body = [
+                  // 108-13d: dormer type. To a cross gable: its pitch follows the main roof (neigung_grad dropped) and the front moves into the
+                  // facade plane (setback 0) [ASSUMED: the usual cross gable]; back to a shed dormer: the default shed pitch. One patch = one undo step.
+                  field(tz("Gaubenart"), <select className={selCls} value={zwerch ? "zwerch" : "schlepp"} data-testid="gaube-typ" aria-label={tz("Gaubenart")}
+                    onChange={(e) => patchGaube(g._idx, e.target.value === "zwerch" ? { typ: "zwerch", neigung_grad: undefined, ruecksprung_m: 0 } : { typ: "schlepp", neigung_grad: GAUBE_STANDARD.neigung_grad })}>
+                    <option value="schlepp">{tz("Schleppgaube")}</option><option value="zwerch">{tz("Zwerchgiebel")}</option></select>),
                   field(tz("Traufseite"), <select className={selCls} value={Number(g.edge) || 0} data-testid="gaube-kante" aria-label={tz("Traufseite")} onChange={(e) => patchGaube(g._idx, { edge: +e.target.value })}>{kanten.map((i) => <option key={i} value={i}>{tz("Kante")} {i}</option>)}</select>),
-                  field(tz("Lage von / bis (m)"), <span className="flex gap-1"><input type="number" className="w-16 rounded border border-border px-1 py-0.5 text-right bg-card" step="0.05" min="0" value={g.u_von_m} data-testid="gaube-von" aria-label={tz("Lage von (m)")} onChange={(e) => patchGaube(g._idx, { u_von_m: +e.target.value })} />
-                    <input type="number" className="w-16 rounded border border-border px-1 py-0.5 text-right bg-card" step="0.05" min="0" value={g.u_bis_m} data-testid="gaube-bis" aria-label={tz("Lage bis (m)")} onChange={(e) => patchGaube(g._idx, { u_bis_m: +e.target.value })} /></span>),
-                  field(tz("Neigung (°)"), <input type="number" className={numCls} step="1" min="5" max="45" value={g.neigung_grad ?? GAUBE_STANDARD.neigung_grad} data-testid="gaube-neigung" aria-label={tz("Neigung (°)")} onChange={(e) => patchGaube(g._idx, { neigung_grad: +e.target.value })} />),
-                  field(tz("Rücksprung (m)"), <input type="number" className={numCls} step="0.05" min="0" max="5" value={g.ruecksprung_m ?? GAUBE_STANDARD.ruecksprung_m} aria-label={tz("Rücksprung (m)")} onChange={(e) => patchGaube(g._idx, { ruecksprung_m: +e.target.value })} />),
+                  field(tz("Lage von / bis (m)"), <span className="flex gap-1"><input type="number" className="w-16 rounded border border-border px-1 py-0.5 text-right bg-card" step="0.05" min="0" max={gr?.lage_max_m} value={g.u_von_m} data-testid="gaube-von" aria-label={tz("Lage von (m)")} onChange={(e) => patchGaube(g._idx, { u_von_m: +e.target.value })} />
+                    <input type="number" className="w-16 rounded border border-border px-1 py-0.5 text-right bg-card" step="0.05" min="0" max={gr?.lage_max_m} value={g.u_bis_m} data-testid="gaube-bis" aria-label={tz("Lage bis (m)")} onChange={(e) => patchGaube(g._idx, { u_bis_m: +e.target.value })} /></span>),
+                  field(tz("Neigung (°)"), <input type="number" className={numCls} step="1" min={gr?.neigung_min_grad ?? 5} max={gr?.neigung_max_grad ?? 45} value={g.neigung_grad ?? (erg.ok ? Math.round(erg.dach_neigung_grad * 10) / 10 : GAUBE_STANDARD.neigung_grad)} data-testid="gaube-neigung" aria-label={tz("Neigung (°)")} onChange={(e) => patchGaube(g._idx, { neigung_grad: +e.target.value })} />),
+                  field(tz("Rücksprung (m)"), <span className="flex gap-2 items-center">
+                    <input type="number" className={numCls} step="0.05" min="0" max={gr?.ruecksprung_max_m ?? 5} value={g.ruecksprung_m ?? GAUBE_STANDARD.ruecksprung_m} data-testid="gaube-rueck" aria-label={tz("Rücksprung (m)")} onChange={(e) => patchGaube(g._idx, { ruecksprung_m: +e.target.value })} />
+                    {/* 2.3 / W-1118-05: flush = setback 0; unticking puts the dormer back on the roof (default setback, within the limit) */}
+                    <label className="flex gap-1 items-center whitespace-nowrap"><input type="checkbox" checked={buendig} data-testid="gaube-buendig"
+                      onChange={(e) => patchGaube(g._idx, { ruecksprung_m: e.target.checked ? 0 : Math.min(GAUBE_STANDARD.ruecksprung_m, gr?.ruecksprung_max_m ?? GAUBE_STANDARD.ruecksprung_m) })} />{tz("fassadenbündig")}</label></span>),
                   field(tz("Front OK über Boden (m)"), <input type="number" className={numCls} step="0.05" min="1" max="4" value={g.front_hoehe_m ?? GAUBE_STANDARD.front_hoehe_m} data-testid="gaube-front" aria-label={tz("Front OK über Boden (m)")} onChange={(e) => patchGaube(g._idx, { front_hoehe_m: +e.target.value })} />),
-                  field(tz("Fenster b × h / Brüstung (m)"), fw ? <span className="flex gap-1 items-center">
+                  field(tz("Fenster b × h / Brüstung (m)"), fw ? <span className="flex flex-wrap gap-1 items-center">
                     <input type="number" className="w-14 rounded border border-border px-1 py-0.5 text-right bg-card" step="0.05" min="0.3" value={fw.b} aria-label={tz("Fensterbreite (m)")} onChange={(e) => patchGaube(g._idx, { fenster: { ...fw, b: +e.target.value } })} />
-                    <input type="number" className="w-14 rounded border border-border px-1 py-0.5 text-right bg-card" step="0.05" min="0.3" value={fw.h} aria-label={tz("Fensterhöhe (m)")} onChange={(e) => patchGaube(g._idx, { fenster: { ...fw, h: +e.target.value } })} />
-                    <input type="number" className="w-14 rounded border border-border px-1 py-0.5 text-right bg-card" step="0.05" min="0" value={fw.bruestung_m} aria-label={tz("Brüstung (m)")} onChange={(e) => patchGaube(g._idx, { fenster: { ...fw, bruestung_m: +e.target.value } })} />
+                    <input type="number" className="w-14 rounded border border-border px-1 py-0.5 text-right bg-card disabled:opacity-60" step="0.05" min="0.3" value={bodentief && fe ? fe.h : fw.h} disabled={bodentief} aria-label={tz("Fensterhöhe (m)")} onChange={(e) => patchGaube(g._idx, { fenster: { ...fw, h: +e.target.value } })} />
+                    <input type="number" className="w-14 rounded border border-border px-1 py-0.5 text-right bg-card disabled:opacity-60" step="0.05" min="0" value={bodentief ? 0 : fw.bruestung_m} disabled={bodentief} aria-label={tz("Brüstung (m)")} onChange={(e) => patchGaube(g._idx, { fenster: { ...fw, bruestung_m: +e.target.value } })} />
+                    {/* 2.3 / W-1118-25: floor-length window — sill 0, height up to the front top minus the lintel (gauben.js GAUBE_FENSTER_STURZ_M) */}
+                    <label className="flex gap-1 items-center whitespace-nowrap"><input type="checkbox" checked={bodentief} data-testid="gaube-bodentief"
+                      onChange={(e) => { const { bodentief: _alt, ...rest } = fw; patchGaube(g._idx, { fenster: e.target.checked ? { ...rest, bodentief: true } : rest }); }} />{tz("bodentief")}</label>
                     <button type="button" className="text-destructive hover:underline" onClick={() => patchGaube(g._idx, { fenster: null })}>{tz("ohne")}</button></span>
                     : <button type="button" className="underline" onClick={() => patchGaube(g._idx, { fenster: { ...GAUBE_STANDARD.fenster } })}>{tz("Fenster einsetzen")}</button>),
+                  // 124-10 (open point of 108-13b): type of the knee-wall part of a floor-length dormer window — the floor-standing types of the
+                  // library (sill 0: "french" default, "raumhochFest" = fixed fall-protecting lower glazing); gaubenHuellOeffnungen passes it on
+                  ...(fw && bodentief ? [field(tz("Fenstertyp"), <select className={selCls} value={fw.typeId || "french"} data-testid="gaube-fenstertyp" aria-label={tz("Fenstertyp")}
+                    onChange={(e) => { const { typeId: _alt, ...rest } = fw; patchGaube(g._idx, { fenster: e.target.value === "french" ? rest : { ...rest, typeId: e.target.value } }); }}>
+                    {WINDOW_TYPES.filter((ty) => ty.sill === 0).map((ty) => <option key={ty.id} value={ty.id}>{tz(ty.name)}</option>)}</select>)] : []),
+                  // 108-13d: covering of a shed dormer's roof in the building model (exposé picture reads it before expose_layer.gaube_dach_material);
+                  // a cross gable is always tiled like the main roof, so no choice there
+                  ...(!zwerch ? [field(tz("Gaubendeckung"), <select className={selCls} value={g.dach_material === "ziegel" || g.dach_material === "zink" ? g.dach_material : ""} data-testid="gaube-deckung" aria-label={tz("Gaubendeckung")}
+                    onChange={(e) => patchGaube(g._idx, { dach_material: e.target.value || undefined })}>
+                    <option value="">{tz("wie Exposé-Vorgabe")}</option><option value="ziegel">{tz("Ziegel wie Hauptdach")}</option><option value="zink">{tz("Zink")}</option></select>)] : []),
+                  // 115-06: catalogue materials of THIS dormer (before the model default and the older covering choice above)
+                  field(tz("Material Gaubenfront"), <MaterialWahl rolle="gaube_front" value={g.material_front} onChange={(v) => patchGaube(g._idx, { material_front: v || undefined })} tz={tz} className={selCls} testid="gaube-material-front" label="Material Gaubenfront" leer="wie Gebäudemodell" />),
+                  field(tz("Material Gaubenwangen"), <MaterialWahl rolle="gaube_wangen" value={g.material_wangen} onChange={(v) => patchGaube(g._idx, { material_wangen: v || undefined })} tz={tz} className={selCls} testid="gaube-material-wangen" label="Material Gaubenwangen" leer="wie Gebäudemodell" />),
+                  field(tz("Material Gaubendach"), <MaterialWahl rolle="gaube_dach" value={g.material_dach} onChange={(v) => patchGaube(g._idx, { material_dach: v || undefined })} tz={tz} className={selCls} testid="gaube-material-dach" label="Material Gaubendach" leer="wie Gebäudemodell" />),
+                  ...(fe?.kniestock ? [field(tz("Fenster im Kniestock"), <span data-testid="gaube-kniestock">{fe.kniestock.h_m.toFixed(2).replace(".", ",")} m · {tz("Öffnung in der Außenwand")}</span>)] : []),
                   erg.ok
                     ? field(tz("Ergebnis"), <span data-testid="gaube-ergebnis">{erg.breite_m.toFixed(2).replace(".", ",")} × {erg.tiefe_m.toFixed(2).replace(".", ",")} m · {tz("Front")} {erg.front_m.toFixed(2).replace(".", ",")} m · {tz("Gaubenfirst")} {erg.y_first_m.toFixed(2).replace(".", ",")} m</span>)
                     : field(tz("Ergebnis"), <span className="text-warnung" data-testid="gaube-fehler">{tz(/** @type {{text: string}} */ (erg).text)}</span>),
                   ...(erg.ok ? [field(tz("Abstände"), <span data-testid="gaube-abstaende">{tz("Giebel")} {erg.masse.abstandGiebel_m.toFixed(2).replace(".", ",")} m · {tz("unter First")} {erg.masse.abstandFirstVertikal_m.toFixed(2).replace(".", ",")} m</span>)] : []),
-                  ...(erg.ok && erg.warnungen.length ? [field(tz("Hinweise"), <ul className="list-disc pl-4 text-warnung" data-testid="gaube-warnungen">{erg.warnungen.map((w) => <li key={w.code}>{tz(w.text)} ({w.wert.toFixed(2).replace(".", ",")} m)</li>)}</ul>)] : []),
+                  ...(erg.ok && erg.warnungen.length ? [field(tz("Hinweise"), <ul className="list-disc pl-4 text-warnung" data-testid="gaube-warnungen">{erg.warnungen.map((w) => <li key={w.code}>{tz(w.text)} ({w.wert.toFixed(2).replace(".", ",")} {w.code === "neigung_flach" ? "°" : "m"})</li>)}</ul>)] : []),
                 ];
               } else if (panelSel.type === "vordach") {
                 // W-1118-29: canopy on a hull wall — wall, storey, position, projection, underside, plate, brackets; derived size and the checks
@@ -6864,6 +7506,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                 body = [
                   field("Geschoss", <span className="text-slate-500">{model.storeys.find((s) => s.level === w.level)?.name}</span>),
                   field("Länge", <span className="text-slate-500">{len.toFixed(2)} m</span>),
+                  kantenFeld(w), // 108-04: rule windows of this edge
                   // 107-13 review: a basement wall has its own build-up (UG_AUFBAU_STANDARD, A2) - shown, not editable here (the facade
                   // build-up select below would change the storeys above ground, not this wall; own basement build-up with 107-03)
                   w.level < 0 // basement wall (unterirdisch)
@@ -6874,6 +7517,10 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                     <option value="">{tz("Aufbau oder Standard")}</option>
                     {wandOberflaechen().map((s) => <option key={s.schluessel} value={s.schluessel}>{s.name}</option>)}
                   </select>),
+                  // 115-06 (W-1115-06): roof covering, plinth and window frames of the whole model (material_layer)
+                  field(tz("Material Dachdeckung"), <MaterialWahl rolle="dach" value={huellMaterial(materialLayer, "dach")} onChange={(v) => setzeMaterial("dach", v)} tz={tz} className={selCls} testid="material-dach" label="Material Dachdeckung" />),
+                  field(tz("Material Sockel"), <MaterialWahl rolle="sockel" value={huellMaterial(materialLayer, "sockel")} onChange={(v) => setzeMaterial("sockel", v)} tz={tz} className={selCls} testid="material-sockel" label="Material Sockel" />),
+                  field(tz("Material Fensterrahmen"), <MaterialWahl rolle="fenster_rahmen" value={huellMaterial(materialLayer, "fenster_rahmen")} onChange={(v) => setzeMaterial("fenster_rahmen", v)} tz={tz} className={selCls} testid="material-fensterrahmen" label="Material Fensterrahmen" />),
                   !(w.level < 0) && !hasComp && field("Dicke (m)", <ZahlFeld className={numCls} step="0.05" min={0.1} max={0.6} value={envThickness} onCommit={(v) => setEnvThickness(v)} ariaLabel="Dicke (m)" />),
                   // 107-01 (D-BK-02): where the hull wall lies against the footprint line; footprint, slabs and zones never move
                   field(tz("Bezug der Hülle"), <select className={selCls} value={huelleBezug} onChange={(e) => setHuelleBezug(e.target.value)} title={tz("Nur die Wandkörper verschieben sich; Grundrisslinie, Decken und Räume bleiben")} aria-label={tz("Bezug der Hülle")}>{bezugWahl(tz, true).map(([v, l, h]) => <option key={v} value={v} title={h}>{l}</option>)}</select>),
@@ -6901,7 +7548,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                 body = [
                   field("Geschoss", <span className="text-slate-500">{model.storeys.find((s) => s.level === panelSel.level)?.name}</span>),
                   field("Typ", <span className="text-slate-400">automatisch</span>),
-                  field("Hinweis", <span className="text-slate-400 text-[10px]">eigenes Fenster mit dem Fenster-Werkzeug setzen</span>),
+                  // 108-04: the edge switch also here (the rule window is what the planner clicked)
+                  ...(panelSel.kind === "window" ? [kantenFeld({ level: panelSel.level, edge: panelSel.edge })] : []),
+                  field("Hinweis", <span className="text-slate-400 text-[10px]">{tz("Ein eigenes Fenster oder eine eigene Tür auf der Kante schaltet ihre Regelfenster ab.")}</span>),
                 ];
               } else return null;
 
@@ -6950,8 +7599,10 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                         <rect x="3" y="2" width="34" height="40" fill={isDoor && !ty.glass ? "#cbb89c" : "#dbeafe"} stroke="#64748b" strokeWidth="2" />
                         {Array.from({ length: ty.cols - 1 }).map((_, i) => <line key={`v${i}`} x1={3 + (34 / ty.cols) * (i + 1)} y1="2" x2={3 + (34 / ty.cols) * (i + 1)} y2="42" stroke="#64748b" strokeWidth="2" />)}
                         {Array.from({ length: ty.rows - 1 }).map((_, i) => <line key={`h${i}`} x1="3" y1={2 + (40 / ty.rows) * (i + 1)} x2="37" y2={2 + (40 / ty.rows) * (i + 1)} stroke="#64748b" strokeWidth="2" />)}
+                        {/* 124-10: fixed lower glazing (darker) below the transom at 0.90 of 2.35 m */}
+                        {/** @type {any} */ (ty).festUnten && <><rect x="3" y="26.7" width="34" height="15.3" fill="#bfdbfe" stroke="none" /><line x1="3" y1="26.7" x2="37" y2="26.7" stroke="#334155" strokeWidth="3" /></>}
                       </svg>
-                      <span className="text-[9px] leading-tight text-center text-slate-600">{ty.name}</span>
+                      <span className="text-[9px] leading-tight text-center text-slate-600">{tz(ty.name)}</span>
                     </button>
                   ))}
                 </div>
@@ -7052,16 +7703,17 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                     <option value="270">{tz("90° rechts")}</option>
                   </select>
                 </label>
-                <button onClick={exportPlanPDF} disabled={ausgabeLaeuft} data-testid="bim-plan-pdf" className="w-full rounded-md bg-primary text-primary-foreground px-2 py-1.5 hover:bg-primary/90 disabled:opacity-50">{ausgabeLaeuft ? tz("Plan wird erstellt …") : tz("Aktuellen Plan als PDF")}</button>
+                <button onClick={() => vorschauOeffnen("pdf")} disabled={ausgabeLaeuft} data-testid="bim-plan-pdf" className="w-full rounded-md bg-primary text-primary-foreground px-2 py-1.5 hover:bg-primary/90 disabled:opacity-50">{ausgabeLaeuft ? tz("Plan wird erstellt …") : tz("Aktuellen Plan als PDF")}</button>
                 <div className="mt-1 flex items-stretch gap-1">
-                  <button onClick={exportPlansatz} disabled={ausgabeLaeuft} data-testid="bim-plansatz-pdf" title={tz("Alle Geschosse als Grundriss mit Maßketten und beide Schnitte in einem PDF.")} className="min-w-0 flex-1 rounded-md border border-border text-foreground px-2 py-1.5 hover:bg-muted disabled:opacity-50">{tz("Plansatz mit Maßketten als PDF")}</button>
+                  <button onClick={() => vorschauOeffnen("plansatz")} disabled={ausgabeLaeuft} data-testid="bim-plansatz-pdf" title={tz("Alle Geschosse als Grundriss mit Maßketten, beide Schnitte und vier Ansichten in einem PDF.")} className="min-w-0 flex-1 rounded-md border border-border text-foreground px-2 py-1.5 hover:bg-muted disabled:opacity-50">{tz("Plansatz mit Maßketten als PDF")}</button>
                   <select value={plansatzMassstab} onChange={(e) => setPlansatzMassstab(Number(e.target.value))} disabled={ausgabeLaeuft} data-testid="bim-plansatz-massstab" aria-label={tz("Maßstab des Plansatzes")}
                     className="rounded-md border border-border bg-card px-1.5 text-foreground disabled:opacity-50">
                     <option value={50}>1:50</option>
                     <option value={100}>1:100</option>
                   </select>
                 </div>
-                <button onClick={exportPlanDXF} disabled={ausgabeLaeuft} data-testid="bim-plan-dxf" className="w-full mt-1 rounded-md border border-border text-muted-foreground px-2 py-1.5 hover:bg-muted disabled:opacity-50">{tz("Aktuellen Plan als DXF")}</button>
+                <button onClick={() => vorschauOeffnen("dxf")} disabled={ausgabeLaeuft} data-testid="bim-plan-dxf" className="w-full mt-1 rounded-md border border-border text-muted-foreground px-2 py-1.5 hover:bg-muted disabled:opacity-50">{tz("Aktuellen Plan als DXF")}</button>
+                {vorschauProps && <React.Suspense fallback={null}><PlanVorschauDialog {...vorschauProps} onSchliessen={() => setVorschauArt(null)} /></React.Suspense>}
                 {/* 110 follow-up: file the current sheet directly on a plan of the plan list (Werkplanung) */}
                 {projectId && (
                   <div className="mt-2 rounded-md border border-border bg-card p-1.5" data-testid="bim-plan-ablage">
@@ -7113,10 +7765,11 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
               <div className="px-2 py-2 mt-1 border-t text-[11px] text-muted-foreground space-y-0.5" data-testid="gelaende-ebenen-info">
                 <div data-testid="gelaende-bestand-quelle">
                   {tz("Gelände Bestand")}: {gelaende.quelleBestand === "aufnahme" ? tz("Aufnahme aus dem Massing-Studio")
+                    : gelaende.quelleBestand === "ecken" ? tz("Höhen je Gebäudeecke")
                     : gelaende.quelleBestand === "hoehenmodell" ? (gelaendeDemo ? tz("Demo-Höhen (offline)") : tz(gelaende.bezugQuelle === "bauaufnahme" ? "Höhenmodell, ±0,00 = {{h}} m ü. NHN (Bauaufnahme)" : "Höhenmodell, ±0,00 = {{h}} m ü. NHN (Annahme)").replace("{{h}}", koteZahl(gelaende.bezugNHN_m)))
                     : tz("keine Daten")}
                 </div>
-                <div data-testid="gelaende-neu-quelle">{tz("Gelände neu")}: {gelaende.neu ? tz("Gelände aus dem Massing-Studio") : tz("nicht modelliert (Massing-Studio, Werkzeug Gelände)")}</div>
+                <div data-testid="gelaende-neu-quelle">{tz("Gelände neu")}: {gelaende.quelleNeu === "ecken" ? tz("Höhen je Gebäudeecke") : gelaende.neu ? tz("Gelände aus dem Massing-Studio") : tz("nicht modelliert (Massing-Studio, Werkzeug Gelände, oder je Gebäudeecke unten)")}</div>
                 {erdmassen && (
                   <div data-testid="gelaende-erdmassen" className="text-foreground">
                     {tz("Erdmassen KG 310")}: {tz("Abtrag {{a}} m³, Auftrag {{b}} m³").replace("{{a}}", koteZahl(erdmassen.abtrag_m3)).replace("{{b}}", koteZahl(erdmassen.auftrag_m3))}
@@ -7124,6 +7777,9 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                   </div>
                 )}
               </div>
+              {/* W-1118-23: terrain heights per building corner, visible plinth per side, outside stair at the entrance */}
+              <GelaendeEckenKarte zeilen={gelaendeEckZeilen} quelleBestand={gelaende.quelleBestand} quelleNeu={gelaende.quelleNeu ?? null}
+                sockel={gelaendeSockel} treppe={aussentreppe} fehler={gelaendeEckFehler} onSetzen={gelaendeEckeSetzen} />
               {/* 108-10: openings below the ground and the 1,40-m rule of the basements (warnings, see gelaendePruefung.js) */}
               {gelaendePruefung && (gelaendePruefung.unter.length > 0 || gelaendePruefung.geschosse.length > 0) && (
                 <div className="px-2 py-2 border-t text-[11px] space-y-1" data-testid="gelaende-pruefung">
@@ -7135,15 +7791,18 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                     </div>
                   ))}
                   {gelaendePruefung.unter.length > 0 && (
-                    <div data-testid="gelaende-unter" data-anzahl={gelaendePruefung.unter.length} className="text-warnung"
+                    <div data-testid="gelaende-unter" data-anzahl={gelaendePruefung.unter.length} data-ohne-schacht={gelaendePruefung.unter.filter((o) => !o.schacht).length}
+                      className={gelaendePruefung.unter.some((o) => !o.schacht) ? "text-warnung" : "text-muted-foreground"}
                       title={tz("Öffnungen der Außenwände 50 cm vor der Wand gegen das maßgebende Gelände geprüft (neues Gelände, sonst Bestand). Lichtschacht, Abgrabung oder Außentreppe nötig — Hinweis, keine Sperre.")}>
                       <div className="font-medium">{tz("Unter Gelände")}</div>
                       {gelaendePruefung.unter.slice(0, 4).map((o, i) => (
-                        <div key={i}>
+                        <div key={i} data-schacht={o.schacht ? "ja" : "nein"} data-oeffnung={`${o.level}:${o.edge}:${o.kind}`}>
                           {tz(o.kind === "door" ? "Tür {{geschoss}}, Kante {{kante}}" : o.kind === "oeffnung" ? "Öffnung {{geschoss}}, Kante {{kante}}" : "Fenster {{geschoss}}, Kante {{kante}}")
                             .replace("{{geschoss}}", ebeneName(model, o.level)).replace("{{kante}}", String(Number(o.edge) + 1))}
                           {": "}
                           {o.ganz ? tz("ganz unter Gelände") : tz("Brüstung {{m}} m unter Gelände").replace("{{m}}", koteZahl(o.unter_m))}
+                          {/* W-1118-24: covered by its light well — no longer a warning */}
+                          {o.schacht ? ` · ${tz("mit Lichtschacht")}` : ` · ${tz("ohne Lichtschacht")}`}
                         </div>
                       ))}
                       {gelaendePruefung.unter.length > 4 && <div className="text-muted-foreground">{tz("+{{n}} weitere").replace("{{n}}", String(gelaendePruefung.unter.length - 4))}</div>}
@@ -7207,11 +7866,21 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
               <Layers className="w-3 h-3" /> {tz("DIN 277")}
             </button>
           )}
+          {/* 108-07: the type of the stair the tool draws (the inspector switches it later as well) */}
+          {tool === "treppe" && (
+            <select className="ml-2 rounded border border-border bg-card px-1 py-0.5 text-xs" value={treppenWerkzeugArt} data-testid="treppe-werkzeug-art" aria-label={tz("Treppenart")}
+              onChange={(ev) => setTreppenWerkzeugArt(ev.target.value)}>
+              <option value="gerade">{tz("gerade, einläufig")}</option>
+              <option value={TREPPE_U}>{tz("zweiläufig mit Zwischenpodest")}</option>
+              <option value={TREPPE_W}>{tz("viertelgewendelt")}</option>
+            </select>
+          )}
           <span className="ml-auto text-slate-400" data-testid="bim-entwurf" data-punkte={tool === "wall" ? draft.length : 0}>
             {hint
               ? <span className="text-amber-600">{hint}</span>
               : tool === "wall" ? "Wand: klicken für Punkte · Doppelklick beendet · Esc bricht die angefangene Wand ab, Esc noch einmal beendet das Werkzeug"
               : tool === "column" ? "Stütze: klicken zum Platzieren"
+              : tool === "treppe" ? tz("Treppe: Antritt klicken, dann in Laufrichtung klicken (15°-Fang, Alt = frei) · Esc bricht ab")
               : tool === "window" ? "Fenster: Typ links wählen, dann auf eine Wand klicken"
               : tool === "door" ? "Tür: Typ links wählen, dann auf eine Wand klicken"
               : tool === "oeffnung" ? tz("Öffnung: im Grundriss auf eine Wand klicken — oder in 3D zwei Ecken auf einer Wand- oder Deckenfläche")
@@ -7271,13 +7940,14 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
             </div>
             <table className="mt-1 w-full text-right tabular-nums">
               <thead className="text-muted-foreground">
-                <tr><th className="text-left font-normal">{tz("Geschoss")}</th>{["BGF", "KGF", "NGF", "NUF", "VF", "TF"].map((k) => <th key={k} className="font-normal">{k}</th>)}</tr>
+                <tr><th className="text-left font-normal">{tz("Geschoss")}</th>{["BGF", "KGF", "NGF", "NUF", "VF", "TF"].map((k) => <th key={k} className="font-normal">{k}</th>)}<th className="font-normal" title={tz("Wohnfläche nach WoFlV aus den Räumen: Dachgeschoss nach lichter Höhe (§ 4 WoFlV)")}>{tz("WoFl")}</th></tr>
               </thead>
               <tbody>
                 {[...din277.geschosse].sort((a, b) => b.level - a.level).map((g) => (
                   <tr key={g.level} data-testid="din277-zeile" data-level={g.level}>
                     <td className="text-left text-foreground">{g.name || ebeneName(model, g.level)}{g.quelle === "ohne-zonen" ? <span className="text-muted-foreground"> · {tz("ohne Räume")}</span> : null}</td>
                     {[g.bgf, g.kgf, g.ngf, g.nuf, g.vf, g.tf].map((v, i) => <td key={i}>{v.toFixed(2)}</td>)}
+                    <td data-testid="din277-woflv">{(woflv?.jeGeschoss.get(g.level) ?? 0).toFixed(2)}</td>
                   </tr>
                 ))}
                 {[["oberirdisch", tz("oberirdisch")], ["unterirdisch", tz("unterirdisch")], ["gesamt", tz("gesamt")]].map(([k, label]) => {
@@ -7287,6 +7957,8 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
                     <tr key={k} className="border-t border-border font-medium" data-testid={`din277-summe-${k}`}>
                       <td className="text-left text-foreground">{label}</td>
                       {[s.bgf, s.kgf, s.ngf, s.nuf, s.vf, s.tf].map((v, i) => <td key={i}>{Number(v).toFixed(2)}</td>)}
+                      {/* 124-12: WoFlV sum per row group (basements count 0 by § 2 Abs. 3 WoFlV, so "gesamt" = "oberirdisch") */}
+                      <td data-testid={`din277-woflv-${k}`}>{(woflv ? [...woflv.jeGeschoss].filter(([l]) => (k === "oberirdisch" ? l >= 0 : k === "unterirdisch" ? l < 0 : true)).reduce((a, [, v]) => a + v, 0) : 0).toFixed(2)}</td>
                     </tr>
                   );
                 })}
@@ -7296,6 +7968,7 @@ export default function BitBimStudio({ complexData, startAnsicht = null }) {
               <ul className="mt-1 space-y-0.5 text-warnung">{din277.meldungen.map((m, i) => <li key={i}>△ {meldungText(m, tz)}</li>)}</ul>
             )}
             <div className="mt-1 text-[10px] text-muted-foreground">{tz("Zuordnung der Raumarten zu den DIN-277-Gruppen [ASSUMED]; ohne Räume ist die ganze NGF Nutzungsfläche.")}</div>
+            <div className="text-[10px] text-muted-foreground">{tz("WoFl: Wohnfläche nach WoFlV — Dachgeschoss ab 2 m voll, 1–2 m zur Hälfte, unter 1 m nicht; Treppen, Keller und Technik nicht, Balkone zu einem Viertel. Rechenhilfe, vom Planer zu prüfen.")}</div>
           </div>
         )}
       </CardContent>

@@ -77,6 +77,12 @@
 //      schema in @core/lib/plan/ansichtszustand.js; the lens choice in localStorage stays only the last used value).
 //      expose_layer (W-1118-28: { dach, kamin, aussentreppen[], umfeld{…}, blicke[] } — what the exposé picture needs beyond the
 //      building elements; read by lib/exposeSzene.js through the stored record, no editor yet, written by import today).
+//      gelaende_layer (W-1118-23: { punkte: [{ x, z, bestand_m?, neu_m? }] } — terrain heights typed per building corner, model
+//      metres, m relative to ±0,00; read by @core/lib/massing/gelaendeEcken.js through gelaendeEbenen; ONE writer: the BIM studio card
+//      "Gelände je Gebäudeecke").
+//      material_layer (115-06: { dach?, sockel?, fenster_rahmen?, gaube_front?, gaube_wangen?, gaube_dach? } — catalogue material keys
+//      of the building model; a draft field (entwurf: true); writer: hull-wall and dormer inspector of the BIM studio; read through
+//      @core/lib/bauteil/materialZuweisung.js by 3D, elevation, IFC, quantities and the exposé picture).
 //      Neue Layer hier ergänzen — UND in @core/lib/fachlayerSchema.js (LAYER_VERSION), in
 //      @core/lib/abgleich/modellAbgleich.js (FELD_NAMEN, deutscher Name für die Konfliktkarte; Test in
 //      fachlayerSchema.test.js) und .planning/FACHLAYER-SCHEMA.md (87-07: jeder Layer trägt `v` + `updatedAt`; Migration

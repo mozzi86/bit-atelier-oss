@@ -15,6 +15,8 @@
 //  - Nothing is stored: `mitGiebelProfilen` returns a COPY of the built model with `profil` on the affected walls (createBuildingModel
 //    stays untouched, goldens without a pitched roof are byte-identical).
 //
+//  - Corner fillers of drawn attic walls (referenz.js eckfueller) are cut at the same roof: eckfuellerAmDach (29.11.2026).
+//
 // In:  built model (createBuildingModel), DachErgebnis of the global roof.
 // Out: huellProfile (Map "<level>:<edge>" → profile), mitGiebelProfilen (model copy), profilHoehe / profilHoeheBereich (height of the
 //      profile at a position / its minimum over a span), hatGiebelProfile.
@@ -121,6 +123,38 @@ export function mitWandProfilen(customWalls, dach, obenLevel, masse) {
     return { ...w, profil: prof, hoehe_profil_m: prof.hoehe_max_m };
   });
   return geaendert ? out : customWalls;
+}
+
+/** Lowest height a corner filler keeps under the roof, m. [ASSUMED] 5 cm: a filler the roof would cut lower is not drawn at all. */
+export const ECKFUELLER_MIN_HOEHE_M = 0.05;
+
+/**
+ * Corner fillers (referenz.js eckfueller) of the top storey cut at the global roof, like the drawn walls they close (user finding
+ * 29.11.2026: the filler between a low knee-side wall and a storey-high wall stood 1.6 m out of the roof — it takes the thickness of
+ * the thickest and the height of the tallest wall of the corner and was never cut). The filler is a square pillar; its new height is
+ * the LOWEST point of the roof underside over its footprint (flat top, so it never pierces the roof). Fillers of other storeys and
+ * fillers the roof does not cut come back unchanged; a filler the roof leaves less than ECKFUELLER_MIN_HOEHE_M of is dropped.
+ * @param {Array<{x: number, z: number, dicke_m: number, hoehe_m: number, unterkante_m: number, level: number}>} fueller eckfueller() result (m)
+ * @param {import("./dachGeometrie.js").DachErgebnis|import("./dachGeometrie.js").DachFehler|null|undefined} dach globalesDach
+ * @param {number} obenLevel level of the top storey above ground
+ * @returns {Array<{x: number, z: number, dicke_m: number, hoehe_m: number, unterkante_m: number, level: number}>} same array when nothing changed
+ */
+export function eckfuellerAmDach(fueller, dach, obenLevel) {
+  if (!dach || !dach.ok || dach.form === "flach" || !Array.isArray(fueller) || !fueller.length) return fueller;
+  let geaendert = false;
+  /** @type {typeof fueller} */
+  const out = [];
+  for (const f of fueller) {
+    const d = Number(f?.dicke_m) || 0;
+    if (Math.round(Number(f?.level) || 0) !== obenLevel || !(d > 0)) { out.push(f); continue; }
+    // the pillar as a short centred wall of its own thickness: the profile takes the lower roof face across the thickness
+    const prof = wandProfilAmDach({ a: { x: f.x - d / 2, z: f.z }, b: { x: f.x + d / 2, z: f.z }, dicke_m: d, hoehe_m: f.hoehe_m, elevation_m: f.unterkante_m, refLine: "center" }, dach);
+    if (!prof) { out.push(f); continue; }
+    geaendert = true;
+    const h = Math.min(...prof.oben.map((p) => p.y));
+    if (h >= ECKFUELLER_MIN_HOEHE_M) out.push({ ...f, hoehe_m: h });
+  }
+  return geaendert ? out : fueller;
 }
 
 /**

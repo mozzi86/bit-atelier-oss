@@ -11,6 +11,7 @@
 import { Buffer } from "node:buffer";
 import { test, expect } from "./fixtures/base.js";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
 
 const NAME = "E2E Bauteilkern 10712";
 const GEOMETRIE = ["positionen", "indizes", "mesh", "geometrie", "dreiecke", "polygone", "ringe", "baender", "points", "punkte"];
@@ -118,7 +119,7 @@ test("107-12 Ansichtszustand: Ausschnitt „Schalplan“ speichern, neu laden, a
     await expect(baender(wandA)).toHaveCount(1);
     await expect(wandB).toHaveAttribute("data-struktur-verborgen", "1");
     await expect(page.getByTestId("ausgabe-ausschnitt")).toContainText("Schalplan");
-    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), zeile2.getByTestId("ausschnitt-pdf").click()]);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), ausgabeUeberVorschau(page, zeile2.getByTestId("ausschnitt-pdf"))]);
     expect(download.suggestedFilename()).toMatch(/Grundriss.*_1-100\.pdf$/);
     const pfad = await download.path();
     const fs = await import("node:fs");
@@ -197,7 +198,7 @@ test("107-12 Review: PDF am Schnitt-Ausschnitt bei anderem Geschoss und am Aussc
 
     // ---- (4) "PDF" at the section view: applied, exported as a section ----
     const schnittZeile = page.getByTestId("ausschnitt").filter({ hasText: "Schnitt A" });
-    const [d1] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), schnittZeile.getByTestId("ausschnitt-pdf").click()]);
+    const [d1] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), ausgabeUeberVorschau(page, schnittZeile.getByTestId("ausschnitt-pdf"))]);
     expect(d1.suggestedFilename()).toMatch(/_Schnitt_A-A_1-100\.pdf$/); // 108-01: the stamp names the section axis (flat roof: A-A)
     const b1 = fs.readFileSync(/** @type {string} */ (await d1.path()));
     expect(b1.subarray(0, 5).toString("latin1")).toBe("%PDF-");
@@ -206,7 +207,7 @@ test("107-12 Review: PDF am Schnitt-Ausschnitt bei anderem Geschoss und am Aussc
 
     // ---- (5) "PDF" at the own-combination view: its layers come back, exported as the ground-floor plan ----
     const eigenZeile = page.getByTestId("ausschnitt").filter({ hasText: "Ohne Maße" });
-    const [d2] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), eigenZeile.getByTestId("ausschnitt-pdf").click()]);
+    const [d2] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), ausgabeUeberVorschau(page, eigenZeile.getByTestId("ausschnitt-pdf"))]);
     expect(d2.suggestedFilename()).toMatch(/Grundriss.*_1-100\.pdf$/);
     await expect(eigenZeile).toHaveAttribute("data-aktiv", "1");
     await expect(kombination).toHaveValue("Eigene");

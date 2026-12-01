@@ -48,7 +48,7 @@ export const KENNUNG_FELDER = Object.freeze([
   "customWalls", "customColumns", "customZones", "customSlabs", "customRoofs", "customWindows", "envOpenings",
   "envComposite", "envThickness", "huelle_bezug", "huelle_decke_dicke_m", "huelle_decke_bezug", "parapet", "dachform", "dachneigung",
   "entranceCfg", "footprintM", "achseM", "storeys", "storeyHeight", "geschosse", "untergeschosse", "bauteil_attribute_layer", "aufbauten_layer",
-  "werkstatt_layer", "verschneidung",
+  "werkstatt_layer", "verschneidung", "autoFenster",
 ]);
 
 /** Program fields with the default useBimModelSync loads for a record without them (the drawn model uses the default). */

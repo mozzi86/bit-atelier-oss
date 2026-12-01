@@ -9,6 +9,11 @@
 // whose next step is the newest.
 //
 // A gesture (pointer held down) is one step: the first change inside it stores the state of the press, the later ones nothing.
+// Typing into one field works the same way (an input group): consecutive changes of the same group (field + input element) are one
+// step until the input loses focus (eingabeEnde), another change, a gesture or an undo comes in between.
+//
+// A state taken over from elsewhere (another writer's save, a decided conflict) rebases the history (komplexHistorieUmbasieren)
+// instead of always clearing it.
 //
 // In:  snapshots (JSON-serialisable values). Out: new history objects (never mutated) and the snapshot to restore.
 // Pure, no React, no DOM. Lives in @core because the draft core must not import @designer.
@@ -16,7 +21,8 @@ import { UNDO_MAX } from "./undoStack.js";
 
 /**
  * @typedef {{nr: number, label: string, werte: any}} Schritt
- * @typedef {{past: Schritt[], future: Schritt[], ziehe: boolean, gemerkt: boolean}} KomplexHistorie
+ * @typedef {{past: Schritt[], future: Schritt[], ziehe: boolean, gemerkt: boolean, gruppe?: string|null}} KomplexHistorie
+ *   gruppe = the input group of the newest step (typing into one field), null/absent = none open
  */
 
 let zaehler = 0;
@@ -25,31 +31,46 @@ export function naechsteNr() { zaehler += 1; return zaehler; }
 
 /** Empty history. @returns {KomplexHistorie} */
 export function leereKomplexHistorie() {
-  return { past: [], future: [], ziehe: false, gemerkt: false };
+  return { past: [], future: [], ziehe: false, gemerkt: false, gruppe: null };
 }
 
 const gleich = (/** @type {any} */ a, /** @type {any} */ b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * Remembers `vorher` (the state before a change) as one step and clears the redo branch. Inside a gesture only the first change
- * is stored. A state equal to the newest stored one is not stored twice.
+ * is stored; likewise inside an open input group (`gruppe` equal to the group of the newest step). A state equal to the newest
+ * stored one is not stored twice.
  * @param {KomplexHistorie} h
  * @param {any} vorher state before the change
- * @param {{label?: string, nr?: number, max?: number}} [o] label shown after an undo; nr default: the next page-wide number
+ * @param {{label?: string, nr?: number, max?: number, gruppe?: string|null}} [o] label shown after an undo; nr default: the next
+ *   page-wide number; gruppe = input group of this change (typing into one field), null = none (every change its own step)
  * @returns {KomplexHistorie}
  */
-export function aufzeichnen(h, vorher, { label = "", nr = undefined, max = UNDO_MAX } = {}) {
-  if (h.ziehe && h.gemerkt) return h;
+export function aufzeichnen(h, vorher, { label = "", nr = undefined, max = UNDO_MAX, gruppe = null } = {}) {
+  // a typed change belongs to its input group, not to an open gesture: the click into the field opens a gesture that closes only
+  // 80 ms after the release (ComplexDesigner), and the first keystroke may fall inside it - it must not be a step of its own
+  const g = gruppe || null;
+  if (!g && h.ziehe && h.gemerkt) return h;
+  if (g && h.gruppe === g && h.past.length) return h.future.length ? { ...h, future: [] } : h;
+  const gemerkt = g ? h.gemerkt : h.ziehe;
   const letzter = h.past[h.past.length - 1];
-  if (letzter && gleich(letzter.werte, vorher)) return { ...h, future: [], gemerkt: h.ziehe };
+  if (letzter && gleich(letzter.werte, vorher)) return { ...h, future: [], gemerkt, gruppe: g };
   const past = [...h.past, { nr: nr ?? naechsteNr(), label, werte: vorher }];
   while (past.length > max) past.shift();
-  return { past, future: [], ziehe: h.ziehe, gemerkt: h.ziehe };
+  return { past, future: [], ziehe: h.ziehe, gemerkt, gruppe: g };
 }
 
-/** A gesture begins (pointer down). @param {KomplexHistorie} h @returns {KomplexHistorie} */
+/**
+ * The input group is over (the field lost focus): the next change is a step of its own.
+ * @param {KomplexHistorie} h @returns {KomplexHistorie}
+ */
+export function eingabeEnde(h) {
+  return h.gruppe ? { ...h, gruppe: null } : h;
+}
+
+/** A gesture begins (pointer down); it also closes an open input group. @param {KomplexHistorie} h @returns {KomplexHistorie} */
 export function gesteStart(h) {
-  return h.ziehe ? h : { ...h, ziehe: true, gemerkt: false };
+  return h.ziehe ? h : { ...h, ziehe: true, gemerkt: false, gruppe: null };
 }
 
 /** The gesture is over (pointer up). @param {KomplexHistorie} h @returns {KomplexHistorie} */
@@ -114,6 +135,33 @@ export function neuesterVerlauf(verlaeufe, richtung = "zurueck") {
     if (!wahl || (richtung === "vor" ? nr < wahl.nr : nr > wahl.nr)) wahl = { name: v.name, nr };
   }
   return wahl ? wahl.name : null;
+}
+
+/**
+ * 115-05d (C-5): the history after a state taken over from elsewhere (another writer's stored state merged in, a decided conflict).
+ * Plan §7 rebases every snapshot three ways (base = the state before the take-over, mine = the snapshot, foreign = the state after).
+ * For the site group this is done at the level of the WHOLE group, because the group is one unit that is never mixed (K6c,
+ * komplexAbgleich.js: a parcel from one side with buildings or a north angle from the other breaks the geometry - pixel
+ * coordinates hang on site_parcel.m_per_px and the location). Per snapshot that three-way merge has only three outcomes:
+ *   - the take-over did not touch the group's core fields → every snapshot stays as it is (the history is kept unchanged);
+ *   - a snapshot equals the state before or after the take-over → after the merge it equals the state now: an empty step;
+ *   - otherwise both sides changed the group → a conflict; the snapshot cannot be rebuilt without mixing the unit, and every older
+ *     snapshot builds on it.
+ * So a take-over that changes the group's core leaves no usable step: the history starts empty (the open gesture stays open, so
+ * the rest of a drag is still one step). There are no renumbered elements to follow here (umbenanntJeListe of the building model):
+ * the site lists carry their own string ids, a save never renumbers them.
+ * @param {KomplexHistorie} h
+ * @param {Record<string, any>} alt the site group before the take-over
+ * @param {Record<string, any>} neu the site group after the take-over
+ * @param {ReadonlyArray<string>} [kern] the fields that decide (default: all keys of both); derived fields stay out
+ * @returns {KomplexHistorie} the same object when nothing changes
+ */
+export function komplexHistorieUmbasieren(h, alt, neu, kern) {
+  const felder = kern ?? [...new Set([...Object.keys(alt || {}), ...Object.keys(neu || {})])];
+  const auswahl = (/** @type {Record<string, any>} */ w) => felder.map((k) => w?.[k] ?? null);
+  if (gleich(auswahl(alt), auswahl(neu))) return h;
+  if (!h.past.length && !h.future.length) return h;
+  return { past: [], future: [], ziehe: h.ziehe, gemerkt: false, gruppe: null };
 }
 
 /** Numbers of the newest undo step and the next redo step of a history, for neuesterVerlauf. @param {KomplexHistorie} h */

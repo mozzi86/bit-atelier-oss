@@ -294,12 +294,18 @@ describe("107-09 Task 3 — Plan und Schnitt aus dem Solid", () => {
     nah(pf.schichten.reduce((/** @type {number} */ x, /** @type {any} */ y) => x + y.ringe.reduce((/** @type {number} */ q, /** @type {any} */ ring) => q + ringFlaeche(ring), 0), 0), 1.2); // 4 · 0.3
     const model = createBuildingModel({ storeys: 1, storeyHeight: 3 });
     const customWalls = [{ ...niedrig.wand }];
-    const mitRingen = planGrafik({ model, level: 0, customWalls, schichtFlaechen: new Map([["cw:7", { baender: pf.schichten }]]) });
-    const leer = planGrafik({ model, level: 0, customWalls, schichtFlaechen: new Map([["cw:7", { baender: [{ ringe: [] }] }]]) });
-    const ohne = planGrafik({ model, level: 0, customWalls });
+    // 2.8 (W-1118-08): since 30.11.2026 a wall ending below the plan cut plane is drawn as a VIEW line (outline, no poché), so the
+    // ring fallback of the sheet is checked with the cut plane below the wall top (0.5 m); with the default 1.10 m the 0.80 m wall is
+    // one unfilled outline whatever the layer entry says — it never vanishes either way
+    const mitRingen = planGrafik({ model, level: 0, customWalls, schnittHoehe: 0.5, schichtFlaechen: new Map([["cw:7", { baender: pf.schichten }]]) });
+    const leer = planGrafik({ model, level: 0, customWalls, schnittHoehe: 0.5, schichtFlaechen: new Map([["cw:7", { baender: [{ ringe: [] }] }]]) });
+    const ohne = planGrafik({ model, level: 0, customWalls, schnittHoehe: 0.5 });
     const waende = (/** @type {any} */ g) => g.elemente.filter((/** @type {any} */ e) => e.ebene === "wand" && e.art === "poly").length;
     assert.equal(waende(mitRingen), waende(ohne) + 1); // two layer rings instead of the one rectangle
     assert.equal(waende(leer), waende(ohne)); // an entry without a ring keeps the rectangle
+    const ansicht = planGrafik({ model, level: 0, customWalls, schichtFlaechen: new Map([["cw:7", { baender: pf.schichten }]]) });
+    assert.equal(waende(ansicht), waende(ohne)); // view line instead of the layer rings
+    assert.equal(ansicht.elemente.filter((/** @type {any} */ e) => e.ebene === "wand" && e.art === "poly" && e.fill === null).length, 1);
   });
 
   it("Schnitt mit Untergeschoss (Review 107-09): nur die UG-Wände haben Schichten, die oberirdischen Rechtecke bleiben", () => {

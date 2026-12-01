@@ -21,7 +21,9 @@ import { ENTRANCE_START } from "@designer/lib/autoOpenings";
  * @param {Record<string, any>} [bisher] the studio's single values now (studioWerteRef: same keys as the result)
  * @returns {Record<string, any>} the ten lists plus envComposite, envThickness (m), huelle_bezug, huelle_erscheinung,
  *   huelle_decke_dicke_m (m), huelle_decke_bezug, parapet ({enabled, height m}), dachform, dachneigung (degrees),
- *   entranceCfg (sizes in m), verschneidung, dachform_ifc, bauteil_attribute_layer (115-05c)
+ *   entranceCfg (sizes in m), autoFenster ({aus, kanten} or null), verglasung ({ug, uw, g} or null, 124-11), schnittLinien ({x?, z?:
+ *   {lage_m (m), umgekehrt}} or null, 115-08), verschneidung, dachform_ifc,
+ *   bauteil_attribute_layer (115-05c)
  */
 export function studioWerteAusDatensatz(m, bisher = {}) {
   const r = m || {};
@@ -41,6 +43,13 @@ export function studioWerteAusDatensatz(m, bisher = {}) {
   out.dachneigung = r.dachneigung != null ? r.dachneigung : bisher.dachneigung;
   // 108-01: a stored `enabled` stays, none is added
   out.entranceCfg = r.entranceCfg ? { ...ENTRANCE_START, ...r.entranceCfg } : (bisher.entranceCfg ?? ENTRANCE_START);
+  // 108-04 (part): switch of the rule windows; null = never set (the rule of before)
+  out.autoFenster = r.autoFenster && typeof r.autoFenster === "object" ? r.autoFenster : null;
+  // 124-11: project default of the glazing; null = never set ({} = used and emptied again: the triple-glazing default applies)
+  out.verglasung = r.verglasung && typeof r.verglasung === "object" ? r.verglasung : null;
+  // 115-08 (W-1115-08): position / view direction of the sections A-A and B-B (bauteil/schnittRahmen.js); null = never set (both
+  // through the origin, as before)
+  out.schnittLinien = r.schnittLinien && typeof r.schnittLinien === "object" ? r.schnittLinien : null;
   out.verschneidung = r.verschneidung === true; // 107-09
   out.dachform_ifc = r.dachform_ifc === true; // 107-10 review
   // 115-05c: the attribute layer of the hull / workshop elements (97-02) is a draft field of the studio as well (before: written at
@@ -72,6 +81,12 @@ export function studioPatch(werte, pid, hatte) {
     envComposite: werte.envComposite, envThickness: werte.envThickness, huelle_bezug: werte.huelle_bezug, huelle_erscheinung: werte.huelle_erscheinung || null,
     huelle_decke_dicke_m: werte.huelle_decke_dicke_m, huelle_decke_bezug: werte.huelle_decke_bezug, parapet: werte.parapet, dachform: werte.dachform,
     dachneigung: werte.dachneigung, entranceCfg: werte.entranceCfg,
+    // 108-04 (part): additive - written only once the switch of the rule windows was used or the record has the field
+    ...(werte.autoFenster ? { autoFenster: werte.autoFenster } : {}),
+    // 124-11: additive the same way — written once the glazing was set; emptying it leaves {} so the removal is stored too
+    ...(werte.verglasung ? { verglasung: werte.verglasung } : {}),
+    // 115-08: additive the same way — written once a section line was moved or turned round
+    ...(werte.schnittLinien ? { schnittLinien: werte.schnittLinien } : {}),
     // 107-09: a record without the field stays without it until the switch is used (old projects load and save unchanged)
     ...(werte.verschneidung || hatte.verschneidung ? { verschneidung: werte.verschneidung } : {}),
     // 107-10 review: the same rule for the switch "Gebäudedach ins IFC"

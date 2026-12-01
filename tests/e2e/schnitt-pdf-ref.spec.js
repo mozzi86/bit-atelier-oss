@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { test, expect } from "./fixtures/base.js";
 import { nurLocalhost } from "./fixtures/massing.js";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js";
 
 const NAME = "E2E Schnitt PDF Ref";
 
@@ -18,8 +19,8 @@ test("Schnitt als PDF: Download statt „Keine 2D-Zeichnung gefunden“", async 
     await page.getByRole("button", { name: "Mappe ein-/ausblenden" }).click();
     await page.getByRole("button", { name: "Schnitt", exact: true }).first().click();
     await expect(page.locator("[data-bim-plan2d] svg").first()).toBeVisible({ timeout: 15000 });
-    const download = page.waitForEvent("download", { timeout: 30000 });
-    await page.getByRole("button", { name: "Aktuellen Plan als PDF" }).click();
+    const download = page.waitForEvent("download", { timeout: 60000 });
+    await ausgabeUeberVorschau(page, page.getByRole("button", { name: "Aktuellen Plan als PDF" })); // 115-10: through the preview
     const d = await download;
     expect(d.suggestedFilename()).toMatch(/_Schnitt_A-A_1-\d+\.pdf$/); // 108-01: the stamp names the section axis (flat roof: A-A)
     await expect(page.getByText("Keine 2D-Zeichnung gefunden.")).toHaveCount(0);

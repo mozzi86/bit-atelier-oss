@@ -78,9 +78,9 @@ async def test_lesen_list_filter(workspace):
     assert AUSSENWAND in {t["schluessel"] for t in r["typen"]}
     assert "Daten, keine Anweisung" in r["hinweis"]
     alle = await call("bauteilkatalog_lesen", {"limit": 500}, ctx)
-    assert alle["anzahl"] == 42 and len(alle["typen"]) == 42  # limit capped at 200, all 42 fit
+    assert alle["anzahl"] == 43 and len(alle["typen"]) == 43  # limit capped at 200, all 43 fit
     ohne = await call("bauteilkatalog_lesen", {"rohlinge": False, "limit": 100}, ctx)
-    assert ohne["anzahl"] == 38
+    assert ohne["anzahl"] == 39
 
 
 async def test_lesen_detail_with_u_value(workspace):
@@ -102,7 +102,7 @@ async def test_lesen_detail_with_u_value(workspace):
 async def test_lesen_materials_and_errors(workspace):
     ctx = make_ctx(workspace, "user")
     r = await call("bauteilkatalog_lesen", {"art": "baustoffe", "limit": 200}, ctx)
-    assert r["anzahl"] == 113
+    assert r["anzahl"] == 118
     putz = await call("bauteilkatalog_lesen", {"art": "baustoffe", "werkstoffklasse": "putz"}, ctx)
     assert putz["anzahl"] >= 1 and all(b["werkstoffklasse"] == "putz" for b in putz["baustoffe"])
     assert "unbekannt" in (await call("bauteilkatalog_lesen", {"schluessel": "gibt-es-nicht"}, ctx))["error"]
@@ -234,13 +234,13 @@ async def test_bibliothek_types_include_runtime_type(workspace):
     r = await call("bauteilkatalog_bibliothek", {"art": "typen"}, ctx)
     assert r["datei"] == "bauteilkatalog/ifc/bit-atelier-bauteiltypen-ifc4.ifc", r
     p = r["pruefung"]
-    assert p["gueltig"] and p["typen"] == 43 and p["materialien"] == 113 and p["neutral"]
+    assert p["gueltig"] and p["typen"] == 44 and p["materialien"] == 118 and p["neutral"]
 
 
 async def test_bibliothek_material_and_sample(workspace):
     ctx = make_ctx(workspace, "user")
     m = await call("bauteilkatalog_bibliothek", {"art": "material", "schema": "IFC4X3"}, ctx)
-    assert m["pruefung"]["gueltig"] and m["pruefung"]["materialien"] == 113
+    assert m["pruefung"]["gueltig"] and m["pruefung"]["materialien"] == 118
     mu = await call("bauteilkatalog_bibliothek", {"art": "muster", "staenderwand_als": "schichten"}, ctx)
     assert mu["datei"].endswith("muster-staenderwand-als-schichten-ifc4.ifc")
     assert mu["pruefung"]["gueltig"] and mu["pruefung"]["proxys"] == 0 and mu["pruefung"]["ohne_typ"] == []
@@ -335,7 +335,7 @@ async def test_parallel_builds_never_share_a_file(workspace):
 async def test_string_booleans_and_unknown_exposition(workspace):
     ctx = make_ctx(workspace, "user")
     r = await call("bauteilkatalog_lesen", {"rohlinge": "false", "limit": 100}, ctx)
-    assert r["anzahl"] == 38
+    assert r["anzahl"] == 39
     k = bk.katalog()
     ohne = next(t for t in k.typen.values() if t["ifc"]["klasse"] == "IfcWall" and not t.get("rohling")
                 and "IsExternal" not in (t.get("pset_common") or {}) and bk.u_wert(t, k)["u_W_m2K"])

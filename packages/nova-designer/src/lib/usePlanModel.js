@@ -134,6 +134,8 @@ export function usePlanModel(projectId) {
     customWalls: geladen?.customWalls || [],
     customColumns: geladen?.customColumns || [],
     customWindows: geladen?.customWindows || [],
+    // W-1118-12: the rooms drawn in the BIM studio (customZones) with their attributes, e.g. `fussbodenheizung` for the HVAC tab
+    customZones: geladen?.customZones || [],
     // Hüll-Metadaten für Fachplaner (Phase 45): Dachform/-neigung und die
     // Eingangstür-Konfiguration (für autoEnvOpenings), read-only wie oben.
     dachform: geladen?.dachform || "flach",
@@ -142,6 +144,10 @@ export function usePlanModel(projectId) {
     // ground floor — so room climate, sound insulation and the workshop count the same openings as the studio; a stored choice stays.
     // Review: also a record WITHOUT entranceCfg (studio never opened) gets the studio start values (autoOpenings.eingangDesDatensatzes).
     entranceCfg: eingangDesDatensatzes(geladen),
+    // 108-04 (part): the stored switch of the rule windows (null = the rule of before), for every caller of autoEnvOpenings
+    autoFenster: geladen?.autoFenster && typeof geladen.autoFenster === "object" ? geladen.autoFenster : null,
+    // 124-11: project default of the glazing ({ug, uw, g} or null = triple-glazing default), read through bauteil/verglasung.js
+    verglasung: geladen?.verglasung && typeof geladen.verglasung === "object" ? geladen.verglasung : null,
     storeys: bp.storeys,
     storeyHeight: bp.storeyHeight,
     geschosse: bp.geschosse || null,

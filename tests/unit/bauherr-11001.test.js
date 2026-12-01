@@ -21,8 +21,11 @@ import { SOLL } from '../../scripts/grants-pruefen.mjs';
 const WURZEL = path.resolve(import.meta.dirname, '..', '..');
 const SQL = fs.readFileSync(path.join(WURZEL, 'supabase/migrations/0016_bauherr.sql'), 'utf8');
 const RUECK = fs.readFileSync(path.join(WURZEL, 'supabase/rueckweg/0016_down.sql'), 'utf8');
-// W-1118-22: 0018 redefines bauherr_felder / bauherr_quellen / records_bauherr and adds a catalogue row — the newest definition counts
+// W-1118-22: 0018 redefines bauherr_felder / bauherr_quellen / records_bauherr and adds a catalogue row; 0019 (work plan 3.3)
+// redefines bauherr_felder again — the NEWEST definition of each function counts, so every later migration is read in order.
 const SQL18 = fs.readFileSync(path.join(WURZEL, 'supabase/migrations/0018_bauherr_moeblierung.sql'), 'utf8');
+const SPAETER = fs.readdirSync(path.join(WURZEL, 'supabase/migrations')).filter((n) => /^\d{4}_.*\.sql$/.test(n) && n > '0016_')
+  .sort().map((n) => fs.readFileSync(path.join(WURZEL, 'supabase/migrations', n), 'utf8'));
 
 /**
  * `when 'X' then array['a','b']` lines of one SQL function body.
@@ -30,8 +33,9 @@ const SQL18 = fs.readFileSync(path.join(WURZEL, 'supabase/migrations/0018_bauher
  * @returns {Record<string, string[]>}
  */
 function whenListen(funktion) {
-  const neu = SQL18.indexOf(`create or replace function public.${funktion}(`);
-  const quelle = neu >= 0 ? SQL18 : SQL;
+  const neueste = [...SPAETER].reverse().find((s) => s.includes(`create or replace function public.${funktion}(`)) || null;
+  const neu = neueste ? neueste.indexOf(`create or replace function public.${funktion}(`) : -1;
+  const quelle = neueste || SQL;
   const start = neu >= 0 ? neu : SQL.indexOf(`create function public.${funktion}(`);
   assert.ok(start >= 0, `${funktion} fehlt in 0016`);
   const ende = quelle.indexOf('$$;', start);

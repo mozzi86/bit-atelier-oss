@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { EFH_PROJEKT, EFH_SOLL, efhZuruecksetzen, efhKomplexSetzen } from "./fixtures/efh108.js";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
 
 const ORDNER = path.join(".planning", "phases", "108-efh-satteldach", "tmp-e2e", "108-01");
 
@@ -111,7 +112,7 @@ test.describe("108-01 Kleine Befunde am EFH mit Satteldach", () => {
     // ---- the PDF of B-B names the section in the stamp and the file name ----
     await page.locator('[data-testid="schnitt-achse"] [data-achse="z"]').click();
     await page.getByRole("button", { name: "Mappe ein-/ausblenden" }).click(); // the plan output sits in the folder panel
-    const [d] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByTestId("bim-plan-pdf").click()]);
+    const [d] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), ausgabeUeberVorschau(page, page.getByTestId("bim-plan-pdf"))]);
     expect(d.suggestedFilename()).toMatch(/_Schnitt_B-B_1-\d+\.pdf$/);
     await d.saveAs(path.join(ORDNER, "schnitt-bb.pdf"));
 

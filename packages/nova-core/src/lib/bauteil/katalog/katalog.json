@@ -556,6 +556,36 @@
    "werkstoffklasse": "mauerwerk"
   },
   {
+   "farbe": "#c49f8a",
+   "kennwerte": {
+    "co2_kg_kg": 0.5,
+    "dichte_kg_m3": 650,
+    "graue_energie_MJ_kg": 6.5,
+    "lambda_W_mK": 0.07,
+    "waermekapazitaet_J_kgK": 1000
+   },
+   "kurz": "HLZ gefüllt",
+   "name": "Hochlochziegel dämmgefüllt_640",
+   "schluessel": "hochlochziegel-daemmgefuellt-640",
+   "verschneidungsprioritaet": 640,
+   "werkstoffklasse": "mauerwerk"
+  },
+  {
+   "farbe": "#b98a5a",
+   "kennwerte": {
+    "co2_kg_kg": 0.3,
+    "dichte_kg_m3": 600,
+    "graue_energie_MJ_kg": 7.0,
+    "lambda_W_mK": 0.13,
+    "waermekapazitaet_J_kgK": 1600
+   },
+   "kurz": "Lärchenschalung",
+   "name": "Holzschalung Lärche_350",
+   "schluessel": "holzschalung-laerche-350",
+   "verschneidungsprioritaet": 350,
+   "werkstoffklasse": "holz"
+  },
+  {
    "farbe": "#aaac99",
    "kennwerte": {
     "co2_kg_kg": 0.12,
@@ -1411,6 +1441,51 @@
    "werkstoffklasse": "textil"
   },
   {
+   "farbe": "#7f878c",
+   "kennwerte": {
+    "co2_kg_kg": 3.1,
+    "dichte_kg_m3": 7200,
+    "graue_energie_MJ_kg": 50,
+    "lambda_W_mK": 110,
+    "waermekapazitaet_J_kgK": 390
+   },
+   "kurz": "Titanzink",
+   "name": "Titanzink_760",
+   "schluessel": "titanzink-760",
+   "verschneidungsprioritaet": 760,
+   "werkstoffklasse": "metall"
+  },
+  {
+   "farbe": "#3b3e42",
+   "kennwerte": {
+    "co2_kg_kg": 0.24,
+    "dichte_kg_m3": 2000,
+    "graue_energie_MJ_kg": 3.0,
+    "lambda_W_mK": 1.0,
+    "waermekapazitaet_J_kgK": 840
+   },
+   "kurz": "Tonziegel anthrazit",
+   "name": "Tondachziegel anthrazit matt_780",
+   "schluessel": "tondachziegel-anthrazit-matt-780",
+   "verschneidungsprioritaet": 780,
+   "werkstoffklasse": "dachdeckung"
+  },
+  {
+   "farbe": "#8a4a3a",
+   "kennwerte": {
+    "co2_kg_kg": 0.24,
+    "dichte_kg_m3": 2000,
+    "graue_energie_MJ_kg": 3.0,
+    "lambda_W_mK": 1.0,
+    "waermekapazitaet_J_kgK": 840
+   },
+   "kurz": "Tonziegel rotbraun",
+   "name": "Tondachziegel rotbraun_780",
+   "schluessel": "tondachziegel-rotbraun-780",
+   "verschneidungsprioritaet": 780,
+   "werkstoffklasse": "dachdeckung"
+  },
+  {
    "farbe": "#ffffff",
    "kennwerte": {
     "co2_kg_kg": 0.15,
@@ -1697,7 +1772,7 @@
   }
  ],
  "hinweis": "ERZEUGT aus dem Bauteilkatalog des Harness — nicht von Hand ändern. Neu erzeugen: python -m harness.bauteilkatalog app-export ../packages/nova-core/src/lib/bauteil/katalog/katalog.json",
- "inhalt_sha256": "7a49b7aa82f9e17e5e442db10de72e3c25e5f74a72ccf49c0e1d06ed79cd42d0",
+ "inhalt_sha256": "6e740d8864a14712af27cb65f5b7671389da4867e9676d07b87374eea1684312",
  "quelle": "elmonkey-core 0.3.0",
  "typen": [
   {
@@ -2578,6 +2653,39 @@
    ],
    "schluessel": "hlz-36-5-cm-beidseitig-gipsputz",
    "typ_guid": "3eoy6Wnr5IHf7tSCESNyPV",
+   "version": 1
+  },
+  {
+   "dicke_m": 0.4,
+   "din276": "331",
+   "klasse": "IfcWall",
+   "kurzname": "HLZ gefüllt 36,5 cm + KZ-Putz",
+   "langname": "KZ-Putz 20 mm · HLZ gefüllt 365 mm · Gipsputz 15 mm | 400 mm",
+   "predefined_type": "SOLIDWALL",
+   "pset_common": {
+    "IsExternal": true,
+    "LoadBearing": true
+   },
+   "rohling": false,
+   "schichten": [
+    {
+     "baustoff": "kalkzementputz-370",
+     "dicke_m": 0.02,
+     "rolle": "Outer finish"
+    },
+    {
+     "baustoff": "hochlochziegel-daemmgefuellt-640",
+     "dicke_m": 0.365,
+     "rolle": "LoadBearing"
+    },
+    {
+     "baustoff": "gipsputz-360",
+     "dicke_m": 0.015,
+     "rolle": "Inner finish"
+    }
+   ],
+   "schluessel": "hlz-gefuellt-36-5-cm-kalkzementputz",
+   "typ_guid": "2ThLwIO_5ILfJoEjdT$c5N",
    "version": 1
   },
   {

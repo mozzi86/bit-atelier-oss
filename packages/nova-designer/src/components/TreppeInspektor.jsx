@@ -4,25 +4,32 @@
 // (undo/redo via merken(), the autosave path of 115-05a/b) — no write path of its own.
 //
 // Rows: type with a preview of each type (the plan symbol of THIS stair drawn as either type), storey, antritt, direction, width,
-// risers, going; straight flight: opening width; two-flight stair: risers of flight 1, stairwell eye, landing depth, turn; then the
-// derived result, the slab opening and the DIN 18065 warnings (warnings only, the input is kept — treppeRegeln.js).
+// risers, going; straight flight: opening width; two-flight stair: risers of flight 1, stairwell eye, landing depth, turn; winder stair
+// (115-13 part 2): straight length before the turn, turn; railing of every type (side, height, infill); then the derived result, the
+// slab opening and the DIN 18065 / BayBO warnings (warnings only, the input is kept — treppeRegeln.js, treppeGelaender.js).
 //
 // In:  props (stair record, built model, storey table, the studio's field/class helpers, patch). Out: the rows (React elements).
 
 import React from "react";
 import { useI18n, englischErgaenzen } from "@core/lib/i18n";
 import { EN as EN_TREPPE_11513 } from "@core/lib/i18nTeile/treppe-115-13.js";
+import { EN as EN_TREPPE_11513B } from "@core/lib/i18nTeile/treppe-115-13b.js";
 import { treppeBerechnen, treppenText, treppenLoch } from "@core/lib/bauteil/treppe.js";
-import { deckeUeber } from "@core/lib/bauteil/treppeRegeln.js";
+import { treppenBezug } from "@core/lib/bauteil/treppeRegeln.js";
 import { istUTreppe, treppeUBerechnen, treppeULoch, treppeUText, TREPPE_U } from "@core/lib/bauteil/treppeU.js";
+import { istWTreppe, treppeWBerechnen, treppeWLoch, treppeWText, TREPPE_W } from "@core/lib/bauteil/treppeW.js";
+import { GELAENDER_HOEHE_M } from "@core/lib/bauteil/treppeGelaender.js";
 import { treppeSymbol } from "@core/lib/plan/treppeSymbol.js";
 import { treppeUSymbol } from "@core/lib/plan/treppeUSymbol.js";
-import { geschosshoehe, elevationOf, deckenLage } from "@core/lib/bauteil/hoehen.js";
+import { treppeWSymbol } from "@core/lib/plan/treppeWSymbol.js";
+import { geschosshoehe } from "@core/lib/bauteil/hoehen.js";
 
 englischErgaenzen(EN_TREPPE_11513);
+englischErgaenzen(EN_TREPPE_11513B);
 
-/** Stair types of the choice: stored `art` value and German label (key of the i18n part). Winders and spiral stairs are open (115-13 part 2). */
-const ARTEN = /** @type {const} */ ([["gerade", "gerade, einläufig"], [TREPPE_U, "zweiläufig mit Zwischenpodest"]]);
+/** Stair types of the choice: stored `art` value and German label (key of the i18n part). 115-13 part 2: the quarter-turn winder stair;
+ * spiral stairs stay open (no record form yet). */
+const ARTEN = /** @type {const} */ ([["gerade", "gerade, einläufig"], [TREPPE_U, "zweiläufig mit Zwischenpodest"], [TREPPE_W, "viertelgewendelt"]]);
 /** Size of a type preview in px. */
 const VB = { b: 64, h: 44, rand: 3 };
 
@@ -38,7 +45,8 @@ const cm = (v) => (v * 100).toFixed(1).replace(".", ",");
  */
 function ArtVorschau({ st, art, hoehe_m }) {
   const probe = { ...st, art, start: { x: 0, z: 0 }, richtung_grad: 0 };
-  const teile = (art === TREPPE_U ? treppeUSymbol(treppeUBerechnen(probe, hoehe_m), { ansicht: "unten" }) : treppeSymbol(treppeBerechnen(probe, hoehe_m), { ansicht: "unten" }))
+  const teile = (art === TREPPE_U ? treppeUSymbol(treppeUBerechnen(probe, hoehe_m), { ansicht: "unten" })
+    : art === TREPPE_W ? treppeWSymbol(treppeWBerechnen(probe, hoehe_m), { ansicht: "unten" }) : treppeSymbol(treppeBerechnen(probe, hoehe_m), { ansicht: "unten" }))
     .filter((s) => s.art !== "text");
   const pts = teile.flatMap((s) => s.pts);
   const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
@@ -64,13 +72,16 @@ export default function TreppeInspektor({ st, model, gs, field, numCls, selCls, 
   const { t: tz } = useI18n();
   const lvl = Math.round(Number(st.level) || 0);
   const hoehe = geschosshoehe(lvl, gs);
-  const u = istUTreppe(st);
-  const decke = deckeUeber(model, lvl, gs);
-  const uk = decke ? deckenLage(decke, gs, "huelle").unterkante_m - elevationOf(lvl, gs) : null;
+  const u = istUTreppe(st), w = istWTreppe(st);
+  // 124-39: the slab underside above the floor the stair stands on (treppeRegeln.treppenBezug)
+  const uk = treppenBezug(model, lvl, gs).uk_m;
   const ue = u ? treppeUBerechnen(st, hoehe) : null;
-  const erg = u ? null : treppeBerechnen(st, hoehe);
-  const loch = uk == null ? null : ue ? treppeULoch(st, ue, uk) : treppenLoch(st, /** @type {any} */ (erg), uk);
-  const e = /** @type {NonNullable<typeof ue>|NonNullable<typeof erg>} */ (ue || erg);
+  const we = w ? treppeWBerechnen(st, hoehe) : null;
+  const erg = u || w ? null : treppeBerechnen(st, hoehe);
+  const loch = uk == null ? null : ue ? treppeULoch(st, ue, uk) : we ? treppeWLoch(st, we, uk) : treppenLoch(st, /** @type {any} */ (erg), uk);
+  const e = /** @type {NonNullable<typeof ue>|NonNullable<typeof we>|NonNullable<typeof erg>} */ (ue || we || erg);
+  // warnings without a length value (a missing railing, an open infill) show their text only
+  const ohneWert = new Set(["gelaender_fehlt", "fuellung_offen"]);
   const warnungen = [...e.warnungen, ...(loch?.warnung ? [loch.warnung] : [])];
   const zahl = (/** @type {string} */ v) => (v === "" ? undefined : +v);
   const kurz = "w-16 rounded border border-border px-1 py-0.5 text-right bg-card";
@@ -81,7 +92,7 @@ export default function TreppeInspektor({ st, model, gs, field, numCls, selCls, 
         <span>{tz("Treppenart")}</span>
         <span className="flex gap-1" role="radiogroup" aria-label={tz("Treppenart")}>
         {ARTEN.map(([art, text]) => {
-          const aktiv = art === TREPPE_U ? u : !u;
+          const aktiv = art === TREPPE_U ? u : art === TREPPE_W ? w : !u && !w;
           return (
             <button key={art} type="button" role="radio" aria-checked={aktiv} title={tz(text)} aria-label={tz(text)} data-testid={`treppe-art-${art}`}
               className={`rounded border px-0.5 ${aktiv ? "border-primary bg-primary/10" : "border-border bg-card hover:bg-muted"}`}
@@ -106,11 +117,27 @@ export default function TreppeInspektor({ st, model, gs, field, numCls, selCls, 
           {field(tz("Podesttiefe (m)"), <input type="number" className={numCls} step="0.05" min="0.5" max="4" value={st.podest_tiefe_m ?? ""} placeholder={ue.podest_tiefe_m.toFixed(2)} data-testid="treppe-podest" aria-label={tz("Podesttiefe (m)")} onChange={(ev) => patch({ podest_tiefe_m: zahl(ev.target.value) })} />)}
           {field(tz("Wendung"), <select className={selCls} value={st.wende === "rechts" ? "rechts" : "links"} data-testid="treppe-wende" aria-label={tz("Wendung")} onChange={(ev) => patch({ wende: ev.target.value })}><option value="links">{tz("links")}</option><option value="rechts">{tz("rechts")}</option></select>)}
         </>
+      ) : we ? (
+        <>
+          {field(tz("Gerader Teil vor der Wendelung (m)"), <input type="number" className={numCls} step="0.05" min="0" max="10" value={st.lauf1_m ?? ""} placeholder={we.lauf1_m.toFixed(2)} data-testid="treppe-lauf1m" aria-label={tz("Gerader Teil vor der Wendelung (m)")} onChange={(ev) => patch({ lauf1_m: zahl(ev.target.value) })} />)}
+          {field(tz("Wendung"), <select className={selCls} value={st.wende === "rechts" ? "rechts" : "links"} data-testid="treppe-wende" aria-label={tz("Wendung")} onChange={(ev) => patch({ wende: ev.target.value })}><option value="links">{tz("links")}</option><option value="rechts">{tz("rechts")}</option></select>)}
+        </>
       ) : field(tz("Deckenloch Breite (m)"), <input type="number" className={numCls} step="0.01" min="0.5" max="4" value={st.loch_breite_m ?? ""} placeholder={(Number(st.breite_m) || 1).toFixed(2)} aria-label={tz("Deckenloch Breite (m)")} onChange={(ev) => patch({ loch_breite_m: zahl(ev.target.value) })} />)}
-      {field(tz("Ergebnis"), <span data-testid="treppe-ergebnis">{ue ? treppeUText(ue) : treppenText(/** @type {any} */ (erg))} · {tz("Schrittmaß")} {cm(e.schrittmass_m)} cm · {tz("Lauflänge")} {m2(e.laufLaenge_m)} m</span>)}
+      {/* 115-13 part 2: railing of every type (treppeGelaender.js) — side seen by a person walking up, height above the nosing line, infill */}
+      {field(tz("Geländer"), <select className={selCls} value={st.gelaender ?? ""} data-testid="treppe-gelaender" aria-label={tz("Geländer")} onChange={(ev) => patch({ gelaender: ev.target.value || undefined })}>
+        <option value="">{tz("nicht festgelegt")}</option><option value="links">{tz("links")}</option><option value="rechts">{tz("rechts")}</option><option value="beide">{tz("beidseitig")}</option><option value="keins">{tz("keines")}</option></select>)}
+      {st.gelaender && st.gelaender !== "keins" && (
+        <>
+          {field(tz("Geländerhöhe (m)"), <input type="number" className={numCls} step="0.05" min="0.5" max="1.5" value={st.gelaender_hoehe_m ?? ""} placeholder={GELAENDER_HOEHE_M.toFixed(2)} data-testid="treppe-gelaender-hoehe" aria-label={tz("Geländerhöhe (m)")} onChange={(ev) => patch({ gelaender_hoehe_m: zahl(ev.target.value) })} />)}
+          {field(tz("Füllung"), <select className={selCls} value={st.gelaender_fuellung ?? "staebe"} data-testid="treppe-fuellung" aria-label={tz("Füllung")} onChange={(ev) => patch({ gelaender_fuellung: ev.target.value })}>
+            <option value="staebe">{tz("Stäbe")}</option><option value="glas">{tz("Glas")}</option><option value="keine">{tz("keine (nur Handlauf)")}</option></select>)}
+        </>
+      )}
+      {field(tz("Ergebnis"), <span data-testid="treppe-ergebnis">{ue ? treppeUText(ue) : we ? treppeWText(we) : treppenText(/** @type {any} */ (erg))} · {tz("Schrittmaß")} {cm(e.schrittmass_m)} cm · {tz("Lauflänge")} {m2(e.laufLaenge_m)} m</span>)}
+      {we && field(tz("Auftritt innen"), <span data-testid="treppe-innen">{cm(we.auftrittInnen_m)} cm · {tz("verzogene Stufen")} {we.verzogen}</span>)}
       {ue && field(tz("Läufe"), <span data-testid="treppe-laeufe">{ue.n1} + {ue.n2} · {tz("Podestfläche")} {m2(ue.podest.flaeche_m2)} m²</span>)}
       {field(tz("Deckenloch"), <span data-testid="treppe-loch">{!loch ? tz("keine Decke darüber") : "flaeche_m2" in loch ? `${m2(Number(loch.flaeche_m2))} m²` : `${m2(loch.laenge_m)} × ${m2(loch.breite_m)} m`}</span>)}
-      {warnungen.length > 0 && field(tz("Hinweise"), <ul className="list-disc pl-4 text-warnung" data-testid="treppe-warnungen">{warnungen.map((w) => <li key={w.code}>{tz(w.text)} ({w.code === "lauf_lang" ? w.wert : `${cm(w.wert)} cm`})</li>)}</ul>)}
+      {warnungen.length > 0 && field(tz("Hinweise"), <ul className="list-disc pl-4 text-warnung" data-testid="treppe-warnungen">{warnungen.map((x) => <li key={x.code}>{tz(x.text)}{ohneWert.has(x.code) ? "" : ` (${x.code === "lauf_lang" ? x.wert : `${cm(x.wert)} cm`})`}</li>)}</ul>)}
     </>
   );
 }

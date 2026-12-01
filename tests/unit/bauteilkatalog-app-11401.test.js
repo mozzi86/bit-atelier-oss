@@ -34,12 +34,12 @@ describe("114-01 katalog.json (erzeugt vom Harness)", () => {
     // by the harness test together with the byte equality; here only its form.
     assert.match(ROH.inhalt_sha256, /^[0-9a-f]{64}$/);
   });
-  it("Format: LF, Einrückung 1, Zeilenende am Schluss; Grundbestand 42 Typen, 113 Baustoffe, sortiert", () => {
+  it("Format: LF, Einrückung 1, Zeilenende am Schluss; Grundbestand 43 Typen, 118 Baustoffe (115-06: +1 Typ, +5 Baustoffe), sortiert", () => {
     assert.ok(!TEXT.includes("\r"), "CRLF in katalog.json");
     assert.ok(TEXT.endsWith("}\n"));
     assert.ok(TEXT.startsWith('{\n "baustoffe": [\n  {\n'), "Einrückung 1, Schlüssel sortiert");
-    assert.equal(ROH.typen.length, 42);
-    assert.equal(ROH.baustoffe.length, 113);
+    assert.equal(ROH.typen.length, 43);
+    assert.equal(ROH.baustoffe.length, 118);
     const schl = ROH.typen.map((/** @type {any} */ t) => `${t.schluessel}@${t.version}`);
     assert.deepEqual(schl, [...schl].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     const bs = ROH.baustoffe.map((/** @type {any} */ b) => b.schluessel);
@@ -81,7 +81,7 @@ describe("114-01 Katalog-Modul", () => {
     const waende = katalogTypen({ klasse: "IfcWall" });
     assert.ok(waende.length > 20 && waende.every((t) => t.klasse === "IfcWall" && !t.rohling));
     assert.ok(!katalogTypen().some((t) => t.rohling));
-    assert.equal(katalogTypen({ rohlinge: true }).length, 42);
+    assert.equal(katalogTypen({ rohlinge: true }).length, 43);
     assert.ok(katalogTypen({ klasse: "IfcWall", rohlinge: true }).some((t) => t.schluessel === "rohling-wand"));
   });
   it("Typ-GUID kommt aus dem Export: 22 Zeichen IFC-Alphabet, eindeutig, gleich der Harness-GUID", () => {
@@ -138,14 +138,14 @@ describe("114-01 Katalog-Modul", () => {
 });
 
 describe("114-01 Baustoffe als Gruppe „Katalog“ (D-MH-02)", () => {
-  it("die 22 App-Materialien bleiben unverändert; 113 Katalog-Baustoffe kommen dazu, ohne ID-Kollision", () => {
+  it("die 22 App-Materialien bleiben unverändert; 118 Katalog-Baustoffe kommen dazu, ohne ID-Kollision", () => {
     assert.equal(MATERIAL_KATALOG.length, 22);
     assert.ok(MATERIAL_KATALOG.every((m) => !m.id.startsWith(KATALOG_PRAEFIX) && m.gruppe === undefined));
     assert.equal(materialById("ks"), MATERIAL_KATALOG.find((m) => m.id === "ks"));
     const alle = alleMaterialien();
-    assert.equal(alle.length, 22 + 113);
+    assert.equal(alle.length, 22 + 118);
     assert.equal(new Set(alle.map((m) => m.id)).size, alle.length);
-    assert.equal(katalogMaterialien().length, 113);
+    assert.equal(katalogMaterialien().length, 118);
     assert.ok(katalogMaterialien().every((m) => m.gruppe === KATALOG_GRUPPE && m.id === KATALOG_PRAEFIX + m.schluessel));
   });
   it("materialById löst kat:<schluessel> auf: Name, Farbe, λ, Dichte aus dem Katalog; Kategorie und Schraffur abgebildet", () => {

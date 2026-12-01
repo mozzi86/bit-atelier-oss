@@ -44,6 +44,9 @@ export const STUDIO_WERTE = Object.freeze({
   dachform: "Dachform", dachneigung: "Dachneigung", entranceCfg: "Eingang", verschneidung: "Wände verschneiden",
   dachform_ifc: "Gebäudedach im IFC", // 107-10 review: switch "Gebäudedach ins IFC" (optional, written once used)
   huelle_erscheinung: "Erscheinung der Hülle", // 115-05a: claimed and merged by the studio (before: left in useBimModelSync's `vorbehalt`)
+  autoFenster: "Regelfenster", // 108-04 (part): switch of the rule windows (optional, written once used)
+  verglasung: "Verglasung (Projektvorgabe)", // 124-11: project default Ug/Uw/g (optional, null until set)
+  schnittLinien: "Schnittlinien", // 115-08: position / view direction of A-A and B-B (optional, null until set)
 });
 
 /**
@@ -70,6 +73,8 @@ export const FELD_NAMEN = Object.freeze({
   csg_cache_layer: "3D-Zwischenspeicher (CSG)", solidrelationen_layer: "Bauteil-Operationen",
   ansicht_layer: "Ausschnitte und Ebenen",
   expose_layer: "Exposé-Bild (Umfeld und Blickpunkte)",
+  gelaende_layer: "Gelände je Gebäudeecke", // W-1118-23
+  material_layer: "Materialien des Gebäudemodells", // 115-06
 });
 
 /**

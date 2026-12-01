@@ -27,7 +27,10 @@ import { aufbauById, aufbauVon } from "./bauteil/aufbauten.js";
 import { oeffnungsGroesse, kniestockGeometrie, createBuildingModel } from "./buildingModel.js";
 import { treppeBerechnen, mitTreppenLoechern } from "./bauteil/treppe.js"; // 108-06: stair quantities, slab area minus the derived openings
 import { istUTreppe, treppeUBerechnen, treppeUMengen } from "./bauteil/treppeU.js"; // 115-13: two-flight stair with landing
+import { istWTreppe, treppeWBerechnen, treppeWMengen } from "./bauteil/treppeW.js"; // 115-13 part 2: winder stair
+import { gelaenderLinien, gelaenderLaenge } from "./bauteil/treppeGelaender.js"; // 115-13 part 2: railing quantities
 import { gaubeBerechnen } from "./bauteil/gauben.js"; // 108-13: dormer quantities
+import { huellMaterial, gaubeMaterial } from "./bauteil/materialZuweisung.js"; // 115-06: material key per element (quantities by material)
 import { vordachBerechnen } from "./bauteil/vordach.js"; // W-1118-29: canopy quantities
 import { globalesDach } from "./bauteil/dachGeometrie.js";
 import { huellProfile, giebelZuschlag_m2 } from "./bauteil/giebel.js"; // 108-03: gable area above the knee wall
@@ -36,6 +39,8 @@ import { attributeVon, istAbgeleitet } from "./bauteil/attribute.js";
 import { wandHoehe, stuetzenHoehe, geschosshoehe, gesamtHoehe, geschosseAus, oberkanteFolgtGeschoss, raumHoehe, elevationOf } from "./bauteil/hoehen.js";
 import { untergeschosseAnzahl } from "./bauteil/ebenen.js";
 import { erdmassenZwischen } from "./massing/gelaendeEbenen.js"; // 108-10: earthworks between existing and new ground
+import { autoEnvOpenings, eingangDesDatensatzes } from "./bauteil/regelOeffnungen.js"; // 108-04: rule windows and entrance as quantity rows
+import { oeffnungsMasse } from "./bauteil/oeffnungen.js";
 
 // Defensive, nicht-negative, endliche Zahl.
 const num = (x) => Math.max(0, Number(x) || 0);
@@ -282,6 +287,7 @@ export function kgFromKind(kind) {
     door: "340",
     zone: "390",
     stair: "351", // 108-06: steckbrief.js "treppe" (KG 351 Deckenkonstruktionen incl. stairs)
+    railing: "359", // 115-13 part 2: [ASSUMED] DIN 276 KG 359 "Sonstiges zur KG 350" (stair railings, handrails); some offices book them in 351
     dormer: "361", // 108-13: roof construction
     canopy: "339", // W-1118-29: [ASSUMED] DIN 276 KG 339 "Sonstiges zur KG 330" — a canopy hangs on the outer wall; some offices book it under 369
     earthwork: "310", // 108-10: DIN 276 KG 310 Baugrube / Erdbau
@@ -303,6 +309,7 @@ export function gewerkFromKind(kind) {
     door: "Ausbau",
     zone: "Ausbau",
     stair: "Rohbau", // 108-06
+    railing: "Ausbau", // 115-13 part 2: [ASSUMED] metalwork (Schlosser) — finishing trade, not the carcass
     dormer: "Dach", // 108-13
     canopy: "Fassade", // W-1118-29
     earthwork: "Erdarbeiten", // 108-10
@@ -338,6 +345,13 @@ const normalizeElement = (raw, id, kind, mengen) => ({
     count: num(mengen.count),
   },
 });
+
+/**
+ * 115-06: an element with the catalogue key of its assigned material (`material_schluessel`), only when one is assigned — elements
+ * without stay byte-identical. The quantity lists group by it (e.g. m² roof covering "Tondachziegel anthrazit matt").
+ * @param {any} e element @param {string|null} k catalogue key @returns {any}
+ */
+const mitMaterialSchluessel = (e, k) => (k ? { ...e, material_schluessel: k } : e);
 
 // --- Synthetische Hülle (Fallback für das grobe Demo-Modell) ----------------------------
 
@@ -401,12 +415,12 @@ export function synthHull(bimModel) {
 
   return [
     // Außenwände: Umfang × Geschosshöhe × Geschosse. [ASSUMED] Dicke 24 cm für Volumen.
-    el("hull-wall", "wall-hull", "330", "Rohbau", ["Stahlbeton"], {
+    mitMaterialSchluessel(el("hull-wall", "wall-hull", "330", "Rohbau", ["Stahlbeton"], {
       area: wandH != null ? per * wandH + giebelPlus : hSumme != null ? per * hSumme : per * sh * n,
       volume: wandH != null ? (per * wandH + giebelPlus) * 0.24 : hSumme != null ? per * hSumme * 0.24 : per * sh * n * 0.24,
       length: per * nW,
       count: 1,
-    }),
+    }), huellMaterial(m.material_layer, "fassade", { huelle_erscheinung: m.huelle_erscheinung })),
     // Bodenplatte. [ASSUMED] Dicke 40 cm für Volumen.
     el("hull-floor", "floorplate", "320", "Rohbau", ["Stahlbeton"], {
       area,
@@ -422,12 +436,12 @@ export function synthHull(bimModel) {
       count: deckenZahl,
     }),
     // Dach (Flachdach = Grundfläche).
-    el("hull-roof", "roof", "360", "Dach", [], {
+    mitMaterialSchluessel(el("hull-roof", "roof", "360", "Dach", [], {
       area,
       volume: 0,
       length: 0,
       count: 1,
-    }),
+    }), huellMaterial(m.material_layer, "dach")),
   ];
 }
 
@@ -526,6 +540,22 @@ export function classifiedElements(bimModel, building, optionen = {}) {
     );
   });
 
+  // 108-04: the rule windows and the automatic entrance door as their own rows ("auto-window-<level>-<edge>-<n>", "auto-door"), one piece
+  // each — the list of 3D and IFC (regelOeffnungen.autoEnvOpenings over the hull walls of createBuildingModel, the placed hull openings
+  // with their own width, the stored switch and the entrance in effect). Before, the IFC contained them while the quantities counted
+  // only placed openings. Only for a record with its own footprint (the synthetic default house has no openings); status null like the
+  // generated hull (nobody classified them). [ASSUMED] the knee-wall part of dormer windows is not in the record and does not block
+  // a rule window here (it only matters on a knee wall tall enough for a 0.90 + 1.40 m window).
+  if (Array.isArray(m.footprintM) && m.footprintM.length >= 3) {
+    const modell = createBuildingModel({ footprintM: m.footprintM, storeys: Math.max(1, Math.round(num(m.storeys) || 1)), storeyHeight: sh, geschosse: m.geschosse, deckenDicke: m.huelle_decke_dicke_m, deckenBezug: m.huelle_decke_bezug, untergeschosse: untergeschosseAnzahl(m.untergeschosse), dachform: m.dachform, dachneigung: m.dachneigung });
+    const placed = arr(m.envOpenings).map((o) => ({ level: o?.level, edge: o?.edge, u: o?.u, width: oeffnungsMasse(o).w }));
+    const regel = autoEnvOpenings(modell.walls, { entrance: eingangDesDatensatzes(m) || undefined, autoFenster: m.autoFenster || null }, placed);
+    regel.forEach((o, k) => {
+      const tuer = o.kind === "door";
+      els.push(normalizeElement({}, tuer ? "auto-door" : `auto-window-${o.level}-${o.edge}-${k}`, tuer ? "door" : "window", { area: 0, volume: 0, length: 0, count: 1 }));
+    });
+  }
+
   arr(m.customZones).forEach((z, i) => {
     const area = num(polygonArea(z?.points));
     els.push(
@@ -559,15 +589,29 @@ export function classifiedElements(bimModel, building, optionen = {}) {
     // 115-13: a two-flight stair is one piece too — area/length = both flights (width × horizontal length, the reading of the straight
     // flight); the landing is its own line "stair-<n>-podest" (KG 351, area = landing plan area, volume = landing plate) with count 0:
     // it is part of the same stair, so a piece position "Treppe" counts the stair once (115-13 review 20.11., finding 5)
+    // 115-13 part 2: the railing is its own line "stair-<n>-gelaender" (kind "railing", KG 359, length = plan length of the railing lines,
+    // count 0 — part of the stair); only when the record has railing data, so stored stairs keep their lines
+    const hoeheT = geschosshoehe(num(t?.level) || 0, gq);
+    const gl = gelaenderLaenge(gelaenderLinien(t, istUTreppe(t) ? treppeUBerechnen(t, hoeheT) : istWTreppe(t) ? treppeWBerechnen(t, hoeheT) : treppeBerechnen(t, hoeheT)));
+    const gelaenderZeile = () => { if (gl > 0) els.push(normalizeElement({ status: t?.status, erfassung: t?.erfassung }, `stair-${t?._idx ?? i}-gelaender`, "railing", { area: 0, volume: 0, length: gl, count: 0 })); };
+    // 115-13 part 2: a winder stair is one piece — area = the L outline in plan, length = the walking line
+    if (istWTreppe(t)) {
+      const mg = treppeWMengen(treppeWBerechnen(t, hoeheT));
+      els.push(normalizeElement(t, `stair-${t?._idx ?? i}`, "stair", { area: mg.laufFlaeche_m2, volume: 0, length: mg.laufLaenge_m, count: 1 }));
+      gelaenderZeile();
+      return;
+    }
     if (istUTreppe(t)) {
       const mg = treppeUMengen(treppeUBerechnen(t, geschosshoehe(num(t?.level) || 0, gq)));
       els.push(normalizeElement(t, `stair-${t?._idx ?? i}`, "stair", { area: mg.laufFlaeche_m2, volume: 0, length: mg.laufLaenge_m, count: 1 }));
       els.push(normalizeElement(t, `stair-${t?._idx ?? i}-podest`, "stair", { area: mg.podestFlaeche_m2, volume: mg.podestVolumen_m3, length: 0, count: 0 }));
+      gelaenderZeile();
       return;
     }
     const erg = treppeBerechnen(t, geschosshoehe(num(t?.level) || 0, gq));
     const b = Math.max(0.1, num(t?.breite_m) || 1);
     els.push(normalizeElement(t, `stair-${t?._idx ?? i}`, "stair", { area: erg.laufLaenge_m * b, volume: 0, length: erg.laufLaenge_m, count: 1 }));
+    gelaenderZeile();
   });
   // 108-13: dormers — one piece each (KG 361), area = the faces (front + cheeks + dormer roof) on the same roof as 3D and IFC
   if (arr(m.gauben).length) {
@@ -582,7 +626,10 @@ export function classifiedElements(bimModel, building, optionen = {}) {
     arr(m.gauben).forEach((g, i) => {
       const erg = modell ? gaubeBerechnen(g, modell, dach, gq) : null;
       const area = erg && erg.ok ? erg.flaechen.reduce((s, fl) => s + flaeche3(fl.punkte3d), 0) : 0;
-      els.push(normalizeElement(g, `gaube-${g?._idx ?? i}`, "dormer", { area, volume: 0, length: erg && erg.ok ? erg.breite_m : 0, count: 1 }));
+      // 115-06: the covering is the element's material key; front and cheeks ride along for the cladding lines
+      const mat = { front: gaubeMaterial(g, "front", m.material_layer), wangen: gaubeMaterial(g, "wangen", m.material_layer), dach: gaubeMaterial(g, "dach", m.material_layer) };
+      const el0 = mitMaterialSchluessel(normalizeElement(g, `gaube-${g?._idx ?? i}`, "dormer", { area, volume: 0, length: erg && erg.ok ? erg.breite_m : 0, count: 1 }), mat.dach);
+      els.push(mat.front || mat.wangen || mat.dach ? { ...el0, materialien: mat } : el0);
     });
   }
 

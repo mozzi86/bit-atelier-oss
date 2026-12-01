@@ -3,7 +3,7 @@
 Covers: loading/validating the neutral base stock, stable names/fingerprint/type GUID, layered and stud
 wall build plans, reinforcement placement, editing → runtime type in the project folder (base stock
 unchanged), material/type library and sample project in IFC4 + IFC4X3 with WHERE rules against the
-reference counts (113 materials, 42 types, 0 proxies, every element typed), the stud-wall-as-layers
+reference counts (118 materials, 43 types (115-06: +5 materials, +1 wall type), 0 proxies, every element typed), the stud-wall-as-layers
 option, the counter-check (USERDEFINED without ElementType), the post-processing (origin properties,
 texture URNs, emptied type property sets), our own GlobalId namespace (no GUID shared with elmonkey's
 namespace, runtime versions unique across projects) and the neutrality of every file of the catalogue
@@ -62,8 +62,8 @@ def _sha(ordner: Path) -> dict[str, str]:
 # ── data
 
 def test_neutraler_bestand_laedt_und_besteht_die_pruefung(k):
-    assert len(k.baustoffe) == 113
-    assert len(k.typen) == 42
+    assert len(k.baustoffe) == 118
+    assert len(k.typen) == 43
     assert sum(1 for t in k.typen.values() if t.get("rohling")) == 4
     assert all(t["ebene"] == "grundbestand" for t in k.typen.values())
     # profiles and reinforcements come from the builder's package data (identical values, no copy here)
@@ -176,9 +176,9 @@ def test_bearbeiten_speichert_laufzeit_typ_im_projekt(tmp_path):
     assert len(gespeichert) == 1 and "kurzname" not in gespeichert[0]
 
     k2 = bk.katalog(tmp_path)
-    assert len(k2.typen) == 43 and k2.typ(t["schluessel"])["ebene"] == "laufzeit"
+    assert len(k2.typen) == 44 and k2.typ(t["schluessel"])["ebene"] == "laufzeit"
     assert benennen(k2.typ(t["schluessel"]), k2)["kurzname"] == "KS 24 + XPS 20 – 46 cm"
-    assert len(bk.katalog().typen) == 42                       # without project: base stock only
+    assert len(bk.katalog().typen) == 43                       # without project: base stock only
     # a runtime type is buildable by name when the project folder is given
     assert bk.wand(t["schluessel"], 5.0, 2.75, projekt_ordner=tmp_path).dicke == pytest.approx(0.46)
 
@@ -268,7 +268,7 @@ def test_materialbibliothek(schema, k):
     f = _datei("material", schema, k)
     b = bk.pruefen(f)
     assert b["gueltig"] and b["anzahl_fehler"] == 0 and b["mit_regeln"], b["fehler"]
-    assert b["materialien"] == 113 and b["typen"] == 0 and b["proxys"] == 0 and b["neutral"]
+    assert b["materialien"] == 118 and b["typen"] == 0 and b["proxys"] == 0 and b["neutral"]
     assert f.by_type("IfcProject")[0].Name == bk.NAME_MATERIALBIBLIOTHEK
     assert f.by_type("IfcProjectLibrary")[0].Name == bk.NAME_MATERIALBIBLIOTHEK
     assert f.schema_identifier == ("IFC4" if schema == "IFC4" else "IFC4X3_ADD2")
@@ -278,8 +278,8 @@ def test_materialbibliothek(schema, k):
     assert not [n for n in psets["Pset_BIT_Material"] if neutral.treffer(n, neutral.GESPERRT_DATEN)]
     # no third-party URL: every texture reference is our URN (109-RESEARCH "ohne Fremd-URL")
     urls = [t.URLReference for t in f.by_type("IfcImageTexture")]
-    assert len(urls) == 97 and all(u.startswith(bk.TEXTUR_URL) for u in urls)
-    assert sum(u.startswith(bk.TEXTUR_URL + "ambientcg/") for u in urls) == 95
+    assert len(urls) == 102 and all(u.startswith(bk.TEXTUR_URL) for u in urls)
+    assert sum(u.startswith(bk.TEXTUR_URL + "ambientcg/") for u in urls) == 100
     assert sum(u.startswith(bk.TEXTUR_URL + "klasse/") for u in urls) == 2
 
 
@@ -288,12 +288,12 @@ def test_typbibliothek(schema, k):
     f = _datei("typen", schema, k)
     b = bk.pruefen(f)
     assert b["gueltig"] and b["anzahl_fehler"] == 0, b["fehler"]
-    assert b["materialien"] == 113 and b["typen"] == 42 and b["proxys"] == 0 and b["neutral"]
+    assert b["materialien"] == 118 and b["typen"] == 43 and b["proxys"] == 0 and b["neutral"]
     assert b["klassifizierungen"] == ["DIN 276 Kosten im Bauwesen", "bSDD IFC 4.3"]
     lib = f.by_type("IfcProjectLibrary")[0]
     assert lib.Name == bk.NAME_TYPBIBLIOTHEK
     deklariert = [o for r in lib.Declares for o in r.RelatedDefinitions]
-    assert len(deklariert) == 42
+    assert len(deklariert) == 43
     wt = f.by_guid("1XEVHbDKvIjAOSAuxNaIEz")
     assert wt.is_a("IfcWallType") and "Pset_BIT_Katalog" in ue.get_psets(wt)
     assert wt.GlobalId == bk.typ_guid(k.typ("ks-wdvs-42-cm"))
@@ -369,10 +369,10 @@ def test_nachlauf_entfernt_treffer(k):
     roh = eifc.materialbibliothek(k, "IFC4", bk.NAME_MATERIALBIBLIOTHEK, pset_praefix=bk.PSET_PRAEFIX,
                                   textur_url=bk.TEXTUR_URL)
     vorher = neutral.ifc_treffer(roh)
-    assert len(vorher) >= 113                                    # one origin property per material at least
-    assert sum(t.URLReference.startswith("https://") for t in roh.by_type("IfcImageTexture")) == 95
+    assert len(vorher) >= 118                                    # one origin property per material at least
+    assert sum(t.URLReference.startswith("https://") for t in roh.by_type("IfcImageTexture")) == 100
     n = neutral.nachlauf(roh)
-    assert n["eigenschaften_entfernt"] == len(vorher) and n["texturen_umgeschrieben"] == 95
+    assert n["eigenschaften_entfernt"] == len(vorher) and n["texturen_umgeschrieben"] == 100
     assert neutral.ifc_treffer(roh) == []
     assert all(t.URLReference.startswith(neutral.TEXTUR_URN) for t in roh.by_type("IfcImageTexture"))
     assert eifc.pruefen(roh)["gueltig"]
@@ -435,7 +435,7 @@ def test_nachlauf_entfernt_leeres_pset(k):
         roh.remove(p)
     n = neutral.nachlauf(roh)
     assert n["psets_entfernt"] == 1
-    assert len([p for p in roh.by_type("IfcMaterialProperties") if p.Name == "Pset_X_Material"]) == 112
+    assert len([p for p in roh.by_type("IfcMaterialProperties") if p.Name == "Pset_X_Material"]) == 117
 
 
 def test_nachlauf_entfernt_leeres_typ_pset(k):

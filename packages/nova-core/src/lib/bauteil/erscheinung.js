@@ -11,6 +11,7 @@
 
 import baustoffDatei from "../../../../../harness/harness/bauteilkatalog/daten/baustoffe.json";
 import typenDatei from "../../../../../harness/harness/bauteilkatalog/daten/typen/grundbestand.json";
+import { ROLLEN_KLASSEN } from "./materialZuweisung.js";
 
 /**
  * @typedef {{ schluessel: string, name: string, farbe: string, textur: string|null, werkstoffklasse: string }} Erscheinungsstoff
@@ -90,6 +91,22 @@ export function rahmenBaustoffe() { return klasse(RAHMEN_KLASSEN); }
 
 /** Glass choices. @returns {Erscheinungsstoff[]} */
 export function glasBaustoffe() { return klasse(new Set(["glas"])); }
+
+/**
+ * 115-06: choices of one role of the building model (roof covering, facade, plinth, window frame, dormer front / cheeks / roof) —
+ * the catalogue materials of the classes materialZuweisung.ROLLEN_KLASSEN names for it, in catalogue order. The facade list leaves
+ * out the floor finishes like wandOberflaechen().
+ * @param {string} rolle one of materialZuweisung.MATERIAL_ROLLEN
+ * @returns {Erscheinungsstoff[]} empty for an unknown role
+ */
+export function materialWahl(rolle) {
+  const klassen = ROLLEN_KLASSEN[rolle];
+  if (!klassen) return [];
+  const liste = klasse(new Set(klassen));
+  if (rolle !== "fassade") return liste;
+  const boden = new Set(bodenBelaege().map((b) => b.sicht?.schluessel).filter(Boolean));
+  return liste.filter((s) => !boden.has(s.schluessel));
+}
 
 /**
  * Floor finishes from the type catalogue (`IfcCovering` / `FLOORING`).

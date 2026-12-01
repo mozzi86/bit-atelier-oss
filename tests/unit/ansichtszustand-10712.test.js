@@ -344,7 +344,10 @@ describe("107-12 Task 6 — Plan ohne Ausschnitt byte-gleich (Golden vor 107-12)
   const { faelle } = planModell();
   for (const [name, arg] of Object.entries(faelle)) {
     it(`${name}: planGrafik und DXF wie vor dem Plan`, () => {
-      const g = planGrafik(arg);
+      // 115-10 (D-115-44): elements shown as Abbruch additionally carry the crosses of the x — x — x line (layer "abbruch") — a
+      // deliberate addition on every sheet; the golden guards everything else, so it compares the graphic without that layer
+      const voll = planGrafik(arg);
+      const g = { ...voll, elemente: voll.elemente.filter((e) => e.ebene !== "abbruch") };
       assert.deepEqual(JSON.parse(JSON.stringify(g)), VORHER[name].grafik);
       const text = dxfDatei(grundrissDxfDaten(g, { massstab: arg.massstab || 100, geschoss: "EG", projekt: "Test", modellstand: null })).text;
       assert.equal(text, VORHER[name].dxf);

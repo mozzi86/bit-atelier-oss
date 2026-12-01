@@ -36,7 +36,8 @@ import {
 } from '@core/lib/bauherrProjektion';
 import { kostenJeKg } from '@ava/lib/kostenJeKg';
 import { moeblierungProjektion, vorschlagLesen, vorschlagPruefen } from '@core/lib/bauherrMoeblierung';
-import { moebelById, moebelFuerZone, setzeEigeneTypen, zoneKey } from '@designer/lib/moebel';
+import { moebelById, moebelFuerZone, setzeEigeneTypen, variantenVon, zoneKey } from '@designer/lib/moebel';
+import { elevationOf, geschosseAus } from '@core/lib/bauteil/hoehen.js';
 import { moeblierungUebernehmen } from '../lib/bauherr/moeblierungUebernehmen';
 import { ROLLEN as BETEILIGTEN_ROLLEN } from '@/lib/people/beteiligte';
 import BauherrAnsicht from '../components/bauherr/BauherrAnsicht';
@@ -194,8 +195,12 @@ export default function Bauherrenzugang() {
     setzeEigeneTypen(komplex.moebel_eigene || []); // the project's own furniture types, so their sizes are known
     const namen = new Map((Array.isArray(modell.geschosse) ? modell.geschosse : []).map((/** @type {any} */ g) => [Number(g.level), String(g.name || '')]));
     const raeume = (Array.isArray(modell.customZones) ? modell.customZones : []).map((/** @type {any} */ z) => ({ ...z, id: z._idx }));
+    // work plan 3.3: the sizes of each piece's family (swap bar) and the storey elevation of each room (3D view in the portal;
+    // the studio's room slab on top is added there, moebelSzene.js BODEN_OBERKANTE_M)
+    const gs = geschosseAus(modell);
     return moeblierungProjektion({ raeume, moeblierung: komplex.moeblierung, schluessel: zoneKey, moebelVon: (r) => moebelFuerZone(komplex.moeblierung, r), typ: moebelById,
-      geschossName: (l) => namen.get(l) || (l === 0 ? 'EG' : l < 0 ? `${-l}. UG` : `${l}. OG`) });
+      geschossName: (l) => namen.get(l) || (l === 0 ? 'EG' : l < 0 ? `${-l}. UG` : `${l}. OG`),
+      varianten: variantenVon, bodenHoehe: (r) => elevationOf(Number(r.level) || 0, gs) });
   }, [quellen]);
 
   const rollenLabel = useCallback((/** @type {string} */ id) => BETEILIGTEN_ROLLEN.find((r) => r.id === id)?.label || id, []);
@@ -451,9 +456,10 @@ export default function Bauherrenzugang() {
                                 {!p.ok && p.grund ? ` — ${t(p.grund)}` : ''}
                               </p>
                               <ul className="text-xs">
-                                {p.gueltig.map(([rk, id, x, y, rot]) => {
+                                {p.gueltig.map((a) => {
+                                  const [rk, id, x, y, rot] = a;
                                   const m = p.moebel.find((q) => q.raum === rk && q.id === id);
-                                  return <li key={`${rk}:${id}`}>{m?.name || id}: {x.toFixed(2).replace('.', ',')} / {y.toFixed(2).replace('.', ',')} m, {rot}°</li>;
+                                  return <li key={`${rk}:${id}`}>{m?.name || id}: {x.toFixed(2).replace('.', ',')} / {y.toFixed(2).replace('.', ',')} m, {rot}°{a.length === 6 ? ` · ${t('Größe getauscht')}` : ''}</li>;
                                 })}
                               </ul>
                               <button type="button" className={`rounded-md ${flaecheKnopfLeise} px-2 py-1 text-xs disabled:opacity-50`} disabled={busy || !p.ok}

@@ -24,6 +24,7 @@
 
 import { huellKante } from "./gauben.js";
 import { elevationOf } from "./hoehen.js";
+import { schnittRahmen } from "./schnittRahmen.js"; // 115-08: moved / turned-round section
 
 /**
  * Defaults of a new canopy in m. [ASSUMED] usual single-family-house values, no norm: 1.60 m wide and 1.00 m deep covers a
@@ -156,15 +157,15 @@ export function quaderDreiecke(p8) {
  * the roof faces in the section (dachGeometrie.dachAnsichtImSchnitt) the elevation does not ask on which side of the plane the box
  * lies; way to a decided value: a viewing direction per section.
  * @param {VordachErgebnis|VordachFehler|null|undefined} erg vordachBerechnen
- * @param {"x"|"z"|null|undefined} achse section axis
+ * @param {"x"|"z"|null|undefined|import("./schnittRahmen.js").SchnittRahmen} achse section axis, or the frame of a moved /
+ *   turned-round section (115-08)
  * @returns {Array<{teil: "platte"|"konsole", geschnitten: boolean, s_von_m: number, s_bis_m: number, h_unten_m: number, h_oben_m: number}>}
  *   empty for a failed canopy
  */
 export function vordachImSchnitt(erg, achse) {
   if (!erg || !erg.ok) return [];
-  const B = achse === "z";
-  const s = (/** @type {Pkt3} */ p) => (B ? p.z : p.x);
-  const quer = (/** @type {Pkt3} */ p) => (B ? -p.x : p.z);
+  const R = schnittRahmen(achse);
+  const s = R.s, quer = R.q;
   const kasten = (/** @type {Pkt3[]} */ p8, /** @type {"platte"|"konsole"} */ teil) => {
     const ss = p8.map(s), qs = p8.map(quer), hs = p8.map((p) => p.y);
     return {

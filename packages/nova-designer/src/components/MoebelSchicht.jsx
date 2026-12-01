@@ -22,6 +22,14 @@ import {
   itemRect, itemAusdehnung, bewegungsflaecheRect, moebelById,
 } from "@designer/lib/moebel";
 import { tuerAufschlag } from "@designer/lib/wohnMoebel";
+import { moebelSymbol } from "@designer/lib/moebelSymbol";
+import { MoebelSymbolLinien } from "./MoebelSymbolBild";
+
+/** Does the type have an own plan symbol (115-11)? Custom types and unknown ids keep outline + name. */
+const hatSymbol = (/** @type {string} */ typId) => {
+  const s = moebelSymbol(typId);
+  return !!s && !s.generisch;
+};
 
 // Category colours (Realprojekt template) — moved here verbatim from
 // MoeblierungsPlan.jsx so ONE layer owns the furniture look (75-09 Task 4).
@@ -267,7 +275,10 @@ export default function MoebelSchicht({
                     <rect x={X(r.x)} y={Z(r.y)} width={r.w * SCALE} height={r.h * SCALE}
                       fill="rgba(229,72,77,0.18)" stroke="#e5484d" strokeWidth={strichKollision} strokeDasharray="3 2" rx="1" pointerEvents="none" />
                   )}
-                  {nameSichtbar(r) && (
+                  {/* 115-11: plan symbol of the type (bed, sofa, washbasin …) over the body; a type with an own symbol
+                      shows its name as tooltip only, the plan stays readable */}
+                  <MoebelSymbolLinien item={item} X={X} Z={Z} SCALE={SCALE} />
+                  {hatSymbol(item.typ) ? <title>{typ.name || item.typ}</title> : nameSichtbar(r) && (
                     <text x={X(r.x + r.w / 2)} y={Z(r.y + r.h / 2)} textAnchor="middle" dominantBaseline="central"
                       fontSize={schrift ?? Math.max(5, Math.min(8, SCALE * 0.35))} fill="#334155" pointerEvents="none">
                       {typ.name || item.typ}

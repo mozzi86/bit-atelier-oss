@@ -4,7 +4,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { exposeMaterialFuer, texturKoordinaten, sonnenRichtung, linsenVersatz, EXPOSE_BILD, EXPOSE_QUALITAET, GELAENDE_FERN_M } from "@designer/lib/exposeBild.js";
-import { aussentreppeStufen, exposeSzeneBauen } from "@designer/lib/exposeSzene.js";
+import { aussentreppeStufen, exposeSzeneBauen, exposeGaubeMaterial } from "@designer/lib/exposeSzene.js";
 import { globalesDach } from "@core/lib/bauteil/dachGeometrie.js";
 import { efhModellMitKniestock, efhGeschosseMitKniestock } from "./fixtures/efh-108.js";
 
@@ -19,6 +19,11 @@ describe("W-1118-28 exposeMaterialFuer", () => {
     assert.equal(exposeMaterialFuer({ kind: "croof" }), "ziegel");
     assert.equal(exposeMaterialFuer({ kind: "gaube", teil: "dach" }), "ziegel");
     assert.equal(exposeMaterialFuer({ kind: "gaube", teil: "front" }), "holz");
+    // expose_layer.gaube_material: metal sheet or plaster instead of timber; the dormer roof and window keep theirs
+    assert.equal(exposeMaterialFuer({ kind: "gaube", teil: "front" }, null, exposeGaubeMaterial("blech")), "rinne");
+    assert.equal(exposeMaterialFuer({ kind: "gaube", teil: "front" }, null, exposeGaubeMaterial("putz")), "putz");
+    assert.equal(exposeMaterialFuer({ kind: "gaube", teil: "dach" }, null, exposeGaubeMaterial("blech")), "ziegel");
+    assert.equal(exposeGaubeMaterial(undefined), "holz");
     assert.equal(exposeMaterialFuer({ kind: "gaube", teil: "fenster", layer: "openings" }), "glas");
   });
   it("openings: the transparent part is the pane, the rest the frame", () => {

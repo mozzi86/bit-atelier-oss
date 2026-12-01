@@ -299,12 +299,13 @@ function materialien() {
  * Pure; exported for the unit test.
  * @param {{kind?: string, layer?: string, level?: number, teil?: string}} ud userData of the mesh
  * @param {{transparent?: boolean, opacity?: number}|null} [eigen] the mesh's own material
+ * @param {string} [gaubeMat] material key for dormer front and cheeks (exposeSzene.exposeGaubeMaterial)
  * @returns {string|null} key of materialien().mat
  */
-export function exposeMaterialFuer(ud, eigen = null) {
+export function exposeMaterialFuer(ud, eigen = null, gaubeMat = "holz") {
   const u = ud || {};
   if (u.kind === "vordach") return u.teil === "platte" ? "klarglas" : "stahl";
-  if (u.kind === "gaube") return u.teil === "fenster" ? "glas" : u.teil === "dach" ? "ziegel" : "holz";
+  if (u.kind === "gaube") return u.teil === "fenster" ? "glas" : String(u.teil).startsWith("dach") ? "ziegel" : gaubeMat; // "dach-2": second roof face of a cross gable
   if (u.kind === "globalroof" || u.kind === "croof") return "ziegel";
   if (u.kind === "wallShell" || u.kind === "parapet") return Number(u.level) < 0 ? "sockel" : "putz";
   // a door without a scope is a door in a drawn (inner) wall: white leaf and frame
@@ -378,6 +379,7 @@ function himmelMaterial(sonne, wolken) {
  * @property {Record<string, any>|null} [layer] the model's `expose_layer`
  * @property {any[]} [moebel] furniture with storey and type (exposeMoebel.moebelAufloesen)
  * @property {any[]} [customWalls] drawn walls (a low one gets a timber cap in the picture)
+ * @property {Record<string, any>|null} [materialien] 115-06: the model's material_layer (dormer and roof looks, read before expose_layer)
  * @typedef {{name?: string, pos: number[], ziel: number[], fov_grad?: number, shift?: number, augenhoehe_m?: number, innen?: boolean}} ExposeBlick eye-level view, m;
  *   `innen`: a view from inside (clear glass, neutral light from the room, finer occlusion)
  */
@@ -439,7 +441,7 @@ export async function exposeBildRendern(t3, { breite = EXPOSE_BILD.breite, hoehe
     };
 
     // 2. every studio object: hide helpers, lights, terrain meshes and what exposeSzene draws itself; give meshes the look
-    const bau = daten?.model ? exposeSzeneBauen({ model: daten.model, dach: daten.dach, gs: daten.gs, gauben: daten.gauben || [], envOpenings: daten.envOpenings || [], layer: daten.layer || null, moebel: daten.moebel || [], customWalls: daten.customWalls || [], hoehe: hoeheAn, mat }) : null;
+    const bau = daten?.model ? exposeSzeneBauen({ model: daten.model, dach: daten.dach, gs: daten.gs, gauben: daten.gauben || [], envOpenings: daten.envOpenings || [], layer: daten.layer || null, moebel: daten.moebel || [], customWalls: daten.customWalls || [], hoehe: hoeheAn, mat, materialien: daten.materialien || null }) : null;
     if (bau) zurueck.push(() => bau.frei());
     const geoFertig = new Set();
     const aus = (/** @type {any} */ o) => { if (o.visible) { o.visible = false; zurueck.push(() => { o.visible = true; }); } };
@@ -449,14 +451,16 @@ export async function exposeBildRendern(t3, { breite = EXPOSE_BILD.breite, hoehe
     szene.traverse((/** @type {any} */ o) => {
       const ud = o.userData || {};
       const hilfe = o.isLine || o.isLineSegments || o.isPoints || o.isSprite || o.isLight || o.type === "GridHelper" || o.type === "AxesHelper"
-        || ud.zeigeHilfe || ud.kind === "zone" || ud.kind === "durchbruch" || (bau && bau.ersetzt(ud));
+        || ud.zeigeHilfe || ud.kind === "zone" || ud.kind === "durchbruch" || (bau && bau.ersetzt(ud))
+        // 115-11: the studio's plain furniture bodies (moebelSzene.js) — the picture draws the same pieces with its materials
+        || ud.kind === "moebel";
       if (hilfe) { aus(o); return; }
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
       let sichtbar = true;
       for (let v = o; v; v = v.parent) if (v.visible === false) { sichtbar = false; break; }
       if (!sichtbar) return;
       const eigen = Array.isArray(o.material) ? o.material[0] : o.material;
-      const key = exposeMaterialFuer(ud, eigen);
+      const key = exposeMaterialFuer(ud, eigen, bau?.gaubeTeil?.(ud) || bau?.gaubeMaterial || "holz"); // 115-06: per dormer from the model
       const alt = { material: o.material, cast: o.castShadow, receive: o.receiveShadow, ohneAO: ud.ohneAO };
       zurueck.push(() => { o.material = alt.material; o.castShadow = alt.cast; o.receiveShadow = alt.receive; if (alt.ohneAO === undefined) delete o.userData.ohneAO; else o.userData.ohneAO = alt.ohneAO; });
       if (key) o.material = mat[key];

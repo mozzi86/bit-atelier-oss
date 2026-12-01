@@ -80,3 +80,43 @@ describe("108-13 gaubeBerechnen", () => {
     assert.equal(g.u_bis_m - g.u_von_m, GAUBE_STANDARD.breite_m);
   });
 });
+
+// Cross gable (Zwerchgiebel) on edge 2 (south eave), flush with the facade, 4.00 m wide, eave 2.65 m above the DG floor, main pitch 45°.
+// Hand calculation: roof at the facade line 4.15; y_front (eave of the cross gable) = 2.90 + 2.65 = 5.55; half width 2.00 →
+//   ridge 5.55 + 2.00 · tan 45° = 7.55 (main ridge 9.25 → 1.70 below); eaves meet the main roof at d1 = (5.55 − 4.15) / 1 = 1.40,
+//   the ridge at d2 = (7.55 − 4.15) / 1 = 3.40 behind the facade.
+describe("Zwerchgiebel (typ zwerch)", () => {
+  const z = { _idx: 9, edge: 2, u_von_m: 3.7, u_bis_m: 7.7, typ: /** @type {"zwerch"} */ ("zwerch"), ruecksprung_m: 0, front_hoehe_m: 2.65, fenster: { b: 3.4, h: 2.25, bruestung_m: 0 } };
+  it("ridge 7.55, depth to the ridge end 3.40, plan outline to d1 = 1.40, two roof faces", () => {
+    const e = gaubeBerechnen(z, model, dach, gs);
+    assert.equal(e.ok, true);
+    if (!e.ok) return;
+    assert.equal(e.y_front_m, 5.55);
+    assert.equal(e.y_first_m, 7.55);
+    assert.equal(e.tiefe_m, 3.4);
+    assert.equal(e.masse.abstandFirstVertikal_m, 1.7);
+    assert.deepEqual(e.flaechen.map((f) => f.id), ["front", "wange-1", "wange-2", "dach", "dach-2"]);
+    assert.equal(e.flaechen[0].punkte3d.length, 5); // gable front: pentagon
+    assert.equal(Math.max(...e.flaechen[0].punkte3d.map((p) => p.y)), 7.55);
+    // plan outline: 4.00 wide, 1.40 deep (front line to where the eaves meet the main roof)
+    const tiefeGrundriss = Math.hypot(e.grundriss[3].x - e.grundriss[0].x, e.grundriss[3].z - e.grundriss[0].z);
+    assert.ok(Math.abs(tiefeGrundriss - 1.4) < 1e-6);
+    assert.equal(e.firstLinie?.length, 2);
+    assert.ok(Math.abs(Math.hypot(e.firstLinie[1].x - e.firstLinie[0].x, e.firstLinie[1].z - e.firstLinie[0].z) - 3.4) < 1e-6);
+    // both roof faces are plane: eave points at 5.55, ridge points at 7.55
+    for (const f of e.flaechen.slice(3)) assert.deepEqual(f.punkte3d.map((p) => p.y), [5.55, 7.55, 7.55, 5.55]);
+    // window 3.40 wide, top 5.15: the gable slope above its corner is at 5.55 + 0.30 = 5.85 → no lintel warning
+    assert.equal(e.warnungen.some((w) => w.code === "fenster_sturz"), false);
+    assert.equal(gaubenDreiecke(e).length % 9, 0);
+  });
+  it("too wide: the cross ridge would reach the main ridge → refused with grund first", () => {
+    const e = gaubeBerechnen({ ...z, u_von_m: 0.5, u_bis_m: 10.9 }, model, dach, gs);
+    assert.equal(e.ok, false);
+    assert.equal(/** @type {any} */ (e).grund, "first");
+  });
+  it("less than 0.50 m below the main ridge: warning first_abstand, still valid", () => {
+    const e = gaubeBerechnen({ ...z, u_von_m: 2.4, u_bis_m: 9.0 }, model, dach, gs); // half width 3.30 → ridge 8.85, 0.40 below 9.25
+    assert.equal(e.ok, true);
+    if (e.ok) assert.equal(e.warnungen.some((w) => w.code === "first_abstand"), true);
+  });
+});

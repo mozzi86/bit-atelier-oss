@@ -210,10 +210,135 @@ export const WOHN_GRUPPE = {
   ],
 };
 
-// Flacher Index typId → Typ (einmalig aufgebaut). Enthält Katalog UND Wohn-Gruppe (75-09),
-// damit moebelById/itemRect/alle Renderer die Wohn-Typen kennen; MOEBEL_KATALOG bleibt
-// unangetastet (Bestandstest).
-const BY_ID = new Map([...MOEBEL_KATALOG, WOHN_GRUPPE].flatMap((g) => g.typen.map((t) => [t.id, t])));
+// ---- Living catalogue by room (115-11, D-115-45/46, W-1118-10) ------------------------------------------
+// User finding 15.11.2026: the catalogue of the interior tab offered ~15 office/sanitary objects and nothing for a home;
+// in a real single-family project 24 own types had to be made (W-1118-10). WOHN_ERGAENZUNG ADDS the missing types
+// (flat, additive): MOEBEL_KATALOG stays 5 groups / 15 types and WOHN_GRUPPE 16 types (both pinned by tests), every
+// stored type id keeps resolving. This file stays the ONE furniture catalogue (phase 59 names moebel.js as the seed of
+// its object library; that library is not built yet) — MOEBEL_RAEUME is only a VIEW of it grouped by room.
+//
+// Dimensions in METRES, b = width along the user side, t = depth. [ASSUMED] usual guide sizes oriented on the
+// "Stellflächen" of DIN 18011 (living rooms) and DIN 18022 (kitchen, bath, WC) — both standards are withdrawn but still
+// the common planning basis — and on usual trade sizes; no manufacturer data. Way to proven values: the product sheet of
+// the chosen object / the detailed design. Heights and 3D bodies come from exposeMoebel.js (type id / name).
+/**
+ * Living, kitchen, bath and utility types added in plan 115-11 (flat list; shape of a type as in MOEBEL_KATALOG).
+ * Dimensions in METRES [ASSUMED guide sizes, see above].
+ * @type {Array<{id: string, name: string, b: number, t: number, kategorie: string, benutzerseite: boolean}>}
+ */
+export const WOHN_ERGAENZUNG = [
+  // living room: sofa depth 0,90 as the 3-seater of Blatt 07; corner sofa 2,60 × 2,00 is the bounding box of the L
+  { id: "sofa_2", name: "Sofa 2-Sitzer", b: 1.6, t: 0.9, kategorie: "furn", benutzerseite: true },
+  { id: "ecksofa", name: "Ecksofa", b: 2.6, t: 2.0, kategorie: "furn", benutzerseite: true },
+  { id: "sessel", name: "Sessel", b: 0.9, t: 0.85, kategorie: "furn", benutzerseite: false },
+  { id: "tv_lowboard", name: "TV-Lowboard", b: 1.8, t: 0.45, kategorie: "furn", benutzerseite: false },
+  { id: "wohnregal", name: "Wohnregal", b: 0.8, t: 0.35, kategorie: "furn", benutzerseite: false },
+  // tiled stove: body 1,00 × 0,80 [ASSUMED small "Grundofen"; the stove maker sizes it from the heat demand]
+  { id: "kachelofen", name: "Kachelofen", b: 1.0, t: 0.8, kategorie: "furn", benutzerseite: false },
+  // dining WITH chairs: the footprint includes the chairs (0,45 m strip per long side); table as esstisch_4/_6
+  { id: "essgruppe_4", name: "Essgruppe 4 Personen", b: 1.2, t: 1.7, kategorie: "desk", benutzerseite: false },
+  { id: "essgruppe_6", name: "Essgruppe 6 Personen", b: 1.8, t: 1.8, kategorie: "desk", benutzerseite: false },
+  // bedroom: mattress widths 1,00 / 1,60 / 2,00 × 2,00 (0,90 and 1,80 exist in WOHN_GRUPPE)
+  { id: "einzelbett_100", name: "Einzelbett 100", b: 1.0, t: 2.0, kategorie: "furn", benutzerseite: false },
+  { id: "doppelbett_160", name: "Doppelbett 160", b: 1.6, t: 2.0, kategorie: "furn", benutzerseite: false },
+  { id: "doppelbett_200", name: "Doppelbett 200", b: 2.0, t: 2.0, kategorie: "furn", benutzerseite: false },
+  // kitchen: carcass grid 0,60 m, depth 0,60 m (DIN 18022 Stellflächen: 0,60 deep)
+  { id: "kuechenzeile_240", name: "Küchenzeile 2,40 m", b: 2.4, t: 0.6, kategorie: "furn", benutzerseite: true },
+  { id: "unterschrank_60", name: "Unterschrank 60", b: 0.6, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "arbeitsflaeche_90", name: "Arbeitsfläche 90", b: 0.9, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "arbeitsflaeche_120", name: "Arbeitsfläche 120", b: 1.2, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "spuele_60", name: "Spüle 60", b: 0.6, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "spuele_100", name: "Spüle 100 mit Abtropf", b: 1.0, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "kochfeld_60", name: "Kochfeld / Herd 60", b: 0.6, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "kochfeld_80", name: "Kochfeld / Herd 80", b: 0.8, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "hochschrank_60", name: "Hochschrank 60", b: 0.6, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "kuehlschrank_hoch", name: "Kühlschrank hoch", b: 0.6, t: 0.65, kategorie: "furn", benutzerseite: false },
+  { id: "kuecheninsel", name: "Kücheninsel", b: 2.0, t: 1.0, kategorie: "furn", benutzerseite: false },
+  // bathroom: washbasin 60 exists ("waschtisch"); 80/100 single and 140 double (DIN 18022: double basin 1,40);
+  // tub 1,70 × 0,75 / 1,80 × 0,80; shower trays 0,80 … 1,00 square; floor-level shower 1,20 × 0,90
+  { id: "waschtisch_80", name: "Waschtisch 80", b: 0.8, t: 0.55, kategorie: "sanitaer", benutzerseite: true },
+  { id: "waschtisch_100", name: "Waschtisch 100", b: 1.0, t: 0.55, kategorie: "sanitaer", benutzerseite: true },
+  { id: "doppelwaschtisch", name: "Doppelwaschtisch 140", b: 1.4, t: 0.55, kategorie: "sanitaer", benutzerseite: true },
+  { id: "badewanne", name: "Badewanne 170", b: 1.7, t: 0.75, kategorie: "sanitaer", benutzerseite: false },
+  { id: "badewanne_180", name: "Badewanne 180", b: 1.8, t: 0.8, kategorie: "sanitaer", benutzerseite: false },
+  { id: "dusche_80", name: "Dusche 80 × 80", b: 0.8, t: 0.8, kategorie: "sanitaer", benutzerseite: false },
+  { id: "dusche_90", name: "Dusche 90 × 90", b: 0.9, t: 0.9, kategorie: "sanitaer", benutzerseite: false },
+  { id: "dusche_100", name: "Dusche 100 × 100", b: 1.0, t: 1.0, kategorie: "sanitaer", benutzerseite: false },
+  { id: "dusche_120", name: "Dusche bodengleich 120 × 90", b: 1.2, t: 0.9, kategorie: "sanitaer", benutzerseite: false },
+  { id: "ausgussbecken", name: "Ausgussbecken", b: 0.5, t: 0.4, kategorie: "sanitaer", benutzerseite: true },
+  // utility room and building services: appliance housing 0,60 × 0,60; hot-water tank 300 l about Ø 0,65, buffer tank
+  // 800 l about Ø 0,80 (with insulation); heat-pump indoor unit 0,60 × 0,60; ceiling clothes line 2,00 × 0,60
+  { id: "waschmaschine", name: "Waschmaschine", b: 0.6, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "trockner", name: "Trockner", b: 0.6, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "waescheleine_decke", name: "Wäscheleine (Decke)", b: 2.0, t: 0.6, kategorie: "furn", benutzerseite: false },
+  { id: "warmwasserspeicher", name: "Warmwasserspeicher 300 l", b: 0.65, t: 0.65, kategorie: "furn", benutzerseite: true },
+  { id: "pufferspeicher", name: "Pufferspeicher 800 l", b: 0.8, t: 0.8, kategorie: "furn", benutzerseite: true },
+  { id: "waermepumpe_innen", name: "Wärmepumpe Inneneinheit", b: 0.6, t: 0.6, kategorie: "furn", benutzerseite: true },
+];
+
+/**
+ * The catalogue grouped by room (115-11): group title → type ids in display order. Every id of MOEBEL_KATALOG,
+ * WOHN_GRUPPE (without its two doors — in the building model doors are components, not furniture) and WOHN_ERGAENZUNG
+ * appears exactly once (tests/unit/moebelKatalog-11511.test.js).
+ * @type {Array<{gruppe: string, ids: string[]}>}
+ */
+export const MOEBEL_RAEUME = [
+  { gruppe: "Wohnzimmer", ids: ["sofa_2", "sofa_3", "ecksofa", "sessel", "couchtisch", "tv_lowboard", "wohnregal", "kachelofen"] },
+  { gruppe: "Essplatz", ids: ["essgruppe_4", "essgruppe_6", "esstisch_4", "esstisch_6"] },
+  {
+    gruppe: "Schlafzimmer",
+    ids: ["einzelbett", "einzelbett_100", "doppelbett_160", "doppelbett", "doppelbett_200", "nachttisch",
+      "schrank_100", "schrank_150", "schrank_200", "schrank_250", "schrank_300"],
+  },
+  {
+    gruppe: "Küche",
+    ids: ["kuechenzeile", "kuechenzeile_240", "kuechenzeile_300", "unterschrank_60", "arbeitsflaeche_90", "arbeitsflaeche_120",
+      "spuele_60", "spuele_100", "kochfeld_60", "kochfeld_80", "hochschrank_60", "kuehlschrank", "kuehlschrank_hoch", "kuecheninsel"],
+  },
+  {
+    gruppe: "Bad",
+    ids: ["waschtisch", "waschtisch_80", "waschtisch_100", "doppelwaschtisch", "wc_becken", "dusche_80", "dusche_90", "dusche_100",
+      "dusche_120", "badewanne", "badewanne_180", "urinal"],
+  },
+  {
+    gruppe: "Hauswirtschaft / Technik",
+    ids: ["waschmaschine", "trockner", "waescheleine_decke", "ausgussbecken", "warmwasserspeicher", "pufferspeicher", "waermepumpe_innen"],
+  },
+  { gruppe: "Arbeitszimmer", ids: ["schreibtisch_kind", "schreibtisch", "doppeltisch", "buerostuhl", "rollcontainer"] },
+  { gruppe: "Büro", ids: ["besprechungstisch", "stuhl", "tisch", "aktenschrank", "regal", "garderobe"] },
+];
+
+/**
+ * Size variants (115-11): types of one family are the same object in different sizes, so a placed piece can be swapped
+ * for another size of the same object (varianteTauschen) — e.g. the washbasin 60 for the 100 a project needs. Ids in
+ * ascending size. The later client furniture stage (W-1118-22) swaps and resizes through these families only.
+ * @type {Array<{familie: string, name: string, ids: string[]}>}
+ */
+export const MOEBEL_VARIANTEN = [
+  { familie: "waschtisch", name: "Waschtisch", ids: ["waschtisch", "waschtisch_80", "waschtisch_100", "doppelwaschtisch"] },
+  { familie: "dusche", name: "Dusche", ids: ["dusche_80", "dusche_90", "dusche_100", "dusche_120"] },
+  { familie: "badewanne", name: "Badewanne", ids: ["badewanne", "badewanne_180"] },
+  { familie: "einzelbett", name: "Einzelbett", ids: ["einzelbett", "einzelbett_100"] },
+  { familie: "doppelbett", name: "Doppelbett", ids: ["doppelbett_160", "doppelbett", "doppelbett_200"] },
+  { familie: "kleiderschrank", name: "Kleiderschrank", ids: ["schrank_100", "schrank_150", "schrank_200", "schrank_250", "schrank_300"] },
+  { familie: "sofa", name: "Sofa", ids: ["sofa_2", "sofa_3"] },
+  { familie: "esstisch", name: "Esstisch", ids: ["esstisch_4", "esstisch_6"] },
+  { familie: "essgruppe", name: "Essgruppe", ids: ["essgruppe_4", "essgruppe_6"] },
+  { familie: "kuechenzeile", name: "Küchenzeile", ids: ["kuechenzeile", "kuechenzeile_240", "kuechenzeile_300"] },
+  { familie: "arbeitsflaeche", name: "Arbeitsfläche", ids: ["unterschrank_60", "arbeitsflaeche_90", "arbeitsflaeche_120"] },
+  { familie: "spuele", name: "Spüle", ids: ["spuele_60", "spuele_100"] },
+  { familie: "kochfeld", name: "Kochfeld", ids: ["kochfeld_60", "kochfeld_80"] },
+  { familie: "schreibtisch", name: "Schreibtisch", ids: ["schreibtisch_kind", "schreibtisch"] },
+];
+
+// Flacher Index typId → Typ (einmalig aufgebaut). Enthält Katalog, Wohn-Gruppe (75-09) UND die Wohn-Ergänzung (115-11),
+// damit moebelById/itemRect/alle Renderer alle Typen kennen; MOEBEL_KATALOG bleibt unangetastet (Bestandstest).
+/** @type {Map<string, any>} */
+const BY_ID = new Map();
+[...MOEBEL_KATALOG, WOHN_GRUPPE].forEach((g) => g.typen.forEach((t) => BY_ID.set(t.id, t)));
+WOHN_ERGAENZUNG.forEach((t) => BY_ID.set(t.id, t));
+/** type id → family of MOEBEL_VARIANTEN */
+const FAMILIE_VON = new Map(MOEBEL_VARIANTEN.flatMap((f) => f.ids.map((id) => [id, f])));
 
 // ---- Eigene Möbeltypen (Phase 43, MOEBEL-04) --------------------------------------------
 // Register statt Signatur-Änderung: die App arbeitet auf EINEM aktiven Projekt (wie der
@@ -248,6 +373,105 @@ export const moebelById = (id) => BY_ID.get(id) || EIGENE.get(id) || null;
 export function katalogMitEigenen(eigene) {
   const liste = eigene || eigeneTypen();
   return liste.length ? [...MOEBEL_KATALOG, { gruppe: EIGENE_GRUPPE, typen: liste }] : MOEBEL_KATALOG;
+}
+
+/**
+ * The catalogue grouped by room (115-11): Wohnzimmer … Büro, plus the group „Eigene" when the project has custom types.
+ * Same group shape as MOEBEL_KATALOG ({gruppe, typen}), so KatalogPanel and every host take it unchanged.
+ * @param {Array<object>|null} [eigene] explicit custom types; default = the register (setzeEigeneTypen)
+ * @returns {Array<{gruppe: string, typen: Array<any>}>}
+ */
+export function raumKatalog(eigene) {
+  const liste = eigene || eigeneTypen();
+  const gruppen = MOEBEL_RAEUME.map((g) => ({ gruppe: g.gruppe, typen: g.ids.map((id) => BY_ID.get(id)).filter(Boolean) }));
+  return liste.length ? [...gruppen, { gruppe: EIGENE_GRUPPE, typen: liste }] : gruppen;
+}
+
+/**
+ * Every built-in type (office, living group incl. doors, 115-11 additions) plus the custom types — the type list for
+ * consumers that resolve stored items by id outside the register (3D bodies, exposé picture).
+ * @param {Array<object>|null} [eigene] custom types (complexData.moebel_eigene); default = the register
+ * @returns {Array<any>}
+ */
+export function alleKatalogTypen(eigene) {
+  return [...BY_ID.values(), ...(eigene || eigeneTypen())];
+}
+
+/**
+ * Room group of the catalogue that fits a room name ("Bad EG" → "Bad"), to show the matching group first. Plain keyword
+ * match on the lower-cased name [ASSUMED: German room names as the room programme writes them]; no match ⇒ null.
+ * @param {string|null|undefined} raumName name of the room/zone
+ * @returns {string|null} a `gruppe` of MOEBEL_RAEUME or null
+ */
+export function raumGruppeFuerName(raumName) {
+  const n = String(raumName || "").toLowerCase();
+  if (!n) return null;
+  /** @type {Array<[RegExp, string]>} */
+  const regeln = [
+    [/hwr|hauswirtschaft|technik|heiz|wasch(k|r)/, "Hauswirtschaft / Technik"],
+    [/bad|dusch|wc|sanit/, "Bad"],
+    [/küche|kueche|koch/, "Küche"],
+    [/schlaf|kind|gäste|gaeste|eltern|ankleide/, "Schlafzimmer"],
+    [/(^|[^a-zäöüß])ess/, "Essplatz"], // word start only ("Esszimmer", "Wohnen/Essen"), not "Fitness"
+    [/arbeit|homeoffice|studio/, "Arbeitszimmer"],
+    [/büro|buero|besprech|empfang|archiv/, "Büro"],
+    [/wohn/, "Wohnzimmer"],
+  ];
+  return regeln.find(([re]) => re.test(n))?.[1] || null;
+}
+
+/**
+ * Catalogue with the group that fits the room first (the rest keeps its order). No match ⇒ the catalogue unchanged.
+ * @param {Array<{gruppe: string, typen: Array<any>}>} katalog
+ * @param {string|null|undefined} raumName
+ * @returns {Array<{gruppe: string, typen: Array<any>}>}
+ */
+export function katalogFuerRaum(katalog, raumName) {
+  const g = raumGruppeFuerName(raumName);
+  const i = g ? (katalog || []).findIndex((k) => k.gruppe === g) : -1;
+  return i > 0 ? [katalog[i], ...katalog.slice(0, i), ...katalog.slice(i + 1)] : katalog;
+}
+
+/**
+ * Dimensions of a type as German text, width × depth in METRES with decimal comma and two places ("1,60 × 2,00 m").
+ * @param {{b: number, t: number}|null|undefined} typ catalogue type (b/t in metres)
+ * @returns {string} "" for a missing type
+ */
+export function moebelMasseText(typ) {
+  if (!typ || !Number.isFinite(typ.b) || !Number.isFinite(typ.t)) return "";
+  const z = (/** @type {number} */ v) => v.toFixed(2).replace(".", ",");
+  return `${z(typ.b)} × ${z(typ.t)} m`;
+}
+
+/**
+ * Size variants of a type: all types of its family (MOEBEL_VARIANTEN) in ascending size, the type itself included.
+ * A type without a family (custom type, door, single object) has no variants.
+ * @param {string|null|undefined} typId
+ * @returns {Array<any>} [] when the type has no family
+ */
+export function variantenVon(typId) {
+  const f = typId ? FAMILIE_VON.get(typId) : null;
+  return f ? f.ids.map((id) => BY_ID.get(id)).filter(Boolean) : [];
+}
+
+/**
+ * Swaps a placed piece for another size of the same object (115-11; used by the interior plan and, later, by the client
+ * furniture stage W-1118-22). Keeps id, rotation and every other field; the BACK edge stays where it was (the piece
+ * stands at its wall), the width grows or shrinks evenly about the centre. Item frame as exposeMoebel.moebelPunkt: at
+ * rot 0 the front is +y, each 90° turns (x, y) → (−y, x).
+ * @param {{id: string, typ: string, x: number, y: number, rot?: number}} item placed piece (centre in metres)
+ * @param {string} neuerTyp id of the wanted size; must be in the same family
+ * @returns {object|null} the new item (centre in metres, rounded to 1 mm), or null when the type is not a variant
+ */
+export function varianteTauschen(item, neuerTyp) {
+  const alt = moebelById(item?.typ), neu = BY_ID.get(neuerTyp);
+  if (!alt || !neu || FAMILIE_VON.get(item.typ) == null || FAMILIE_VON.get(item.typ) !== FAMILIE_VON.get(neuerTyp)) return null;
+  // back edge fixed: the centre moves towards the front by half the depth difference (item frame, then turned)
+  let dx = 0, dy = (neu.t - alt.t) / 2;
+  const viertel = ((Math.round((Number(item.rot) || 0) / 90) % 4) + 4) % 4;
+  for (let k = 0; k < viertel; k += 1) [dx, dy] = [-dy, dx];
+  const mm = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
+  return { ...item, typ: neu.id, x: mm(Number(item.x) + dx), y: mm(Number(item.y) + dy) };
 }
 
 const slug = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")

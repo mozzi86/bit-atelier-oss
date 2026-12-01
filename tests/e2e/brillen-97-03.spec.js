@@ -6,6 +6,7 @@ import { test, expect } from "./fixtures/base.js";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 // 115-05c (D-115-12): model changes are a draft until "Speichern"
 import { speichernUndWarten } from "./fixtures/entwurf.js";
+import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
 import { PDFDocument } from "pdf-lib";
 import fs from "node:fs";
 
@@ -72,7 +73,7 @@ test("97-03 Brillen-Leiste: Sicht je Status, ohne Status bleibt, Wahl bleibt", a
     // 97-09: the floor plan PDF is a vector sheet at TRUE scale (A3 at 1:100 for this house),
     // the lens "1:50" differs from the chosen 1:100 → rule 7 note in the hint line.
     await page.getByRole("button", { name: "Mappe ein-/ausblenden" }).click();
-    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Aktuellen Plan als PDF" }).click()]);
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), ausgabeUeberVorschau(page, page.getByRole("button", { name: "Aktuellen Plan als PDF" }))]);
     expect(dl.suggestedFilename()).toMatch(/_1-100\.pdf$/);
     const pdf = await PDFDocument.load(fs.readFileSync(await dl.path()));
     if (process.env.BRILLEN_PDF) fs.copyFileSync(await dl.path(), process.env.BRILLEN_PDF);

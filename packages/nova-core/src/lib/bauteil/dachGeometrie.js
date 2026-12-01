@@ -37,6 +37,7 @@
 import { dachFirsthoehe_m, dachNeigung_grad, DECKEN_STANDARD } from "./hoehen.js";
 import { dachRahmen, umrissBereinigt as bereinigt } from "./dachRahmen.js";
 import { globaleTraufhoehe_m } from "./ebenen.js";
+import { schnittRahmen } from "./schnittRahmen.js"; // 115-08: moved / turned-round section
 
 /** Roof forms the library computes (plane faces only). */
 export const DACHFORMEN = Object.freeze(["flach", "sattel", "walm", "pult"]);
@@ -380,18 +381,20 @@ export function schnittAchseQuerZumFirst(dach) {
  * the section plane, s = position along the section line (x for axis "x", z for axis "z"), h = height. Faces seen edge-on (a
  * section across the ridge: the face collapses to its own cut line) are left out — there the cut roof plate is the picture.
  * @param {DachErgebnis|DachFehler|null|undefined} dach dachBerechnen / globalesDach
- * @param {"x"|"z"|null|undefined} achse section axis as in dachSchnittLinie
+ * @param {"x"|"z"|null|undefined|import("./schnittRahmen.js").SchnittRahmen} achse section axis as in dachSchnittLinie, or the frame of a
+ *   moved / turned-round section (115-08: s follows the view direction; like before, faces are not tested for the side of the plane)
  * @returns {Array<Array<{s_m: number, h_m: number}>>} one closed outline per visible face (m); empty for no roof / a flat roof
  */
 export function dachAnsichtImSchnitt(dach, achse) {
   if (!dach || !dach.ok || dach.form === "flach") return [];
+  const R = schnittRahmen(achse);
   /** @type {Array<Array<{s_m: number, h_m: number}>>} */
   const aus = [];
   /** @type {Set<string>} */
   const gesehen = new Set();
   for (const fl of dach.flaechen) {
     if (fl.art !== "dachflaeche" && fl.art !== "walm") continue;
-    const ring = fl.punkte3d.map((q) => ({ s_m: achse === "z" ? q.z : q.x, h_m: q.y }));
+    const ring = fl.punkte3d.map((q) => ({ s_m: R.s(q), h_m: q.y }));
     let flaeche2 = 0;
     for (let i = 0; i < ring.length; i += 1) { const u = ring[i], w = ring[(i + 1) % ring.length]; flaeche2 += u.s_m * w.h_m - w.s_m * u.h_m; }
     if (Math.abs(flaeche2) / 2 <= 1e-6) continue;
@@ -519,6 +522,21 @@ export function dachSchnittLinie(dach, achse, lage_m = 0, opt = {}) {
     punkte.push(p);
   }
   return { punkte, traufe_m: dach.traufhoehe_m, first_m: dach.traufhoehe_m + dach.anstieg_m };
+}
+
+/**
+ * 115-08 (W-1115-08): dachSchnittLinie in a section frame — the line at the frame's stored position; a turned-round view mirrors s
+ * (s → −s, points again in rising s). The standard frame gives exactly dachSchnittLinie(dach, achse, 0, opt).
+ * @param {DachErgebnis|DachFehler|null|undefined} dach
+ * @param {"x"|"z"|null|undefined|import("./schnittRahmen.js").SchnittRahmen} rahmen axis or frame
+ * @param {{dicke_m?: number}} [opt] as dachSchnittLinie
+ * @returns {ReturnType<typeof dachSchnittLinie>}
+ */
+export function dachSchnittLinieImRahmen(dach, rahmen, opt = {}) {
+  const R = schnittRahmen(rahmen);
+  const l = dachSchnittLinie(dach, R.achse, R.lage_m, opt);
+  if (!l || !R.umgekehrt) return l;
+  return { ...l, punkte: l.punkte.map((p) => ({ s_m: -p.s_m, h_m: p.h_m })).reverse() };
 }
 
 /**
