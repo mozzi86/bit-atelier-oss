@@ -123,10 +123,11 @@ export function juengsteJeStufe(records) {
  * Rows of all six stages.
  * @param {{records?: KostenStandRecord[], obergrenze?: number|null,
  *   live?: {kostenschaetzung?: number|null, kostenberechnung?: number|null, kostenvoranschlag?: number|null,
- *     kostenanschlag?: number|null, kostenfeststellung?: number|null}}} p live values in euros net
+ *     kostenanschlag?: number|null, kostenfeststellung?: number|null}, quellen?: Record<string, string>}} p live values in euros net;
+ *   quellen = source text of a live value when the caller derived it differently (Musterhaus 07.12.2026: "Kostenvoranschlag" = LV + reserve)
  * @returns {StufenZeile[]}
  */
-export function kostenstaendeZusammenstellen({ records = [], obergrenze = null, live = {} }) {
+export function kostenstaendeZusammenstellen({ records = [], obergrenze = null, live = {}, quellen = {} }) {
   const juengste = juengsteJeStufe(records);
   /** @type {Record<string, string>} */
   const liveQuelle = {
@@ -135,6 +136,7 @@ export function kostenstaendeZusammenstellen({ records = [], obergrenze = null, 
     kostenvoranschlag: 'Bepreistes LV (Σ Menge × Schätzpreis)',
     kostenanschlag: 'Vergabe + offener LV-Anschlag',
     kostenfeststellung: 'Abgerechnet + genehmigte Nachträge',
+    ...(quellen || {}),
   };
   /** @type {StufenZeile[]} */
   const zeilen = [];

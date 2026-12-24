@@ -271,6 +271,13 @@ export default function SpeicherStatus({ hinweisZiel = null }) {
     }
   };
 
+  // The state in words: shown from 1920 px, read out at every width, first line of the tooltip.
+  const zustand = fehler
+    ? t('nicht gespeichert')
+    : gespeichert
+      ? `${t('gespeichert')} · ${vorWieLange(gespeichert, t)}`
+      : t('bereit');
+
   return (
     <>
       <div className="flex items-center gap-2 text-xs shrink-0">
@@ -282,6 +289,9 @@ export default function SpeicherStatus({ hinweisZiel = null }) {
           }
           title={
             [
+              // first line: the state in words with the time of the last write — below 1920 px only the icon shows it,
+              // and "bereit" and "gespeichert" share the check mark
+              zustand,
               stand
                 ? (stand.gesamt == null
                   ? `${t('Belegt')}: ${mb(stand.benutzt)}`
@@ -299,19 +309,14 @@ export default function SpeicherStatus({ hinweisZiel = null }) {
           }
         >
           {fehler ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : <Check className="w-3.5 h-3.5 shrink-0" />}
-          {/* Words from xl on; below that the icon (and the red strip on a failed
-              write) carries the state, the words stay for screen readers. The
-              header has no room for them next to five buttons at 1024 px. */}
-          <span className="sr-only xl:not-sr-only xl:whitespace-nowrap">
-            {fehler
-              ? t('nicht gespeichert')
-              : gespeichert
-                ? `${t('gespeichert')} · ${vorWieLange(gespeichert, t)}`
-                : t('bereit')}
-          </span>
+          {/* Words from 1920 px on (fill level from 2200 px); below that the icon
+              (and the red strip on a failed write) carries the state, the words
+              stay for screen readers and, with the fill level, in the tooltip. The
+              header has no room for them next to the other controls. */}
+          <span className="sr-only min-[1920px]:not-sr-only min-[1920px]:whitespace-nowrap">{zustand}</span>
         </span>
         {stand && (
-          <span className="text-slate-400 dark:text-slate-500 hidden 2xl:inline whitespace-nowrap">
+          <span className="text-slate-400 dark:text-slate-500 hidden min-[2200px]:inline whitespace-nowrap">
             {stand.gesamt == null ? mb(stand.benutzt) : `${mb(stand.benutzt)} / ${mb(stand.gesamt)}`}
           </span>
         )}

@@ -12,6 +12,8 @@
 // Referenzprojekt (anonymisiert; kg_zuordnung.json bzw. positionen.json) — keine
 // erfundenen Codes.
 
+import { BAUPREISINDEX_REIHEN } from './baupreisindex-daten.js';
+
 export const KATALOG_ENTITAETEN = [
   'Din276Katalog',
   'KgRegel',
@@ -189,31 +191,10 @@ const baustoffKonvention = [
 ];
 
 // --- 9. Preisindexreihe — PUNKTE, keine Konstante -------------------------
-// **[ASSUMED]** Die Werte sind in dieser Session NICHT gegen destatis geprüft
-// (RESEARCH A6). Sie sind deshalb eine EDITIERBARE REIHE und nie eine Konstante
-// im Code: der Faktor wird immer aus zwei Punkten GERECHNET (wert(bis)/wert(von)).
-// Die Prognose ab 2026-06 ist ausdrücklich Annahme (+5 % p. a.).
-const preisindexreihe = [
-  buero({
-    reihe: 'destatis Baupreisindex Wohngebäude (Neubau)',
-    basis: '2021=100',
-    quelle: 'destatis Fachserie 17 Reihe 4 — [ASSUMED], nicht gegen destatis geprüft',
-    assumed: true,
-    assumed_hinweis:
-      '[ASSUMED] Indexwerte in dieser Session NICHT verifiziert. Als Preisstand sichtbar ausweisen, nie still hochrechnen. Punkte ab 2026-06 sind Prognose (+5 % p. a.).',
-    punkte: [
-      { periode: '2020-11', wert: 95.0, prognose: false },
-      { periode: '2021-11', wert: 100.0, prognose: false },
-      { periode: '2022-11', wert: 116.0, prognose: false },
-      { periode: '2023-11', wert: 125.0, prognose: false },
-      { periode: '2024-11', wert: 131.0, prognose: false },
-      { periode: '2025-11', wert: 137.0, prognose: false },
-      { periode: '2026-05', wert: 141.0, prognose: false },
-      { periode: '2027-06', wert: 150.0, prognose: true },
-      { periode: '2028-06', wert: 157.5, prognose: true },
-    ],
-  }),
-];
+// Since 23.12.2026 the official Destatis series (three building kinds, 02/2021–08/2026) with annual rates per scenario; source,
+// retrieval date and licence are in baupreisindex-daten.js. The factor is always CALCULATED from two points (wert(bis)/wert(von)),
+// forecast points are calculated from the rates (src/lib/baupreisindex.js). Copies, so nobody edits the shipped constant.
+const preisindexreihe = structuredClone(BAUPREISINDEX_REIHEN);
 
 // --- 10. PreisRangfolge — 9 Preisarten mit Default-Rang ------------------
 // HÖHERER `rang` = stärkere Aussage (Phase 33 / W4). Die Reihenfolge ist

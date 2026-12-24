@@ -39,6 +39,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# chunk manifests beside the build folders (scripts/vite-schlank.mjs)
+/dist*.manifest.json
 *.local
 
 # Playwright

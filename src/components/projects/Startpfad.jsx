@@ -50,7 +50,8 @@ const SCHRITTE = [
   {
     id: "ausschreiben",
     titel: "Ausschreiben",
-    text: "Mengen aus dem Modell, Leistungsverzeichnis, Preisspiegel.",
+    // Soft hyphen: on a tablet the card is narrower than the word (about 118 px of text width).
+    text: "Mengen aus dem Modell, Leistungs\u00ADverzeichnis, Preisspiegel.",
     ziel: createPageUrl("AVA"),
     icon: FileSpreadsheet,
     farbe: "text-amber-600 bg-amber-50",
@@ -85,7 +86,7 @@ export default function Startpfad({ project }) {
                     {s.titel}
                     <ArrowRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity" />
                   </span>
-                  <span className="text-sm text-slate-600">{s.text}</span>
+                  <span className="text-sm text-muted-foreground break-words">{s.text}</span>
                 </CardContent>
               </Card>
             </Link>

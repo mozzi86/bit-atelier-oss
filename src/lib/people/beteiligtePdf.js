@@ -85,5 +85,6 @@ export async function beteiligtePdf(rows, projekt, { jetzt = new Date() } = {}) 
     pdf.text(`Projektbeteiligtenliste · Stand ${stand} · Seite ${i} / ${n}`, QUER.links, QUER.h - 7);
     pdf.setTextColor(0);
   }
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname: `Projektbeteiligte_${safeName(projekt?.name) || "Projekt"}_${jetzt.toISOString().slice(0, 10)}.pdf` };
 }

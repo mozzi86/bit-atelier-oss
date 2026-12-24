@@ -14,7 +14,7 @@
 
 import React from "react";
 import { toast } from "sonner";
-import { Building2 } from "lucide-react";
+
 import { useI18n } from "@core/lib/i18n";
 import { useBriefkopf } from "@core/lib/useBriefkopf";
 import { useBestaetigung } from "@core/lib/useBestaetigung";
@@ -112,7 +112,7 @@ export default function BriefkopfFormular() {
         <p className="mb-2 text-xs font-medium text-slate-400">{t("Vorschau")}</p>
         <div className="flex items-center gap-2">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary">
-            <Building2 className="h-5 w-5 text-primary-foreground" aria-hidden="true" />
+            <img src={import.meta.env.BASE_URL+"icons/icon-192.png"} width="36" height="36" alt="BIT-Atelier" />
           </div>
           <div className="min-w-0">
             <div className="max-w-[360px] truncate font-bold leading-tight text-slate-800 dark:text-slate-100">{form.office || t("Architekturbüro")}</div>

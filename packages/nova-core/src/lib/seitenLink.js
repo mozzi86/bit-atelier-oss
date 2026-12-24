@@ -142,3 +142,18 @@ export function seitenUrl(route, query = {}, umgebung = {}) {
   const q = params.toString();
   return `${u.origin}${basisPfad(u.base)}${pfad}${q ? `?${q}` : ''}`;
 }
+
+/**
+ * The query of the current route without some parameters, for `setSearchParams(…, { replace: true })` once a link is served. Read from
+ * the LIVE address, not from the router: ProjectContext writes ?projekt= past the router (history.replaceState), so the router's own
+ * copy would put the previous project back into the address (94-01, B-ABN-06).
+ * @param {ReadonlyArray<string>} namen parameters to remove
+ * @param {{search: string, hash: string}} [ort] address, default window.location
+ * @returns {URLSearchParams} BrowserRouter: the query of the address; HashRouter ("#/Route?…"): the one behind the "#"
+ */
+export function ohneParameter(namen, ort = window.location) {
+  const hash = ort.hash.startsWith('#/') ? ort.hash : null;
+  const p = new URLSearchParams(hash === null ? ort.search : hash.includes('?') ? hash.slice(hash.indexOf('?')) : '');
+  for (const n of namen) p.delete(n);
+  return p;
+}

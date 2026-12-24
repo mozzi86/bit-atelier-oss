@@ -23,6 +23,7 @@ import { updateRouter } from './updateRouter.js';
 import { updateCheckAus } from './selbstUpdate.js';
 import { systemRouter } from './systemRouter.js';
 import { dateiOeffnenRouter } from './dateiOeffnenRouter.js';
+import { projektDateien } from './projektDateien.js';
 import { programmRouter } from './programmRouter.js';
 import { steuerungRouter, steuerungsToken, jsonAusserSteuerung } from './steuerungRouter.js';
 import { schreibeAtomar } from '../packages/nova-core/server/atomarErsetzen.js';
@@ -44,6 +45,7 @@ import { personalRouter } from '../packages/nova-core/server/personalRouter.js';
 import { typesafeRouter } from '../packages/nova-core/server/typesafe.js';
 import { pricesRouter } from '../packages/nova-ausschreibung/server/routes.js';
 import { geoRouter } from '../packages/nova-designer/server/routes.js';
+import { bauteilBueroRouter } from './bauteilBueroRouter.js'; // office library of component types (12.12.2026)
 import { ifcTestPfad } from './ifcTestDatei.js';
 import { aenderungsStrom, aenderungenMelden, aenderungsRouter, clientAus, ereignisAusSchreiben, STROM_ENTITAETEN } from './aenderungsStrom.js';
 import { papierkorbRouter, papierkorbSperre } from '../packages/nova-core/server/papierkorbRouter.js';
@@ -210,6 +212,7 @@ app.use('/api', llmRouter(db, {
 app.use('/api', typesafeRouter());
 app.use('/api', pricesRouter());
 app.use('/api', geoRouter());
+app.use('/api', bauteilBueroRouter());
 
 // --- Status (83-03): what the MCP server's bit_status and scripts ask first ---
 // Name and version from package.json, the run mode — no paths, no data.
@@ -239,6 +242,10 @@ app.use('/api', systemRouter({ personalSchluessel: PERSONAL_SCHLUESSEL,
 app.use('/api', kiLokalRouter({ db, root: path.join(__dirname, '..'), lokalGebunden, origins: ERLAUBTE_ORIGINS, port: PORT, harness }));
 // --- Double-click on a .bitproj file (93-10): launcher → staged import → preview in the app; save back ---
 app.use('/api', dateiOeffnenRouter({ db, lokalGebunden, port: PORT, origins: ERLAUBTE_ORIGINS, anfrageEntfernt }));
+// --- One project = one file (like a .pln in a synced folder): linked projects are written to / read from their
+// .bitproj file by a sync pass every few seconds (server/projektDateien.js; links in <data folder>/projektdateien.json).
+const projektDateienDienst = projektDateien({ db, blobs, lokalGebunden, anfrageEntfernt });
+app.use('/api', projektDateienDienst.router);
 
 // --- Agent control (104-04): local agents drive the open drawing surface through its command register. The
 // random token goes to <data folder>/steuerung.token (0600) — an agent on this machine reads it, a web page cannot.

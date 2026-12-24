@@ -11,6 +11,7 @@ import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 // 115-05c (D-115-12): model changes are a draft until "Speichern"
 import { speichernUndWarten } from "./fixtures/entwurf.js";
 import { EFH_PROJEKT, efhZuruecksetzen } from "./fixtures/efh108.js";
+import { hausFeldOeffnen } from "./fixtures/studioLeiste.js";
 
 const ORDNER = path.join(".planning", "phases", "108-efh-satteldach", "tmp-e2e", "108-02");
 
@@ -34,6 +35,7 @@ async function studioOeffnen(page) {
 
 /** Opens the storey panel (details "Geschosshöhen") when it is closed. @param {import("@playwright/test").Page} page */
 async function geschossPanel(page) {
+  await hausFeldOeffnen(page); // 115-09: the storey panel lives in the field "Haus"
   const d = page.getByTestId("geschosshoehen");
   if (!(await d.evaluate((el) => /** @type {HTMLDetailsElement} */ (el).open))) await d.locator("summary").click();
   await expect(page.getByTestId("kniestock")).toBeVisible();
@@ -104,6 +106,7 @@ test.describe("108-02 Kniestock im Gebäudemodell", () => {
     await page.screenshot({ path: path.join(ORDNER, "3d-kniestock.png") });
 
     // ---- review fix: storey count up and down again — the stale hint shows, setting it again on the DG takes effect ----
+    await hausFeldOeffnen(page); // 115-09: after the reload the field "Haus" is closed again
     await page.getByLabel("Geschosse", { exact: true }).selectOption("3");
     await geschossPanel(page);
     await expect(page.getByTestId("kniestock-verwaist")).toBeVisible();
@@ -132,6 +135,7 @@ test.describe("108-02 Kniestock im Gebäudemodell", () => {
     await expect.poll(() => gespeicherterKniestock(request, projekt.id, 1), { timeout: 30000 }).toBe(1);
 
     // ---- flat roof: the stored knee wall is named, not hidden; pitched again, it applies again ----
+    await hausFeldOeffnen(page);
     await page.getByLabel("Dachform").selectOption("flach");
     await expect(page.getByTestId("kniestock-flachdach")).toBeVisible();
     await expect(page.getByTestId("kniestock")).toHaveCount(0);

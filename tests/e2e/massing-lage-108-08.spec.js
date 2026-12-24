@@ -11,10 +11,12 @@
 // 4. 108-08 review: without a footprint area the body starts at the first block of the site planning, without both at the parcel centre.
 // Screenshots go to .planning/phases/108-efh-satteldach/tmp-e2e/108-08/. Own project, reset before every test.
 import { test, expect } from "@playwright/test";
+import { speichernUndWarten } from "./fixtures/entwurf.js";
 import fs from "node:fs";
 import path from "node:path";
 import { ERLAUBT_OFFLINE, nurLocalhost, punkte } from "./fixtures/massing.js";
 import { EFH_PROJEKT, EFH_SOLL, efhZuruecksetzen } from "./fixtures/efh108.js";
+import { hausFeldOeffnen } from "./fixtures/studioLeiste.js";
 
 const ORDNER = path.join(".planning", "phases", "108-efh-satteldach", "tmp-e2e", "108-08");
 const URL_BIM = `/ComplexDesigner?projekt=${encodeURIComponent(EFH_PROJEKT)}&tab=bim`;
@@ -101,6 +103,9 @@ async function bboxSite(page) {
 /** Clicks a designer tab by its label. @param {import("@playwright/test").Page} page @param {string} name */
 async function reiter(page, name) {
   const tab = page.getByRole("tab", { name: new RegExp(name) }).first();
+  if (!(await tab.isVisible())) {
+    await page.getByRole("group", { name: "Arbeitsbereiche" }).getByRole("button", { name: name === "Gebäudemodell" ? /3 · Gebäude/ : /2 · Baukörper/ }).click();
+  }
   await tab.click();
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
@@ -154,6 +159,7 @@ test.describe("108-08 Massing-Lage und Geschosszahl", () => {
     await page.waitForTimeout(2000);
     // a local step in the studio: the automatic entrance on (the house has its own door, so it starts off; one undo step)
     await expect(page.getByTestId("eingang-auto")).not.toBeChecked();
+    await hausFeldOeffnen(page); // 115-09: house settings in the field "Haus"
     await page.getByTestId("eingang-auto").setChecked(true);
     await page.waitForTimeout(3000);
     // another device (an agent, a second window) sets the storey sequence KG / EG / DG with knee wall
@@ -196,24 +202,29 @@ test.describe("108-08 Massing-Lage und Geschosszahl", () => {
     // 1. the first step after opening: an arrow key on a corner (1 m west) - saved
     await page.locator('[data-griff="ecke"]').nth(0).focus();
     await page.keyboard.press("Shift+ArrowLeft");
+    await speichernUndWarten(page);
     await expect.poll(form, { timeout: 15000 }).not.toBe(AUSGANG);
-    await page.waitForTimeout(2000); // the write-back is debounced: the record must have settled
+    await page.waitForTimeout(2000); // also catch a late write after the explicit save
     const nachSchritt = await form();
     const bboxSchritt = JSON.stringify(await bboxSite(page));
     expect(bboxSchritt).not.toBe(START);
     // 2. Ctrl+Z back to the opened state: screen AND record are the starting state (shape and position, null for an old record)
     await page.keyboard.press("Control+z");
     await expect.poll(async () => JSON.stringify(await bboxSite(page)), { timeout: 10000 }).toBe(START);
+    await speichernUndWarten(page);
     await expect.poll(form, { timeout: 15000 }).toBe(AUSGANG);
     // 3. Ctrl+Y: the step again, saved
     await page.keyboard.press("Control+y");
     await expect.poll(async () => JSON.stringify(await bboxSite(page)), { timeout: 10000 }).toBe(bboxSchritt);
+    await speichernUndWarten(page);
     await expect.poll(form, { timeout: 15000 }).toBe(nachSchritt);
     await page.keyboard.press("Control+z");
+    await speichernUndWarten(page);
     await expect.poll(form, { timeout: 15000 }).toBe(AUSGANG);
 
     // 4. a dragged move (about 3 m east, 2 m south) and its undo
     const p0 = await punkte(page);
+    await flaeche.evaluate(el => el.scrollIntoView({ block: "center" }));
     const box = await flaeche.boundingBox();
     if (!box || !p0) throw new Error("Baukörper nicht gefunden");
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
@@ -221,10 +232,12 @@ test.describe("108-08 Massing-Lage und Geschosszahl", () => {
     await page.mouse.down();
     await page.mouse.move(cx + 3 * p0.pxPerM, cy + 2 * p0.pxPerM, { steps: 8 });
     await page.mouse.up();
+    await speichernUndWarten(page);
     await expect.poll(async () => JSON.stringify((await datensatz(request, projekt.id)).footprintLageM ?? null), { timeout: 15000 }).not.toBe(JSON.stringify(lageVorher));
     expect((await datensatz(request, projekt.id)).footprintM).toEqual(EFH_SOLL.footprintM);
     await page.locator("[data-undo]").click();
     await expect.poll(async () => JSON.stringify(await bboxSite(page)), { timeout: 10000 }).toBe(START);
+    await speichernUndWarten(page);
     await expect.poll(form, { timeout: 15000 }).toBe(AUSGANG);
 
     // 5. the reload shows the undone state (the record is the truth, not the screen)
@@ -299,6 +312,7 @@ test.describe("108-08 Massing-Lage und Geschosszahl", () => {
 
     // move the body (drag the area) — about 3 m east and 2 m south
     const p0 = await punkte(page);
+    await flaeche.evaluate(el => el.scrollIntoView({ block: "center" }));
     const box = await flaeche.boundingBox();
     if (!box || !p0) throw new Error("Baukörper nicht gefunden");
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
@@ -308,7 +322,7 @@ test.describe("108-08 Massing-Lage und Geschosszahl", () => {
     await page.mouse.up();
     const verschoben = await bbox();
     expect(Math.abs(verschoben.x0 - start.x0) > 1, JSON.stringify(verschoben)).toBeTruthy();
-    // the write-back (1.5 s) stores the position; storeys, basements and the table stay
+    await speichernUndWarten(page);
     await expect.poll(async () => (await datensatz(request, projekt.id)).footprintLageM, { timeout: 15000 }).toBeTruthy();
     const m = await datensatz(request, projekt.id);
     expect({ storeys: m.storeys, untergeschosse: m.untergeschosse, geschosse: m.geschosse }).toEqual({ storeys: 2, untergeschosse: 1, geschosse: GESCHOSSE_KNIESTOCK });
@@ -326,6 +340,7 @@ test.describe("108-08 Massing-Lage und Geschosszahl", () => {
     komplex = { ...KOMPLEX, designated_areas: KOMPLEX.designated_areas.filter((a) => a.type !== "baufeld") };
     await page.reload();
     await expect(flaeche).toBeVisible({ timeout: 90000 });
+    await expect.poll(async () => JSON.stringify(await bbox()), { timeout: 30000 }).toBe(JSON.stringify(verschoben));
     await expect(page.getByTestId("ms-kpi-ausserhalb")).toHaveCount(0);
     const kpiP = page.getByTestId("ms-kpi-ausserhalb-parzelle");
     await expect(kpiP).toContainText("außerhalb der Parzelle");

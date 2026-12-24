@@ -2,7 +2,8 @@
 // nor in a bid's offer sum; the GAEB X83 export marks it Provis="WithoutTotal".
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { lvTotal, lvBedarfSumme, istBedarfsposition } from "@ava/components/avaUtils";
+import fs from "node:fs";
+import { lvTotal, lvBedarfSumme, istBedarfsposition, preisspiegelZeilen } from "@ava/components/avaUtils";
 import { bidSumme } from "@ava/lib/angebotPruefung";
 import { buildX83 } from "@ava/lib/gaebX83";
 
@@ -25,6 +26,19 @@ describe("Bedarfsposition", () => {
     assert.equal(lvBedarfSumme(POS), 200);
     const bid = { line_items: [{ position_id: "a", unit_price: 90 }, { position_id: "b", unit_price: 50 }] };
     assert.equal(bidSumme(bid, POS).summe, 900);
+  });
+
+  it("the Preisspiegel says which rows its sums leave out, in table and CSV (finding B1-1)", () => {
+    const bid = { line_items: [{ position_id: "a", unit_price: 90 }, { position_id: "b", unit_price: 50 }] };
+    const zeilen = preisspiegelZeilen([{ ...POS[0], title: "Normal", unit: "m" }, { ...POS[1], title: "Bedarf", unit: "m" }], [bid]);
+    assert.deepEqual(zeilen, [
+      ["01.01.0010", "Normal", 10, "m", 100, 90],
+      ["01.01.0020", "Bedarf (Bedarfsposition — nicht in der Summe)", 5, "m", 40, 50],
+      ["", "Angebotssumme", "", "", "1000.00", "900.00"],
+    ]);
+    const jsx = fs.readFileSync(new URL("../../packages/nova-ausschreibung/src/components/PriceComparison.jsx", import.meta.url), "utf8");
+    assert.match(jsx, /\{istBedarfsposition\(p\) && <span[^\n]*t\("Bedarfsposition — nicht in der Summe"\)/);
+    assert.match(jsx, /toCsv\(header, preisspiegelZeilen\(tps, tenderBids\)\)/);
   });
 
   it("X83 marks the contingency item", () => {

@@ -188,7 +188,7 @@ async def test_writing_needs_a_project(workspace):
 async def test_bearbeiten_runtime_type_and_version(workspace):
     ctx = make_ctx(workspace, "user")
     vorher = _grundbestand_hash()
-    r = await call("bauteilkatalog_bearbeiten", {"typ": AUSSENWAND, "operationen": [
+    r = await call("bauteilkatalog_bearbeiten", {"typ": AUSSENWAND, "ablage": "projekt", "operationen": [
         {"op": "schicht_aendern", "position": 2, "dicke_m": 0.20}]}, ctx)
     assert r["neu"] is True and r["grund"] == "neuer Typ aus dem Grundbestand", r
     neu = r["typ"]["schluessel"]
@@ -200,11 +200,11 @@ async def test_bearbeiten_runtime_type_and_version(workspace):
     gespeichert = json.loads((workspace["project_dir"] / r["datei"]).read_text(encoding="utf-8"))
     assert gespeichert["typen"][0]["aenderung"]["autor"] == "Harness-Agent"
     # editing the runtime type → version 2 of the same key
-    r2 = await call("bauteilkatalog_bearbeiten", {"typ": neu, "operationen": [
+    r2 = await call("bauteilkatalog_bearbeiten", {"typ": neu, "ablage": "projekt", "operationen": [
         {"op": "eigenschaft_setzen", "feld": "FireRating", "wert": "F90"}]}, ctx)
     assert r2["neu"] and r2["referenz"] == f"{neu}@2" and r2["typ"]["versionen"] == [1, 2]
     # no change → nothing new
-    r3 = await call("bauteilkatalog_bearbeiten", {"typ": f"{neu}@2", "operationen": [
+    r3 = await call("bauteilkatalog_bearbeiten", {"typ": f"{neu}@2", "ablage": "projekt", "operationen": [
         {"op": "schicht_aendern", "position": 2, "dicke_m": 0.20}]}, ctx)
     assert r3["neu"] is False and "datei" not in r3
     # the list shows the runtime type, building with it works
@@ -212,6 +212,28 @@ async def test_bearbeiten_runtime_type_and_version(workspace):
     assert [t["schluessel"] for t in lauf["typen"]] == [neu]
     b = await call("bauteilkatalog_bauen", {"typ": f"{neu}@1", "bis": [4, 0], "hoehe_m": 2.75}, ctx)
     assert b["pruefung"]["gueltig"] and b["pruefung"]["neutral"]
+
+
+async def test_bearbeiten_office_library_by_default(workspace, tmp_path):
+    """A build-up made once lands in the office library and is there in every other project (user 12.12.2026)."""
+    from harness import bauteilkatalog as bk
+    ctx = make_ctx(workspace, "user")
+    r = await call("bauteilkatalog_bearbeiten", {"typ": AUSSENWAND, "operationen": [
+        {"op": "schicht_aendern", "position": 2, "dicke_m": 0.22}]}, ctx)
+    assert r["neu"] and r["ablage"] == "buero", r
+    neu = r["typ"]["schluessel"]
+    assert (bk.buero_ordner() / "bauteilkatalog" / "typen" / f"{neu}.json").is_file()
+    assert not (workspace["project_dir"] / "bauteilkatalog" / "typen" / f"{neu}.json").exists()
+    app = json.loads((bk.buero_ordner() / "bauteilkatalog" / "app-katalog.json").read_text(encoding="utf-8"))
+    assert [t["schluessel"] for t in app["typen"]] == [neu] and len(app["typen"][0]["typ_guid"]) == 22
+    assert app["typen"][0]["kurzname"] and app["typen"][0]["schichten"]
+    anderes = tmp_path / "anderes-projekt"
+    anderes.mkdir()
+    assert neu in bk.katalog(anderes).typen and bk.herkunft(neu, anderes) == "buero"
+    lauf = await call("bauteilkatalog_lesen", {"ebene": "laufzeit"}, ctx)
+    assert [(t["schluessel"], t["herkunft"]) for t in lauf["typen"]] == [(neu, "buero")]
+    assert "ablage" in (await call("bauteilkatalog_bearbeiten", {"typ": AUSSENWAND, "ablage": "irgendwo", "operationen": [
+        {"op": "schicht_aendern", "position": 2, "dicke_m": 0.22}]}, ctx))["error"]
 
 
 async def test_bearbeiten_errors(workspace):
@@ -340,3 +362,25 @@ async def test_string_booleans_and_unknown_exposition(workspace):
     ohne = next(t for t in k.typen.values() if t["ifc"]["klasse"] == "IfcWall" and not t.get("rohling")
                 and "IsExternal" not in (t.get("pset_common") or {}) and bk.u_wert(t, k)["u_W_m2K"])
     assert "Lage unbekannt" in bk.u_wert(ohne, k)["annahme"]
+
+
+# ── library first (22.12.2026): an invented build-up is refused with the types that fit
+
+async def test_invented_build_up_is_refused_with_fitting_types(workspace):
+    ctx = make_ctx(workspace, "user")
+    bauen = await call("bauteilkatalog_bauen", {"typ": "ks-wdvs-36-cm", "von": [0, 0], "bis": [5, 0], "hoehe_m": 2.75}, ctx)
+    assert "unbekannt" in bauen["error"] and AUSSENWAND in bauen["error"] and "bauteilkatalog_bearbeiten" in bauen["error"]
+    assert FENSTER not in bauen["error"]  # only walls can be built
+    for name, args in (("bauteilkatalog_bearbeiten", {"typ": "ks-wdvs-36-cm", "operationen": [{"op": "umbenennen", "kurzname": "x"}]}),
+                       ("bauteilkatalog_lesen", {"schluessel": "ks-wdvs-36-cm"})):
+        assert AUSSENWAND in (await call(name, args, ctx))["error"], name
+
+
+async def test_nothing_similar_still_names_types(workspace):
+    r = await call("bauteilkatalog_bauen", {"typ": "zzzzqqqq", "von": [0, 0], "bis": [5, 0], "hoehe_m": 2.75}, make_ctx(workspace, "user"))
+    assert "passende Typen der Bibliothek: " in r["error"] and "rohling" not in r["error"]
+
+
+async def test_a_known_type_with_another_mistake_gets_no_suggestions(workspace):
+    r = await call("bauteilkatalog_bauen", {"typ": f"{AUSSENWAND}@99", "von": [0, 0], "bis": [5, 0], "hoehe_m": 2.75}, make_ctx(workspace, "user"))
+    assert "Version 99" in r["error"] and "passende Typen" not in r["error"]

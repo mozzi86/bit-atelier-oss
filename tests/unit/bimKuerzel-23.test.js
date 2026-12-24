@@ -33,8 +33,8 @@ describe("23 Tastaturkürzel (BIM-D): Popover-Tabelle ↔ Handler", () => {
   /** e.key literals the handler compares with, upper-cased (letters: both cases collapse to one entry). */
   const tasten = new Set([...handler.matchAll(/e\.key === "([^"]+)"/g)].map((m) => (m[1].length === 1 ? m[1].toUpperCase() : m[1])));
 
-  it("the map has the documented 19 rows, no duplicates", () => {
-    assert.equal(tabelle.length, 19); // 18 + F3 (F-23-01)
+  it("the map has the documented 20 rows, no duplicates", () => {
+    assert.equal(tabelle.length, 20); // 18 + F3 (F-23-01) + Bild↑/Bild↓ (115-09)
     assert.equal(new Set(tabelle).size, tabelle.length);
   });
 
@@ -55,6 +55,12 @@ describe("23 Tastaturkürzel (BIM-D): Popover-Tabelle ↔ Handler", () => {
 
   // FINDING F-23-01 (fixed in the belege finish): F3 starts / ends the 3D walk-through (261110-mzj) and is handled by this
   // listener, but the help popover did not list it. Red before the fix: "F3 fehlt im Popover".
+  // 115-09 (D-115-03): Page Up / Page Down step the storey strip — handled here and listed in the popover
+  it("PageUp / PageDown are handled and listed as one row", () => {
+    assert.ok(tasten.has("PageUp") && tasten.has("PageDown"), "Handler kennt Bild↑/Bild↓");
+    assert.ok(tabelle.includes("Bild↑ / Bild↓"), "Bild↑ / Bild↓ fehlt im Popover");
+  });
+
   it("F3 (Durchlaufen) is handled by the listener and must be a row of the popover", () => {
     assert.ok(tasten.has("F3"), "Handler kennt F3");
     assert.ok(tabelle.includes("F3"), "F3 fehlt im Popover");

@@ -50,6 +50,13 @@ export function laufZusammenfassung(ergebnis, { datum = new Date().toISOString()
 }
 
 /**
+ * The different rule names of a run, for the record itself: the findings of a large run lie in the object store, where the office knowledge
+ * search (bueroWissen.js) does not look.
+ * @param {Array<{regel?: string}>|null|undefined} befunde @returns {string[]}
+ */
+export const regelNamen = (befunde) => [...new Set((befunde || []).map((b) => s(b?.regel)))].filter(Boolean);
+
+/**
  * Diff two runs.
  * @param {ReturnType<typeof laufZusammenfassung>} alt earlier run
  * @param {ReturnType<typeof laufZusammenfassung>} neu later run

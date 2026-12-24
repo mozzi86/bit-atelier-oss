@@ -421,3 +421,28 @@ export function baueSchichten({
   }
   return out;
 }
+
+/**
+ * Which positions no longer carry the price of their active layer: LVPosition.unit_price is only a cache of the price stack. Pure, so the
+ * caller decides with which lists it is calculated — after a write with the ones just read, not with those of the last render (23.12.2026:
+ * a new layer reached unit_price only at the next occasion).
+ * @param {{positionen: any[], schichten: any[], reihen: Record<string, any>, rangfolgeKatalog: any[]}} e
+ *   schichten = all PreisSchicht rows of the project; reihen = index series by id, with the forecast points of the project's scenario
+ * @returns {Array<{id: string, patch: {unit_price: number|null, preis_schicht_id: string|null, preis_art: string|null}}>|null}
+ *   null = no ranking in the catalogue, nothing can be derived
+ */
+export function preisCacheAenderungen({ positionen, schichten, reihen, rangfolgeKatalog }) {
+  const rf = rangfolge(rangfolgeKatalog || []);
+  if (rf.leer) return null;
+  const je = new Map();
+  for (const s of schichten || []) if (s?.position_id != null) je.set(s.position_id, [...(je.get(s.position_id) || []), s]);
+  return (positionen || []).flatMap((p) => {
+    const sch = je.get(p.id);
+    if (!sch) return [];
+    const a = aktiveSchicht(sch, reihen, rf);
+    const alt = p.unit_price ?? null, neu = a.ep ?? null;
+    const gleich = alt === null || neu === null ? alt === neu : Math.abs(alt - neu) <= 0.005;
+    if (gleich && (p.preis_schicht_id ?? null) === (a.schicht?.id ?? null)) return [];
+    return [{ id: p.id, patch: { unit_price: neu, preis_schicht_id: a.schicht?.id ?? null, preis_art: a.art ?? null } }];
+  });
+}

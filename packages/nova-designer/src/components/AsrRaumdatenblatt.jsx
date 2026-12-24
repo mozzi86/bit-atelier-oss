@@ -1,3 +1,4 @@
+import { bueroZeile } from "@core/lib/bueroProfil.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { bitApi } from "@core/api/bitApi";
 import { usePanelState } from "@core/lib/usePanelState";
@@ -20,7 +21,9 @@ import {
 } from "@designer/lib/asr";
 import { useProject } from "@core/lib/ProjectContext";
 import { useBuildingProgram, polygonAreaM } from "@core/lib/useBuildingProgram";
-import { moebelById, moebelChecks } from "@designer/lib/moebel";
+import { moebelById } from "@designer/lib/moebel";
+import { bewegungsPruefung, bewegungsText } from "@designer/lib/moebelBewegung";
+import { raumKontext } from "@core/lib/bewegungsflaeche.js";
 import MoebelDraufsicht from "./MoebelDraufsicht";
 import { moebelFuerZone, setzeEigeneTypen } from "@designer/lib/moebel";
 import { useI18n } from "@core/lib/i18n";
@@ -122,7 +125,12 @@ function RoomCard({ zone, ov, checkStatus, setRoom, setCheck, moebel }) {
   const punkte = useMemo(() => checklistFuer(nutzung), [nutzung]);
 
   // Möblierung (read-only aus dem Innenausbau-Reiter): Warnungen + Gruppierung.
-  const moebelWarn = useMemo(() => moebelChecks(moebel, zone.points), [moebel, zone.points]);
+  // Musterhaus review item 8: the one movement-area check of the office; this sheet is about workplaces, so ASR A1.2 (storage rooms keep
+  // their passage rule)
+  const moebelWarn = useMemo(
+    () => bewegungsPruefung(moebel || [], zone, { kontext: { nutzung: "arbeit", abstell: raumKontext(zone).abstell } }).warnungen.map((w) => ({ ...w, text: bewegungsText(w, t) })),
+    [moebel, zone, t],
+  );
   const moebelGruppen = useMemo(() => {
     const m = new Map();
     (moebel || []).forEach((it) => m.set(it.typ, (m.get(it.typ) || 0) + 1));
@@ -432,6 +440,7 @@ export default function AsrRaumdatenblatt({ complexData }) {
 
   return (
     <div className="space-y-4">
+      {bueroZeile && <div className="hidden print:flex items-center gap-2"><img width="36" height="36" src={import.meta.env.BASE_URL+"icons/icon-192.png"} alt="BIT-Atelier"/>{bueroZeile}</div>}
       {/* Persistenter Haftungs-Disclaimer — NICHT konditional ausblenden. */}
       <div className="flex items-start gap-2 rounded-lg border border-warnung-rand bg-warnung-flaeche px-3 py-2 text-sm text-warnung">
         <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warnung" />

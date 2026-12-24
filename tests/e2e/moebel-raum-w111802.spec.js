@@ -84,6 +84,12 @@ test("W-1118-02: Möbel bleiben nach dem Neuaufbau der Räume im Raum, altes For
     await expect.poll(async () => Object.keys((await komplex()).moeblierung || {}).sort(), { timeout: 20000 }).toEqual(["guid:" + G_LAGER, "id:2", "id:99"]);
     await expect(item("alt-regal")).toHaveAttribute("data-key", `guid:${G_LAGER}`);
     await expect(item("kaputt-schrank")).toHaveCount(0); // not shown in "Raum Süd", where it does not lie
+    // Musterhaus review 15.12.2026 ("Raumtexte bleiben winzig"): the room stamp (name 11 px + area 9 px) keeps its screen size in the
+    // height-limited plan of this tab — before, the width-only conversion shrank it by the letterbox ratio
+    const stempel = page.getByTestId("moeblierungs-plan").locator("[data-plan-label]").first();
+    const stempelHoehe = await stempel.evaluate((el) => el.getBoundingClientRect().height);
+    console.log(`[raumstempel] Höhe am Bildschirm: ${stempelHoehe.toFixed(1)} px`);
+    expect(stempelHoehe).toBeGreaterThan(20);
     await expect(ohneRaum).toContainText("Möbel ohne Raum");
     const kaputt = ohneRaum.locator('[data-testid="ia-ohne-raum-eintrag"][data-key="id:2"]');
     await expect(kaputt).toHaveAttribute("data-grund", "ausserhalb");
@@ -139,10 +145,19 @@ test("W-1118-02: Möbel bleiben nach dem Neuaufbau der Räume im Raum, altes For
     page.once("dialog", (d) => { fragen.push(d.message()); void d.dismiss(); });
     await weg.getByTestId("ia-ohne-raum-entfernen").click();
     await expect.poll(() => fragen.length).toBe(1);
-    expect(fragen[0]).toContain("1 Möbel endgültig entfernen?");
+    expect(fragen[0]).toContain("1 Möbel entfernen?"); // 15.12.2026: removing is undoable (Ctrl+Z)
     await expect(weg).toHaveCount(1);
     page.once("dialog", (d) => { void d.accept(); });
     await weg.getByTestId("ia-ohne-raum-entfernen").click();
+    await expect(weg).toHaveCount(0);
+    await expect.poll(async () => Object.keys((await komplex()).moeblierung).sort(), { timeout: 20000 })
+      .toEqual(["guid:" + G_LAGER, "guid:" + G_NORD, "guid:" + G_SUED, "id:2"]);
+    // Musterhaus review 15.12.2026: the removal is a step of the furniture history — Ctrl+Z brings the entry back, Ctrl+Y removes it again
+    await expect(page.getByTestId("ia-rueckgaengig")).toBeEnabled();
+    await page.keyboard.press("Control+z");
+    await expect(weg).toHaveCount(1);
+    await expect(page.getByTestId("ia-wiederholen")).toBeEnabled();
+    await page.keyboard.press("Control+y");
     await expect(weg).toHaveCount(0);
     await expect.poll(async () => Object.keys((await komplex()).moeblierung).sort(), { timeout: 20000 })
       .toEqual(["guid:" + G_LAGER, "guid:" + G_NORD, "guid:" + G_SUED, "id:2"]);

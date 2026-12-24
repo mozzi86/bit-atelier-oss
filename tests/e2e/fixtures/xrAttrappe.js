@@ -13,10 +13,10 @@
 
 /**
  * The stand-in itself (runs in the page; must not close over anything of this file).
- * @param {{geraet?: boolean}} [opt]  geraet: false = navigator.xr exists but offers no immersive session.
+ * @param {{geraet?: boolean, ar?: boolean}} [opt]  geraet: false = navigator.xr exists but offers no immersive session; ar: true = also immersive-ar.
  */
 export function xrAttrappe(opt = {}) {
-  const Z = { geraet: opt.geraet !== false, erlaubt: true, sitzung: /** @type {any} */ (null), frames: 0, sitzungen: 0, eingaben: /** @type {any[]} */ ([]) };
+  const Z = { ar: opt.ar === true, geraet: opt.geraet !== false, erlaubt: true, sitzung: /** @type {any} */ (null), frames: 0, sitzungen: 0, eingaben: /** @type {any[]} */ ([]) };
   const KOPF = [0, 1.6, 0];
 
   /** Column-major 4x4 from a position and a unit quaternion [x, y, z, w]. */
@@ -101,12 +101,13 @@ export function xrAttrappe(opt = {}) {
 
   const xr = new EventTarget();
   Object.assign(xr, {
-    isSessionSupported: async (modus) => modus === "immersive-vr" && Z.geraet,
+    isSessionSupported: async (modus) => Z.geraet && (modus === "immersive-vr" || (modus === "immersive-ar" && Z.ar)),
     requestSession: async (modus) => {
-      if (modus !== "immersive-vr" || !Z.geraet) throw new DOMException("not supported", "NotSupportedError");
+      if (!Z.geraet || !(modus === "immersive-vr" || (modus === "immersive-ar" && Z.ar))) throw new DOMException("not supported", "NotSupportedError");
       if (!Z.erlaubt) throw new DOMException("denied by the stand-in", "NotAllowedError");
       if (Z.sitzung) throw new DOMException("already running", "InvalidStateError");
       Z.sitzung = new Sitzung();
+      if (modus === "immersive-ar") Z.sitzung.environmentBlendMode = "alpha-blend";
       Z.sitzungen += 1;
       return Z.sitzung;
     },

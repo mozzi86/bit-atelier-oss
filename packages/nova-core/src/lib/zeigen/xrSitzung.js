@@ -22,6 +22,11 @@
 // Not accepted on a device (D-IM-03 / D-AW-04): everything here is proved with a stand-in session (unit test and the browser test's
 // WebXR stand-in), not with a real headset.
 //
+// AR on site (Plan 2030 D1, art "ar"): the same session as "immersive-ar" - the camera picture is the background, the scene's own background is
+// off, and so is the viewer's scenery (terrain, neighbours, grid: XrSitzungOpt.kulisse). The person places the model by control points (xrPasspunkte.js); once placed, stick, teleport and scale leave it where it is until
+// the points are taken anew. "Befund per Blick" takes the element in the middle of the view when the button is pressed (no gaze control,
+// D-IM-06). Not accepted on a device: proved with the WebXR stand-in only.
+//
 // In:  renderer (three WebGLRenderer), scene, camera, navigator.xr, the viewer's XrQuelle (pick + hover + select), the speech handle,
 //      the command register, darfAendern, t. Out: rig maths (rigFuerModus, rigGleiten, rigDrehen, rigTeleport, rigMatrix, userZuWelt),
 //      controllerStrahl, tastenAus, flanken, teleportZiel, xrSteuerung (per-frame logic, pure), xrSitzung (the session).
@@ -30,7 +35,9 @@ import * as THREE from "three";
 import { strahlPick, pickDrossel } from "@core/lib/zeigen/strahlPick.js";
 import { ZEIGE_ZUSTAENDE } from "@core/lib/zeigen/zustaende.js";
 import { TAFEL_FARBEN, TAFEL_M, TAFEL_PX, tafelInhalt, tafelKnopfBei, tafelLayout, tafelZeichnen } from "@core/lib/zeigen/xrTafel.js";
+import { WARN_ABWEICHUNG_M, bodenPunkt, passpunkteAusrichten } from "@core/lib/zeigen/xrPasspunkte.js";
 import { xrStartFehlerText } from "@core/lib/zeigen/xrVerfuegbar.js";
+import { DURCHSICHT_FARBEN, DURCHSICHT_TAFEL, TAFEL_AR, durchsichtStil, istDurchsicht, tafelNachfuehren } from "@core/lib/zeigen/xrDurchsicht.js";
 import { abgleichStand } from "@core/lib/abgleich/abgleichStand.js";
 
 /** Largest horizontal extent of the table model, m (user metres) [ASSUMED: fits on a table, readable at arm's length]. */
@@ -311,6 +318,12 @@ export function teleportZiel(strahl, treffer, bodenY, maxM) {
  */
 
 /**
+ * A finding by gaze: the element in the middle of the view, the seen point and the eye (world m), and the sentence
+ * heard since the last stored finding as its title ("" = none).
+ * @typedef {{guid: string|null, text: string, punkt: number[], auge: number[], gehoert: string}} XrBefund
+ */
+
+/**
  * The per-frame logic of a VR session, free of WebXR and of drawing: rays to panel and model, hover, select, speech, buttons, moving.
  * The session (xrSitzung) feeds it the inputs of each frame; tests feed it plain numbers.
  * @param {Object} opt
@@ -332,6 +345,10 @@ export function teleportZiel(strahl, treffer, bodenY, maxM) {
  * @param {() => [number, number]} [opt.kopfUserXZ]  Head position in user space, m (default [0, 0]).
  * @param {(modus: "1:1"|"tisch") => void} [opt.modusGeaendert]  The scale mode was switched on the panel.
  * @param {() => void} [opt.beenden]  "VR beenden" on the panel.
+ * @param {"vr"|"ar"} [opt.art]  Default "vr".
+ * @param {() => Array<{name: string, welt: number[]}>} [opt.passpunkte]  Surveyed marks as model points, m (AR); none = picked on the model.
+ * @param {() => {ursprung: number[], richtung: number[]}|null} [opt.blick]  Ray of the view centre, world.
+ * @param {(b: XrBefund) => Promise<any>} [opt.befund]  Stores a finding.
  */
 export function xrSteuerung(opt) {
   const t = opt.t ?? ((s) => s);
@@ -346,6 +363,8 @@ export function xrSteuerung(opt) {
   let aktiverIndex = 0;
   /** @type {{text: string, ok: boolean}|null} */ let meldung = null;
   let sprichtVon = -1;
+  /** 127-02: a recording started by the panel button; handGesehen = a hand was used in this session. */
+  let sprichtPerKnopf = false, handGesehen = false;
   /** @type {string} */ let tafelSchluessel = "";
   /** @type {any} */ let letzte = null;
   /**
@@ -354,6 +373,78 @@ export function xrSteuerung(opt) {
    * @type {{id: string|null, lesbar: boolean, weg: string[]}}
    */
   let gezeigt = { id: null, lesbar: false, weg: [] };
+
+  const ar = opt.art === "ar";
+  /** Control points: schritt null = not running; "modell" = pick the model point, "wirklich" = show the same point on the real floor;
+   *  nr = index of the surveyed mark asked for (marks can be skipped, so it is not the number of pairs). */
+  const pp = { schritt: /** @type {null|"modell"|"wirklich"} */ (null), welt: /** @type {number[]|null} */ (null), marken: /** @type {Array<{name: string, welt: number[]}>} */ ([]), nr: 0,
+    paare: /** @type {Array<{welt: number[], user: number[]}>} */ ([]), ausgerichtet: false, abweichung: 0 };
+  let befundLaeuft = false;
+  /** Number of the last sentence that must not become a title: heard before the session or already used by a finding. */
+  let satzVerbraucht = Number(opt.sprechen()?.stand()?.satz?.nr ?? 0);
+  const cm = (/** @type {number} */ m) => `${Math.round(m * 100)} cm`;
+  /** What the panel says about the alignment; null in VR. */
+  const ppStand = () => {
+    if (!ar) return null;
+    const n = pp.paare.length + 1;
+    const text = pp.schritt === "modell" ? t("Punkt {n}: am Modell auf eine Ecke am Fußboden zeigen und auslösen").replace("{n}", String(n))
+      : pp.schritt === "wirklich" ? t("Punkt {n}: {name} in Wirklichkeit am Boden zeigen und auslösen").replace("{n}", String(n)).replace("{name}", pp.marken[pp.nr]?.name ?? t("dieselbe Stelle"))
+        : pp.ausgerichtet ? t("Ausgerichtet, größte Abweichung {x}").replace("{x}", cm(pp.abweichung)) : t("Modell steht frei — mit zwei Passpunkten ausrichten");
+    return { text, ausgerichtet: pp.ausgerichtet && !pp.schritt && pp.abweichung <= WARN_ABWEICHUNG_M, laeuft: pp.schritt !== null,
+      ...(pp.schritt && pp.marken.length ? { auslassen: true, fertig: pp.paare.length >= 2 } : {}) };
+  };
+  /** One trigger press while control points are taken. @param {XrEingabe["strahl"]} strahl @param {XrTreffer|null} treffer */
+  const ppAusloesen = (strahl, treffer) => {
+    if (pp.schritt === "modell") {
+      if (!treffer) { meldung = { ok: false, text: t("Kein Bauteil getroffen") }; return; }
+      pp.welt = [...treffer.punkt]; pp.schritt = "wirklich"; meldung = null;
+      return;
+    }
+    const o = weltZuUser(rig, strahl.ursprung), z = weltZuUser(rig, strahl.ursprung.map((v, i) => v + strahl.richtung[i] * rig.massstab));
+    const user = bodenPunkt(o, [z[0] - o[0], z[1] - o[1], z[2] - o[2]]);
+    if (!user) { meldung = { ok: false, text: t("Kein Boden in Reichweite — näher herangehen und nach unten zeigen") }; return; }
+    pp.paare.push({ welt: pp.marken[pp.nr]?.welt ?? /** @type {number[]} */ (pp.welt), user });
+    pp.welt = null; meldung = null;
+    ppWeiter();
+  };
+  /** After a point was shown or a mark skipped: the next one, or the alignment. */
+  const ppWeiter = () => {
+    if (pp.marken.length) {
+      pp.nr += 1;
+      if (pp.nr < pp.marken.length) { pp.schritt = "wirklich"; return; }
+      if (pp.paare.length < 2) { // too few marks in reach: the shown one stays, the rest is picked on the model
+        pp.marken = []; pp.schritt = "modell";
+        meldung = { ok: false, text: t("Zu wenige Passpunkte gezeigt — weitere Punkte am Modell zeigen") };
+        return;
+      }
+    } else if (pp.paare.length < 2) { pp.schritt = "modell"; return; }
+    ppAusrichten();
+  };
+  /** Places the model by the pairs shown so far. */
+  const ppAusrichten = () => {
+    pp.schritt = null;
+    try {
+      const r = passpunkteAusrichten(pp.paare);
+      modus = "1:1"; opt.modusGeaendert?.(modus);
+      rigSetzen(r.rig);
+      pp.ausgerichtet = true; pp.abweichung = r.abweichung_m;
+      meldung = r.abweichung_m > WARN_ABWEICHUNG_M ? { ok: false, text: t("Abweichung über 5 cm — Punkte prüfen und neu ausrichten") } : null;
+    } catch (e) { meldung = { ok: false, text: t(/** @type {Error} */ (e).message) }; }
+  };
+  /** Stores the element in the middle of the view as a finding. @returns {{ok: boolean, text: string}} */
+  const befundAufnehmen = () => {
+    if (befundLaeuft) return { ok: false, text: t("Befund wird gespeichert …") };
+    const blick = opt.blick?.() ?? null, ziel = blick && opt.quelle.treffen(blick);
+    if (!blick || !ziel || !opt.befund) return { ok: false, text: t("Kein Bauteil im Blick") };
+    befundLaeuft = true;
+    // each spoken sentence titles one finding; it stays free when saving fails (a handle without `satz` gives its last sentence)
+    const sprechStand = opt.sprechen()?.stand(), satz = sprechStand?.satz;
+    const gehoert = satz === undefined ? sprechStand?.gehoert : satz && satz.nr > satzVerbraucht ? satz.text : "";
+    opt.befund({ guid: ziel.guid, text: ziel.text, punkt: [...ziel.punkt], auge: [...blick.ursprung], gehoert: String(gehoert ?? "") })
+      .then(() => { if (satz) satzVerbraucht = Math.max(satzVerbraucht, satz.nr); meldung = { ok: true, text: `${t("Befund gespeichert")}: ${ziel.text}` }; }, (/** @type {any} */ e) => { meldung = { ok: false, text: `${t("Befund nicht gespeichert")}: ${e?.message || e}` }; })
+      .finally(() => { befundLaeuft = false; });
+    return { ok: true, text: t("Befund wird gespeichert …") };
+  };
 
   const rigSetzen = (/** @type {XrRig} */ r) => { if (r !== rig) { rig = r; opt.rigAnwenden?.(rig); } };
 
@@ -388,7 +479,30 @@ export function xrSteuerung(opt) {
     } else if (["abbrechen", "rueckfrage-ja", "rueckfrage-nein", "cloud-ja", "cloud-nein"].includes(id)) {
       if (s) s.aktion(id); else r = { ok: false, text: t("Sprechen nicht verfügbar") };
       r.text = "";
+    } else if (id === "passpunkte" && ar) {
+      const neu = pp.schritt === null;
+      pp.paare = []; pp.welt = null; pp.nr = 0;
+      if (neu) { pp.ausgerichtet = false; pp.marken = opt.passpunkte?.() ?? []; }
+      pp.schritt = !neu ? null : pp.marken.length ? "wirklich" : "modell";
+    } else if (id === "passpunkt-auslassen" && ar && pp.schritt && pp.marken.length) {
+      meldung = null;
+      ppWeiter();
+      return meldung ?? r;
+    } else if (id === "passpunkte-fertig" && ar && pp.schritt && pp.paare.length >= 2) {
+      meldung = null;
+      ppAusrichten();
+      return meldung ?? r;
+    } else if (id === "sprechen") {
+      if (!s) r = { ok: false, text: t("Sprechen nicht verfügbar") };
+      else {
+        sprichtPerKnopf = s.stand()?.zustand !== "aufnahme";
+        if (sprichtPerKnopf) s.starten(); else s.stoppen();
+        r.text = "";
+      }
+    } else if (id === "befund") {
+      r = befundAufnehmen();
     } else if (id === "massstab") {
+      pp.ausgerichtet = false; pp.schritt = null;
       modus = modus === "tisch" ? "1:1" : "tisch";
       rigSetzen(rigFuerModus(modus, opt.quelle.box()));
       opt.modusGeaendert?.(modus);
@@ -410,6 +524,7 @@ export function xrSteuerung(opt) {
     const ergebnisse = [];
     let markiert = /** @type {string|null} */ (null);
     for (const e of eingaben) {
+      if (e.art === "hand") handGesehen = true;
       const z = je.get(e.index) ?? { tasten: null, drehBereit: true, pick: null };
       je.set(e.index, z);
       const { runter, hoch } = flanken(z.tasten, e.tasten);
@@ -438,6 +553,7 @@ export function xrSteuerung(opt) {
       if (runter.length) aktiverIndex = e.index;
       if (runter.includes("trigger")) {
         if (tafel) { if (tafel.knopf) aktion(tafel.knopf); }
+        else if (pp.schritt) ppAusloesen(e.strahl, treffer);
         else opt.quelle.waehlen(treffer); // like a click: a miss clears the selection, an unknown hit selects nothing
       }
       if (runter.includes("griff")) {
@@ -448,7 +564,8 @@ export function xrSteuerung(opt) {
       if (runter.includes("a")) aktion("uebernehmen");
       if (runter.includes("b")) aktion("verwerfen");
       if (runter.includes("stick")) {
-        if (modus !== "1:1") meldung = { ok: false, text: t("Teleport nur im Maßstab 1:1 — im Tischmodell mit dem Stick gleiten") };
+        if (pp.ausgerichtet) meldung = { ok: false, text: t("Modell ist ausgerichtet — zum Verschieben neu ausrichten") };
+        else if (modus !== "1:1") meldung = { ok: false, text: t("Teleport nur im Maßstab 1:1 — im Tischmodell mit dem Stick gleiten") };
         else {
           const kopf = opt.kopfUserXZ?.() ?? [0, 0];
           // the RAW first hit blocks a teleport too: geometry without an element (context buildings, unresolved IFC parts) is no void
@@ -459,7 +576,7 @@ export function xrSteuerung(opt) {
         }
       }
       // stick: x = turn in steps (re-armed at rest), y = glide along the ray
-      const [sx, sy] = e.achsen;
+      const [sx, sy] = pp.ausgerichtet ? [0, 0] : e.achsen; // a placed model stays where the site is
       if (Math.abs(sx) < STICK_RUHE) z.drehBereit = true;
       else if (Math.abs(sx) > STICK_SCHWELLE && z.drehBereit) {
         z.drehBereit = false;
@@ -471,6 +588,9 @@ export function xrSteuerung(opt) {
     }
     // a grip that vanished (controller lost) ends the recording like a release - never an open microphone
     if (sprichtVon >= 0 && !eingaben.some((e) => e.index === sprichtVon)) { opt.sprechen()?.stoppen(); sprichtVon = -1; }
+
+    // no input left to press the button again: end the recording - never an open microphone
+    if (sprichtPerKnopf && !eingaben.length) { opt.sprechen()?.stoppen(); sprichtPerKnopf = false; }
 
     // hover: the input used last wins, else the first one that hits an element with a GUID (guard rail 3: no GUID, no hover)
     const reihe = [...ergebnisse].sort((a, b) => (a.index === aktiverIndex ? -1 : b.index === aktiverIndex ? 1 : 0));
@@ -488,6 +608,8 @@ export function xrSteuerung(opt) {
       vorschlag: neuester, offenAnzahl: offen.length,
       darfAendern: opt.darfAendern(),
       meldung, modus,
+      ...(handGesehen ? { hand: true } : {}),
+      ...(ar ? { passpunkte: ppStand() } : {}), ...(opt.befund ? { befund: true } : {}),
       abgleich: abgleichFuerTafel(),
     };
     const schluessel = JSON.stringify([stand, markiert]);
@@ -506,9 +628,25 @@ export function xrSteuerung(opt) {
     schritt, aktion,
     /** Current rig, mode and the last frame's summary (plain data). */
     zustand: () => ({ rig: { ...rig }, modus, letzte }),
+    /** Alignment in AR (plain data), null in VR. */
+    ausrichtung: () => (ar ? { schritt: pp.schritt, punkte: pp.paare.length, ausgerichtet: pp.ausgerichtet, abweichung_m: pp.abweichung } : null),
     /** Ends a running recording (session end). */
-    beenden: () => { if (sprichtVon >= 0) { opt.sprechen()?.verwerfen?.(); sprichtVon = -1; } if (hoverGuid) { hoverGuid = null; opt.quelle.hover(null); } },
+    beenden: () => { if (sprichtVon >= 0 || sprichtPerKnopf) { opt.sprechen()?.verwerfen?.(); sprichtVon = -1; sprichtPerKnopf = false; } if (hoverGuid) { hoverGuid = null; opt.quelle.hover(null); } },
   };
+}
+
+/**
+ * AR: hides the viewer's scenery (terrain, neighbouring buildings, grid) so that it does not cover the camera picture.
+ * Hides the groups, not their children: the viewer sets the visibility of the children anew during a session.
+ * @param {() => ReadonlyArray<THREE.Object3D|null|undefined>} objekte  Asked every frame: a group may be created only during the session.
+ * @returns {{nachziehen: () => void, zurueck: () => void}} nachziehen = call every frame (the viewer may show one again or add one); zurueck = state before
+ */
+export function kulisseAusblenden(objekte) {
+  /** @type {Map<THREE.Object3D, boolean>} */
+  const vorher = new Map();
+  const nachziehen = () => { for (const o of objekte()) if (o && (o.visible || !vorher.has(o))) { vorher.set(o, o.visible); o.visible = false; } };
+  nachziehen();
+  return { nachziehen, zurueck: () => { for (const [o, v] of vorher) o.visible = v; vorher.clear(); } };
 }
 
 /**
@@ -518,6 +656,10 @@ export function xrSteuerung(opt) {
  * @property {THREE.PerspectiveCamera} kamera
  * @property {any} [xr]  navigator.xr (default from the window).
  * @property {"1:1"|"tisch"} [modus]  Default "1:1".
+ * @property {"vr"|"ar"} [art]  Default "vr"; "ar" = on site, over the camera picture.
+ * @property {() => Array<{name: string, welt: number[]}>} [passpunkte]  See xrSteuerung.
+ * @property {(b: XrBefund) => Promise<any>} [befund]  See xrSteuerung.
+ * @property {() => ReadonlyArray<THREE.Object3D|null|undefined>} [kulisse]  Objects of the scene that are not the model (terrain, surroundings, grid): off in AR; read every frame.
  * @property {XrQuelle} quelle
  * @property {() => XrSprechen|null} sprechen
  * @property {{ausfuehren: (id: string, p?: any, ctx?: any) => {ok: boolean, result?: any, error?: string}}} befehle
@@ -538,15 +680,16 @@ export function xrSteuerung(opt) {
  */
 export async function xrSitzung(opt) {
   const t = opt.t ?? ((s) => s);
+  const ar = opt.art === "ar";
   const xr = opt.xr ?? /** @type {any} */ (globalThis).navigator?.xr;
   const fehler = (/** @type {unknown} */ e) => {
-    const f = xrStartFehlerText(e);
+    const f = xrStartFehlerText(e, opt.art);
     return new Error(f.detail ? `${t(f.grund)} (${f.detail})` : t(f.grund));
   };
   if (!xr?.requestSession) throw new Error(t("VR nicht verfügbar: dieser Browser kennt kein WebXR"));
   /** @type {any} */ let session;
   try {
-    session = await xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "hand-tracking"] });
+    session = await xr.requestSession(ar ? "immersive-ar" : "immersive-vr", { optionalFeatures: ["local-floor", "hand-tracking"] });
   } catch (e) { throw fehler(e); }
 
   const { renderer, szene, kamera } = opt;
@@ -556,6 +699,7 @@ export async function xrSitzung(opt) {
   const alt = {
     parent: kamera.parent, position: kamera.position.clone(), quaternion: kamera.quaternion.clone(), scale: kamera.scale.clone(),
     fov: kamera.fov, zoom: kamera.zoom, near: kamera.near, far: kamera.far, aspect: kamera.aspect,
+    hintergrund: szene.background,
   };
   /** @type {Array<() => void>} */
   const entsorgen = [];
@@ -574,6 +718,7 @@ export async function xrSitzung(opt) {
     opt.sprechen()?.bildSperren?.(false);
     if (rigGruppe && kamera.parent === rigGruppe) rigGruppe.remove(kamera);
     if (alt.parent && kamera.parent !== alt.parent) alt.parent.add(kamera);
+    if (ar) szene.background = alt.hintergrund;
     kamera.position.copy(alt.position);
     kamera.quaternion.copy(alt.quaternion);
     kamera.scale.copy(alt.scale);
@@ -601,8 +746,16 @@ export async function xrSitzung(opt) {
     rigGruppe = rg;
     rg.name = "xr-rig";
     rg.matrixAutoUpdate = false;
+    const kulisse = ar ? kulisseAusblenden(() => opt.kulisse?.() ?? []) : null;
+    if (kulisse) entsorgen.push(kulisse.zurueck);
+    if (ar) szene.background = null; // three clears transparent then (environmentBlendMode "alpha-blend"), the camera picture shows
     szene.add(rg);
     rg.add(kamera);
+    // 127-01: on see-through glasses black adds no light - bright edges and a dark panel instead
+    const durchsicht = istDurchsicht(session);
+    const stil = durchsicht ? durchsichtStil(szene, { ohne: [rg] }) : null;
+    if (stil) entsorgen.push(stil.zurueck);
+    const tafelFarben = durchsicht ? DURCHSICHT_TAFEL : TAFEL_FARBEN;
 
     // Draw order (review 106-08): the panel is drawn over the model AND over the highlight overlays (selection outlines and state
     // signs use renderOrder 998/999 with depthTest off, some of them transparent), so it is transparent (sorted in the last pass), has
@@ -624,6 +777,19 @@ export async function xrSitzung(opt) {
       tafelMesh.rotation.set(-0.2, TAFEL_DREHUNG_RAD[m], 0); // tilted up and towards the person [ASSUMED]
       tafelMesh.updateMatrixWorld(true);
     };
+    // 127-02: in AR the panel follows the person lazily (narrow field of view of glasses)
+    /** @type {ReturnType<typeof tafelNachfuehren>} */ let arOrt = null;
+    const blickRichtung = new THREE.Vector3();
+    const tafelFolgen = () => {
+      blickRichtung.set(0, 0, -1).applyQuaternion(kamera.quaternion);
+      const neu = tafelNachfuehren({ x: kamera.position.x, y: kamera.position.y, z: kamera.position.z, gier: Math.atan2(-blickRichtung.x, -blickRichtung.z) }, arOrt);
+      if (!neu) return;
+      arOrt = neu;
+      tafelMesh.position.set(neu.x, neu.y, neu.z);
+      tafelMesh.rotation.set(-0.3, neu.gier, 0, "YXZ");
+      tafelMesh.scale.setScalar(TAFEL_AR.massstab);
+      tafelMesh.updateMatrixWorld(true);
+    };
     /** @type {any} */ let textur = null;
     if (leinwand) {
       leinwand.width = TAFEL_PX.breite;
@@ -637,7 +803,7 @@ export async function xrSitzung(opt) {
 
     // reticle at the hit point (world, scaled with the rig); under the panel, over the highlight overlays
     const marke = new THREE.Mesh(new THREE.RingGeometry(0.012, 0.022, 24),
-      new THREE.MeshBasicMaterial({ color: ZEIGE_ZUSTAENDE.fokus.hex, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 1 }));
+      new THREE.MeshBasicMaterial({ color: durchsicht ? DURCHSICHT_FARBEN.fokus : ZEIGE_ZUSTAENDE.fokus.hex, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 1 }));
     marke.name = "xr-marke";
     marke.visible = false;
     marke.renderOrder = ORDNUNG.marke;
@@ -647,7 +813,7 @@ export async function xrSitzung(opt) {
     // controllers / hands: target-ray groups in the rig, with a laser (solid to a hit, dashed into the void) and a small grip body.
     // Colour-vision check (farbsehen.mjs, 25.10.): fokus #0d968b and leise #737373 are confusable for deutan vision (OKLab dE 0.051) -
     // the two lasers are therefore told apart by FORM: solid line + reticle ring on a hit, dashed line without a ring into the void.
-    const ROT_VOLL = { bauteil: ZEIGE_ZUSTAENDE.fokus.hex, tafel: TAFEL_FARBEN.text };
+    const ROT_VOLL = { bauteil: durchsicht ? DURCHSICHT_FARBEN.fokus : ZEIGE_ZUSTAENDE.fokus.hex, tafel: tafelFarben.text };
     const obenauf = { transparent: true, opacity: 1, depthTest: false };
     /** @type {Array<{gruppe: any, quelle: any, select: boolean, voll: THREE.Line, leer: THREE.LineSegments}>} */
     const regler = [];
@@ -660,11 +826,11 @@ export async function xrSitzung(opt) {
       voll.renderOrder = ORDNUNG.laser;
       const punkte = [];
       for (let s = 0; s < LASER_LEER_M; s += 0.18) punkte.push(new THREE.Vector3(0, 0, -s), new THREE.Vector3(0, 0, -Math.min(s + 0.1, LASER_LEER_M)));
-      const leer = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(punkte), new THREE.LineBasicMaterial({ color: TAFEL_FARBEN.leise, ...obenauf }));
+      const leer = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(punkte), new THREE.LineBasicMaterial({ color: tafelFarben.leise, ...obenauf }));
       leer.name = "xr-laser-leer";
       leer.renderOrder = ORDNUNG.laser;
       // the body keeps its depth test (it can be behind a wall the person reaches into) but is drawn after the panel
-      const koerper = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.12), new THREE.MeshBasicMaterial({ color: TAFEL_FARBEN.text, transparent: true, opacity: 1 }));
+      const koerper = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.12), new THREE.MeshBasicMaterial({ color: tafelFarben.text, transparent: true, opacity: 1 }));
       koerper.position.z = 0.06;
       koerper.renderOrder = ORDNUNG.laser;
       gruppe.add(voll, leer, koerper);
@@ -730,7 +896,7 @@ export async function xrSitzung(opt) {
       tafelZeigen: (_stand, markiert, layout) => {
         tafelLayoutStand = layout;
         const ctx = leinwand?.getContext?.("2d");
-        if (ctx) { tafelZeichnen(ctx, tafelLayoutStand, markiert); if (textur) textur.needsUpdate = true; }
+        if (ctx) { tafelZeichnen(ctx, tafelLayoutStand, markiert, tafelFarben); if (textur) textur.needsUpdate = true; }
       },
       laser: (i, art, laengeWelt) => {
         const r = regler[i];
@@ -751,8 +917,10 @@ export async function xrSitzung(opt) {
         }
       },
       kopfUserXZ: () => [kamera.position.x, kamera.position.z],
-      modusGeaendert: (m) => { modus = m; tafelPlatzieren(m); },
+      modusGeaendert: (m) => { modus = m; arOrt = null; if (!ar) tafelPlatzieren(m); },
       beenden: () => { void sitzungHandle?.beenden(); },
+      art: ar ? "ar" : "vr", passpunkte: opt.passpunkte, befund: opt.befund,
+      blick: () => controllerStrahl(kamera), // the camera looks along -Z like a target ray
     });
     steuerung = st;
     rigAnwenden(st.zustand().rig);
@@ -770,12 +938,15 @@ export async function xrSitzung(opt) {
       regler.forEach((r, index) => {
         const q = r.quelle;
         // D-IM-06: no gaze control; "screen" belongs to handheld AR
-        if (!q || q.targetRayMode === "gaze" || q.targetRayMode === "screen" || !r.gruppe.visible) return;
+        if (!q || q.targetRayMode === "gaze" || (q.targetRayMode === "screen" && !ar) || !r.gruppe.visible) return;
         r.gruppe.updateWorldMatrix(true, false);
         const { tasten, achsen } = tastenAus(q.gamepad, r.select);
         eingaben.push({ index, strahl: controllerStrahl(r.gruppe), tasten, achsen, art: q.hand ? "hand" : "controller" });
       });
       // inputs that are not tracked show no laser
+      if (ar) tafelFolgen();
+      kulisse?.nachziehen();
+      stil?.nachziehen();
       regler.forEach((r, i) => { if (!eingaben.some((e) => e.index === i)) { r.voll.visible = false; r.leer.visible = false; } });
       try { st.schritt(eingaben, dtS); } catch (e) { console.warn(`[XR] frame failed: ${/** @type {any} */ (e)?.message || e}`); }
       kullingAnpassen();

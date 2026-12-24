@@ -8,6 +8,7 @@ import express from "express";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import ts from "typescript";
 import {
   projektKontext, mitProjektKontext, KONTEXT_REZEPTE, KONTEXT_KOPF, ENERGIE_HINWEIS, KontextFehler,
 } from "../../packages/nova-core/server/llmKontext.js";
@@ -102,20 +103,40 @@ describe("78-12 project context from exactly one project", () => {
     assert.equal(cloud, lokal, "copy packages/nova-core/server/llmKontext.js to supabase/functions/_shared/");
     const edge = fs.readFileSync(new URL("../../supabase/functions/llm/index.ts", import.meta.url), "utf8");
     assert.match(edge, /mitProjektKontext\(/, "the edge function applies the context");
+    assert.match(edge, /\{ zielExtern \}/, "and refuses an NDA project for an outside model");
     assert.match(edge, /nutzerClient\(req\)/, "and reads as the caller (RLS), not with the service role");
     assert.match(edge, /daten: Array\.isArray\(body\.daten\)/, "daten reach the guards in the cloud too");
   });
 });
 
+describe("the refusal of the cloud function names its reason like the local server (finding C4-2)", () => {
+  it("fehlerAntwort passes grund on, and only a text", async () => {
+    const quelle = fs.readFileSync(new URL("../../supabase/functions/_shared/cors.ts", import.meta.url), "utf8");
+    const js = ts.transpileModule(quelle, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+    const g = /** @type {any} */ (globalThis), denoVorher = g.Deno, fehlerVorher = console.error;
+    g.Deno = { env: { get: () => undefined } }; console.error = () => {};
+    try {
+      const { fehlerAntwort } = await import(`data:text/javascript,${encodeURIComponent(js)}`);
+      const antwort = async (/** @type {unknown} */ err) => { const r = fehlerAntwort(new g.Request("https://x.example.com"), err, "llm"); return [r.status, await r.json()]; };
+      assert.deepEqual(await antwort(new KontextFehler("NDA-Projekt …", 403, "nda")), [403, { error: "NDA-Projekt …", grund: "nda" }]);
+      assert.deepEqual(await antwort(new KontextFehler("Projekt nicht gefunden", 404)), [404, { error: "Projekt nicht gefunden" }]);
+      assert.deepEqual(await antwort(Object.assign(new Error("x"), { grund: { intern: 1 } })), [500, { error: "x" }]);
+    } finally {
+      console.error = fehlerVorher;
+      if (denoVorher === undefined) delete g.Deno; else g.Deno = denoVorher;
+    }
+  });
+});
+
 describe("78-12 local invoke-llm route with projekt_id + kontext", () => {
-  let tmp, server, basis, p1, p2;
+  let tmp, server, basis, p1, p2, db;
   const alt = {};
 
   before(async () => {
     alt.a = process.env.ANTHROPIC_API_KEY; alt.o = process.env.OPENAI_API_KEY;
     delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY;
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bit-atelier-llmkontext-"));
-    const db = createDb(path.join(tmp, "db.json"));
+    db = createDb(path.join(tmp, "db.json"));
     p1 = db.create("Project", { name: "Testhaus Nord", status: "design" });
     p2 = db.create("Project", { name: "Testhaus Süd", status: "design" });
     db.create("Issue", { project_id: p2.id, title: "GEHEIM aus Süd", priority: "high", status: "open" });
@@ -150,6 +171,39 @@ describe("78-12 local invoke-llm route with projekt_id + kontext", () => {
     assert.match((await a.json()).error, /Projekt nicht gefunden/);
     const b = await senden({ prompt: "x", projekt_id: p1.id, kontext: "alles" });
     assert.equal(b.status, 400);
+  });
+
+  it("NDA project: refused for a model outside this computer, from the stored marker; a local one gets it (finding C4-2)", async () => {
+    const http = await import("node:http");
+    const gesehen = [];
+    const modell = http.createServer((req, res) => { let b = ""; req.on("data", (c) => { b += c; }); req.on("end", () => { gesehen.push(b); res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] })); }); });
+    await new Promise((r) => { modell.listen(0, "127.0.0.1", () => r(undefined)); });
+    const echt = globalThis.fetch, extern = [];
+    // only the call to the test server itself may use the network; everything else is recorded and answered here
+    globalThis.fetch = /** @type {any} */ (async (url, o) => (String(url).startsWith("http://127.0.0.1") ? echt(url, o) : (extern.push(String(o?.body)), new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 }))));
+    const conn = db.create("LlmConnection", { provider: "custom", base_url: "https://modell.example.com/v1", model: "m", active: true });
+    const frage = (id) => senden({ prompt: "Kurz.", projekt_id: id, kontext: "projektAudit" });
+    try {
+      assert.equal((await frage(p2.id)).status, 200);
+      assert.equal(extern.length, 1);
+      db.update("Project", p2.id, { nda: true }); // another window; the caller's page does not know
+      const r = await frage(p2.id);
+      assert.equal(r.status, 403);
+      const j = await r.json();
+      assert.equal(j.grund, "nda");
+      assert.match(j.error, /^NDA-Projekt/);
+      assert.equal(extern.length, 1, "nothing was sent");
+      process.env.OPENAI_API_KEY = "test"; db.update("LlmConnection", conn.id, { active: false });
+      assert.equal((await frage(p2.id)).status, 403, "the env-key fallback is a target outside as well");
+      delete process.env.OPENAI_API_KEY;
+      db.update("LlmConnection", conn.id, { active: true, base_url: `http://127.0.0.1:${/** @type {any} */ (modell.address()).port}/v1` });
+      assert.equal((await frage(p2.id)).status, 200);
+      assert.match(gesehen[0], /Testhaus Süd/);
+      assert.equal(extern.length, 1);
+    } finally {
+      globalThis.fetch = echt; delete process.env.OPENAI_API_KEY;
+      db.remove("LlmConnection", conn.id); db.update("Project", p2.id, { nda: false }); modell.close();
+    }
   });
 
   it("without projekt_id/kontext the route behaves as before", async () => {

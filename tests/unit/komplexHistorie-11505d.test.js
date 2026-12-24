@@ -2,8 +2,9 @@
 // several histories of a page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { leereKomplexHistorie, aufzeichnen, gesteStart, gesteEnde, gesteAbbrechen, schrittZurueck, schrittVor, neuesterVerlauf, verlaufNummern, naechsteNr } from "@core/lib/komplexHistorie.js";
+import { leereKomplexHistorie, aufzeichnen, gesteStart, gesteEnde, gesteAbbrechen, schrittZurueck, schrittVor, neuesterVerlauf, verlaufNummern, naechsteNr, historieNachStand } from "@core/lib/komplexHistorie.js";
 import { UNDO_MAX } from "@core/lib/undoStack";
+import { readFileSync } from "node:fs";
 
 const st = (/** @type {number} */ x) => ({ site_parcel: { points: [{ x, y: 0 }] }, buildings: [] });
 
@@ -85,4 +86,17 @@ test("one order for several histories: undo takes the newest step, redo brings t
   assert.deepEqual(wieder, ["lage", "modell", "lage"]);
   assert.equal(neuesterVerlauf([]), null);
   assert.equal(neuesterVerlauf([{ name: "x" }]), null);
+});
+
+test("furniture history (finding A-1): a state the tab did not write ends the history - Strg+Z never writes project A into B", () => {
+  const a0 = { "guid:a": [{ id: "m1", x: 1 }] }, a1 = { "guid:a": [{ id: "m1", x: 2 }] }, b = { "guid:b": [{ id: "m9", x: 5 }] };
+  const h = aufzeichnen(leereKomplexHistorie(), a0);
+  assert.equal(historieNachStand(h, a0, a1, a1), h, "own write: the step stays");
+  assert.equal(historieNachStand(h, a1, structuredClone(a1), a1), h, "same content from the server: the step stays");
+  const nachWechsel = historieNachStand(h, a1, b, a1);
+  assert.equal(schrittZurueck(nachWechsel, b), null, "project B: nothing to undo");
+  const mitRedo = /** @type {any} */ (schrittZurueck(h, a1)).historie;
+  assert.equal(schrittVor(historieNachStand(mitRedo, a0, b, a0), b), null, "nothing to redo either");
+  const seite = readFileSync(new URL("../../packages/nova-designer/src/pages/ComplexDesigner.jsx", import.meta.url), "utf8");
+  assert.match(seite, /<InteriorDesigner key=\{project\?\.id/, "a project switch mounts the tab anew");
 });

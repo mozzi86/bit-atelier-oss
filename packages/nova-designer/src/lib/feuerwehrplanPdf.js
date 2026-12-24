@@ -161,6 +161,7 @@ export async function feuerwehrplanPdf({ png, projekt, geschoss, datum, legende 
   pdf.text(pdf.splitTextToSize(HAFTUNGSZEILE, L.hinweis.w - 6), L.hinweis.x + 3, L.hinweis.y + 4);
 
   const name = dateiname || `Feuerwehrplan_${String(projekt || "BIT-Atelier").replace(/[^\w-]+/g, "_")}_${String(geschoss).replace(/[^\w-]+/g, "_")}.pdf`;
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   pdf.save(name);
   return { seiten: pdf.getNumberOfPages(), dateiname: name, vermerk: !!vz };
 }

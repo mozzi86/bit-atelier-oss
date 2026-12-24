@@ -23,7 +23,6 @@ import TenderPanel from "@ava/components/TenderPanel";
 import PriceComparison from "@ava/components/PriceComparison";
 import PriceReferencePanel from "@ava/components/PriceReferencePanel";
 import SettlementPanel from "@ava/components/SettlementPanel";
-import CostControl from "@ava/components/CostControl";
 import KostenberechnungTabelle from "@ava/components/KostenberechnungTabelle";
 import PreisSchichtPanel from "@ava/components/PreisSchichtPanel";
 import DeckungsReport from "@ava/components/DeckungsReport";
@@ -39,10 +38,11 @@ import KatalogEditor from "@core/components/catalogs/KatalogEditor";
 // Phase 33 / W7 (Plan 33-04) — Preisquellen: Büro-Preisspiegel und Ernte.
 import ReferenzpreisPoolPanel from "@ava/components/ReferenzpreisPoolPanel";
 import { ordneAlleZu } from "@ava/lib/stlbMatch";
-import { neueSchicht } from "@ava/lib/preisschichten";
+import { neueSchicht, preisCacheAenderungen } from "@ava/lib/preisschichten";
 import { laufErzeugen } from "@ava/lib/regelLauf";
 import { vertragsmengenEinfrieren } from "@ava/lib/vobMengen";
 import { regelAusMuster } from "@ava/lib/mengenregeln";
+import { reiheMitSzenario, szenarioVon } from "@core/lib/baupreisindex";
 import { pruefeReferenzenOderWirf } from "@core/lib/rules/catalogs";
 import { classifiedElements } from "@core/lib/bimClassification";
 import { setzeProjektAufbauten, gibProjektAufbautenFrei } from "@core/lib/bauteil/aufbauten.js";
@@ -50,14 +50,20 @@ import { filterQuantity } from "@ava/lib/avaFilters";
 import { positionMode } from "@ava/components/avaUtils";
 import BestandsMengenKarte from "@ava/components/BestandsMengenKarte";
 import { buildTedQuery, parseTedResponse, parseDoeeCsv, aggregateLots } from "@ava/lib/priceReference";
-import { aktiveSchicht, rangfolge } from "@core/lib/rules/priceStack";
 import { nachtraegeDesProjekts } from "@core/lib/nachtraege";
 import { useTabParam } from "@core/lib/useTabParam";
 import { useI18n, englischErgaenzen } from "@core/lib/i18n";
 // 115-05b part 2 (A-7): the note of a classification refused on a stale copy of the model (lazy i18n part, not in the entry chunk)
 import { EN as EN_STANDWAECHTER } from "@core/lib/i18nTeile/standwaechter-115-05b.js";
 englischErgaenzen(EN_STANDWAECHTER);
+// "{n} Einheitspreise folgen der Indexreihe" is shown by this page, not only by the lazy cost control
+import { EN as EN_KETTENSTAND } from "@core/lib/i18nTeile/kettenstand.js";
+englischErgaenzen(EN_KETTENSTAND);
 import { attributPatch, istAbgeleitet } from "@core/lib/bauteil/attribute.js";
+
+// 23.12.2026: loaded with its tab, like the functional tender — charts, prints and the document chain are half of this route's size
+const CostControl = React.lazy(() => import("../components/CostControl"));
+const LeistungsprogrammKarte = React.lazy(() => import("../components/LeistungsprogrammKarte"));
 
 // The eight AVA tabs, addressable as #/AVA?tab=<key> (72-15, N-16). The keys are
 // the TabsTrigger values below and a contract: links from Finance (?tab=control,
@@ -75,6 +81,10 @@ const AVA_REITER_ALIAS = {
   abrechnung: "settlement",
   kostenkontrolle: "control",
 };
+
+/** Index series by id; rows with scenarios get their calculated forecast points, so an index layer with a target date in the future has a forecast.
+ * @param {any[]|undefined} zeilen catalogue Preisindexreihe @param {import("@core/lib/baupreisindex").Szenario} szenario @returns {Record<string, any>} */
+const reihenNachId = (zeilen, szenario) => Object.fromEntries((zeilen || []).map((r) => [r.id ?? r.reihe, reiheMitSzenario(r, szenario)]));
 
 // AVA — Ausschreibung · Vergabe · Abrechnung (NOVA-AVA-style, BIM-gekoppelt).
 export default function AVA() {
@@ -120,21 +130,44 @@ export default function AVA() {
   // (Back returns to the previous tab), reload keeps it, ?projekt stays untouched.
   const [tab, setTab] = useTabParam(AVA_REITER, "lv", { alias: AVA_REITER_ALIAS });
 
+  // (the serverless and cloud builds have no /api/catalogs: there the shipped index series applies and says so)
+  // 23.12.2026: records the document chain needs and that could not be loaded — shown in the cost control instead of counting as "none"
+  const [katalogeDa, setKatalogeDa] = useState(false); // read once, or known to be not readable
+  const [katalogFehler, setKatalogFehler] = useState(/** @type {string|null} */ (null));
+  const [schichtenFehler, setSchichtenFehler] = useState(/** @type {string|null} */ (null));
+  const ladeFehler = useMemo(() => [katalogFehler && `${t("Kataloge")}: ${katalogFehler}`, schichtenFehler && `${t("Preisschichten")}: ${schichtenFehler}`].filter((x) => typeof x === "string"),
+    [katalogFehler, schichtenFehler, t]);
+
+  // the one place the office catalogues are read; null = not loaded (the lists shown before stay, the error is reported)
+  const ladeKataloge = useCallback(async () => {
+    try {
+      const r = await fetch("/api/catalogs");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const k = await r.json();
+      setKataloge(k); setKatalogFehler(null);
+      return k;
+    } catch (e) {
+      if (DATENQUELLE === "express") setKatalogFehler(e instanceof Error ? e.message : String(e));
+      return null;
+    } finally {
+      setKatalogeDa(true);
+    }
+  }, []);
+
   useEffect(() => {
     bitApi.entities.Contact.list("name").then(setContacts);
-    fetch("/api/catalogs")
-      .then((r) => (r.ok ? r.json() : {}))
-      .then(setKataloge)
-      .catch(() => setKataloge({}));
-  }, []);
+    ladeKataloge();
+  }, [ladeKataloge]);
 
   // Race-Schutz (ME-02): Antworten eines Reloads für ein inzwischen gewechseltes
   // Projekt werden verworfen — sonst kann ein langsamer Reload veraltete Listen setzen.
+  const [listenVon, setListenVon] = useState(/** @type {string|null} */ (null)); // project whose lists are shown
   const projectIdRef = useRef(projectId);
   useEffect(() => { projectIdRef.current = projectId; }, [projectId]);
 
   const reload = useCallback(async (pid) => {
-    if (!pid) return;
+    if (!pid) return undefined;
+    let ohneSchichten = /** @type {string|null} */ (null);
     const [pos, td, bd, ms, blds, cos, bims, flt, prefs, schichten, vtr, dck,
       regeln, laeufe, pLaeufe, snaps] = await Promise.all([
       bitApi.entities.LVPosition.filter({ project_id: pid }),
@@ -149,7 +182,7 @@ export default function AVA() {
       bitApi.entities.PriceReference.list(),
       // Schemalose Entitäten (Phase 33). `.catch(() => [])`, weil ein Projekt
       // ohne Preisschichten kein Fehler ist — es ist der Normalfall vor dem Import.
-      bitApi.entities.PreisSchicht.filter({ project_id: pid }).catch(() => []),
+      bitApi.entities.PreisSchicht.filter({ project_id: pid }).catch((e) => { ohneSchichten = e instanceof Error ? e.message : String(e); return []; }),
       bitApi.entities.ProjectContract.filter({ project_id: pid }).catch(() => []),
       bitApi.entities.Deckung.filter({ project_id: pid }).catch(() => []),
       bitApi.entities.MengenRegel.filter({ project_id: pid }).catch(() => []),
@@ -159,7 +192,8 @@ export default function AVA() {
       bitApi.entities.ParitaetsLauf.list().catch(() => []),
       bitApi.entities.BimSnapshot.filter({ project_id: pid }).catch(() => []),
     ]);
-    if (pid !== projectIdRef.current) return; // veraltete Antwort verwerfen (ME-02)
+    if (pid !== projectIdRef.current) return undefined; // veraltete Antwort verwerfen (ME-02)
+    setListenVon(pid);
     setPositions(pos);
     setTenders(td);
     setBids(bd);
@@ -171,12 +205,15 @@ export default function AVA() {
     setFilters(flt);
     setPriceRefs(prefs);
     setPreisSchichten(schichten || []);
+    setSchichtenFehler(ohneSchichten);
     setVertraege(vtr || []);
     setDeckungen(dck || []);
     setMengenRegeln(regeln || []);
     setRegelLaeufe(laeufe || []);
     setParitaetsLaeufe(pLaeufe || []);
     setSnapshots(snaps || []);
+    // the lists as read, for a caller that goes on calculating before the next render; null = price layers not readable
+    return { positionen: pos, schichten: ohneSchichten ? null : schichten || [] };
   }, []);
 
   useEffect(() => { if (projectId) reload(projectId); }, [projectId, reload]);
@@ -460,12 +497,8 @@ export default function AVA() {
     return (p) => m.get(p?.id) || [];
   }, [preisSchichten]);
 
-  const indexReihen = useMemo(() => {
-    /** @type {Record<string, any>} */
-    const out = {};
-    for (const r of kataloge.Preisindexreihe || []) out[r.id ?? r.reihe] = r;
-    return out;
-  }, [kataloge.Preisindexreihe]);
+  const indexSzenario = szenarioVon(/** @type {any} */ (project)?.preissteigerung?.szenario);
+  const indexReihen = useMemo(() => reihenNachId(kataloge.Preisindexreihe, indexSzenario), [kataloge.Preisindexreihe, indexSzenario]);
 
   const deckungJePosition = useMemo(() => {
     const m = new Map();
@@ -485,8 +518,8 @@ export default function AVA() {
     try {
       await bitApi.entities.PreisSchicht.create({ ...schicht, project_id: projectId });
       toast.success("Preisschicht angelegt");
-      await reload(projectId);
-      await recomputePreisCache({ silent: true });
+      // with the lists just read: those of this render do not know the new layer yet
+      await recomputePreisCache({ silent: true, ...(await reload(projectId)) });
     } catch (err) {
       console.error("Preisschicht anlegen fehlgeschlagen:", err);
       toast.error("Preisschicht konnte nicht gespeichert werden");
@@ -494,40 +527,38 @@ export default function AVA() {
   };
 
   const preisCacheRef = useRef(false);
+  /**
+   * Writes the price of the active layer into unit_price where it differs. Without lists in opts those of this render are used.
+   * @param {{silent?: boolean, positionen?: any[], schichten?: any[]|null, kataloge?: Record<string, any[]>, szenario?: any}} [opts]
+   * @returns {Promise<number>} number of changed positions
+   */
   const recomputePreisCache = useCallback(async (opts = {}) => {
-    if (preisCacheRef.current) return;
+    if (preisCacheRef.current || opts.schichten === null) return 0;
     preisCacheRef.current = true;
     try {
-      const rf = rangfolge(kataloge.PreisRangfolge || []);
-      if (rf.leer) return; // ohne Katalog keine Rangfolge — und keine geratene
-      let changed = 0;
-      for (const p of positions) {
-        const sch = schichtenJePosition(p);
-        if (!sch.length) continue;
-        const a = aktiveSchicht(sch, indexReihen, rf);
-        const alt = p.unit_price ?? null;
-        const neu = a.ep;
-        const gleich = alt == null && neu == null
-          ? true
-          : alt != null && neu != null && Math.abs(alt - neu) <= 0.005;
-        if (gleich && (p.preis_schicht_id ?? null) === (a.schicht?.id ?? null)) continue;
-        await bitApi.entities.LVPosition.update(p.id, {
-          unit_price: neu,
-          preis_schicht_id: a.schicht?.id ?? null,
-          preis_art: a.art ?? null,
-        });
-        changed += 1;
-      }
-      if (changed > 0) {
-        if (!opts.silent) toast.success(`${changed} Einheitspreise aus dem Preisstapel abgeleitet`);
+      const k = opts.kataloge || kataloge;
+      const reihen = opts.kataloge || opts.szenario ? reihenNachId(k.Preisindexreihe, szenarioVon(opts.szenario ?? indexSzenario)) : indexReihen;
+      const liste = preisCacheAenderungen({ positionen: opts.positionen || positions, schichten: opts.schichten || preisSchichten, reihen, rangfolgeKatalog: k.PreisRangfolge });
+      if (!liste) return 0; // ohne Katalog keine Rangfolge — und keine geratene
+      for (const { id, patch } of liste) await bitApi.entities.LVPosition.update(id, patch);
+      if (liste.length > 0) {
+        if (!opts.silent) toast.success(`${liste.length} Einheitspreise aus dem Preisstapel abgeleitet`);
         await reload(projectId);
       } else if (!opts.silent) {
         toast("Alle Einheitspreise entsprechen der aktiven Preisschicht");
       }
+      return liste.length;
     } finally {
       preisCacheRef.current = false;
     }
-  }, [positions, kataloge.PreisRangfolge, schichtenJePosition, indexReihen, projectId, reload]);
+  }, [positions, preisSchichten, kataloge, indexSzenario, indexReihen, projectId, reload]);
+
+  // 23.12.2026: after a changed index series or scenario the prices of index layers follow at once, and the number is named — the document
+  // chain shows the new total in the same moment, so nobody should wonder where it comes from
+  const indexPreiseNachziehen = async (/** @type {{kataloge?: Record<string, any[]>, szenario?: any}} */ neu) => {
+    const n = await recomputePreisCache({ silent: true, ...(await reload(projectId)), ...neu });
+    if (n > 0) toast(t("{n} Einheitspreise folgen der Indexreihe").replace("{n}", String(n)));
+  };
 
   // --- Phase 33 / W7: Referenzpreis-Pool, Ernte, STLB-Bilanz -----------------
   // Der Pool ist ein BÜROWEITER Katalog (kein project_id) — deshalb kommt er aus
@@ -877,8 +908,7 @@ export default function AVA() {
     try {
       await bitApi.entities.MengenMuster.create(muster);
       toast.success("Muster büroweit gespeichert — im nächsten Projekt verfügbar");
-      const k = await fetch("/api/catalogs").then((r) => (r.ok ? r.json() : {}));
-      setKataloge(k);
+      await ladeKataloge();
     } catch (err) {
       console.error("Muster speichern fehlgeschlagen:", err);
       toast.error("Muster konnte nicht gespeichert werden");
@@ -905,9 +935,9 @@ export default function AVA() {
     try {
       if (zeile.id) await bitApi.entities[entity].update(zeile.id, zeile);
       else await bitApi.entities[entity].create(zeile);
-      const k = await fetch("/api/catalogs").then((r) => (r.ok ? r.json() : {}));
-      setKataloge(k);
+      const k = await ladeKataloge();
       toast.success(`${entity} gespeichert`);
+      if (k && (entity === "Preisindexreihe" || entity === "PreisRangfolge")) await indexPreiseNachziehen({ kataloge: k });
     } catch (err) {
       console.error(`${entity} speichern fehlgeschlagen:`, err);
       toast.error(`${entity} konnte nicht gespeichert werden`);
@@ -917,9 +947,9 @@ export default function AVA() {
   const katalogLoeschen = async (entity, zeile) => {
     if (!zeile?.id) return;
     await bitApi.entities[entity].delete(zeile.id);
-    const k = await fetch("/api/catalogs").then((r) => (r.ok ? r.json() : {}));
-    setKataloge(k);
+    const k = await ladeKataloge();
     toast("Override gelöscht — der Bürostandard gilt wieder");
+    if (k && (entity === "Preisindexreihe" || entity === "PreisRangfolge")) await indexPreiseNachziehen({ kataloge: k });
   };
 
   const selectedTender = tenders.find((t) => t.id === selectedTenderId) || null;
@@ -1113,6 +1143,10 @@ export default function AVA() {
               selectedTenderId={selectedTenderId} onSelect={openTender}
               onCreate={createTender} onUpdate={updateTender} onDelete={deleteTender}
             />
+            {/* Plan 2030 B1: functional tender with scoring matrix, loaded with the tab */}
+            <React.Suspense fallback={null}>
+              <LeistungsprogrammKarte tenders={tenders} gewaehltId={selectedTenderId} bids={bids} positions={positions} projekt={project} onUpdate={updateTender} onCreate={createTender} />
+            </React.Suspense>
           </TabsContent>
 
           <TabsContent value="prices" className="pt-4">
@@ -1150,7 +1184,11 @@ export default function AVA() {
             {/* Die Kostenberechnungs-Sicht ist mit W6 in den eigenen Reiter
                 „Kostenberechnung" gezogen (Tabs 6 → 8). Hier bleibt die
                 Kostenkontrolle gegen Ausschreibung/Angebote/Aufmaß. */}
-            <CostControl positions={positions} tenders={tenders} bids={bids} measurements={measurements} changeOrders={projectCOs} priceRefs={priceRefs} />
+            <React.Suspense fallback={<p className="text-sm text-muted-foreground">{t("Daten werden geladen …")}</p>}>
+            <CostControl positions={positions} tenders={tenders} bids={bids} measurements={measurements} changeOrders={projectCOs} priceRefs={priceRefs} onNeuLaden={() => Promise.all([reload(projectId), ladeKataloge()])}
+              onSzenario={(szenario) => indexPreiseNachziehen({ szenario })} kataloge={kataloge} preisSchichten={preisSchichten} ladeFehler={ladeFehler} listenDa={katalogeDa && listenVon === projectId}
+              modell={bimModel} ifcAktiv={Boolean(ifcElements?.length)} onLvOeffnen={() => setTab("lv")} />
+            </React.Suspense>
           </TabsContent>
         </Tabs>
       </div>

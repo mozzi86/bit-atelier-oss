@@ -6,8 +6,9 @@
 // 2. Real records (fresh BIT_DATA_DIR, only the test house of the global setup): the count equals the API answer, every
 //    activity line names a project of the API answer, the area tile says "—" or a sum of entered areas — never "Tsd.".
 // 3. Portfolio chip #projekt-umfang: visible at 1440 px (min-[1440px]:inline-flex is generated again), hidden at 1280 px.
-// 3b. Status badge of the current project: hidden below 1024 px (the 640-767 band of 72-10 overflowed the header next to the
-//    extended user switcher after the max-* variants came back), visible at 1280 px; no header overflow at 700 px.
+// 3b. Status badge of the current project: hidden below 1280 px (the 640-767 band of 72-10 overflowed the header next to the
+//    extended user switcher after the max-* variants came back, at 1024 px it pushed the right group out of the window),
+//    visible at 1280 px; no header overflow and no control outside the window at 375, 700, 768, 1024, 1279 and 1280 px.
 // 4. Work surface (ws variant): Komplex-Designer tab "site" at 1440 × 900 → the tab panel scrolls on its own (overflow-y auto,
 //    ws:overflow-y-auto); at 1440 × 700 (below 760 px height) normal page flow (overflow-y visible).
 // Screenshots go to .planning/phases/112-fremdpruefung-2026-11-08/tmp-e2e/112-01/.
@@ -108,7 +109,7 @@ test("portfolio chip: visible from 1440 px, hidden below", async ({ page }) => {
   await expect(chip).toBeHidden();
 });
 
-test("status badge: hidden below 1024 px (no room next to the user switcher), header without overflow", async ({ page }) => {
+test("status badge: hidden below 1280 px (no room next to the user switcher), header without overflow", async ({ page }) => {
   const fehler = wache(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/Projects");
@@ -116,12 +117,17 @@ test("status badge: hidden below 1024 px (no room next to the user switcher), he
   await expect(badge).toBeVisible({ timeout: 30000 });
   expect((await badge.innerText()).trim().length).toBeGreaterThan(0);
   const kopf = page.locator("header").first();
-  for (const breite of [700]) {
+  for (const breite of [375, 700, 768, 1024, 1279, 1280]) {
     await page.setViewportSize({ width: breite, height: 900 });
-    await expect(badge).toBeHidden();
+    await expect(badge).toBeVisible({ visible: breite >= 1280 });
     const masse = await kopf.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth, doc: document.documentElement.scrollWidth, fenster: window.innerWidth }));
     expect(masse.scroll, `header overflows at ${breite} px: ${JSON.stringify(masse)}`).toBeLessThanOrEqual(masse.client);
     expect(masse.doc, `page scrolls sideways at ${breite} px: ${JSON.stringify(masse)}`).toBeLessThanOrEqual(masse.fenster);
+    // The shell cuts overflow, so a control outside the window causes no scrollbar: measure each one.
+    const draussen = await kopf.locator("button, select, a").evaluateAll((els) => els
+      .filter((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().right > window.innerWidth + 0.5)
+      .map((el) => el.getAttribute("aria-label") || el.textContent));
+    expect(draussen, `header controls outside the window at ${breite} px`).toEqual([]);
   }
   await page.setViewportSize({ width: 700, height: 900 });
   await page.screenshot({ path: path.join(ORDNER, "kopfzeile-700.png"), clip: { x: 0, y: 0, width: 700, height: 80 } });

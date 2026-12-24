@@ -15,6 +15,8 @@
 // Out: values per dimension, knock-outs, ranking. Pure, node-testable.
 
 import { compositeScore } from "@core/lib/compositeScore";
+import { gwpVariante, gwpWandaufbau } from "@core/lib/bauteil/oekobilanz.js";
+import { lebenszykluskosten } from "@designer/lib/lebenszykluskosten";
 
 /**
  * Grey energy guide values [ASSUMED, order of magnitude of ÖKOBAUDAT modules A1–A3 for solid
@@ -40,6 +42,12 @@ export const DIMENSIONEN = Object.freeze([
     quelle: "Wohnfläche / BGF (Kennzahl effizienz) — je kleiner der Erschließungsanteil, desto höher" },
   { key: "graueEnergie", label: "Graue Energie", einheit: "kg CO₂e/m² WF", richtung: "niedrig", standard: 0, annahme: true,
     quelle: "(BGF × 300 + Außenwand × 120 + Dach × 150) kg CO₂e / Wohnfläche — [ASSUMED] Größenordnung, Datenquelle und Lizenz offen (D-P75-10-C); Gewicht 0 im Bürostandard" },
+  // Plan 2030 A2: GWP from the catalogue build-up (oekobilanz.js) — weight 0 until the ÖKOBAUDAT import settles the source.
+  { key: "co2", label: "CO₂ aus Bauteilkatalog (A1–A3, C3–C4)", einheit: "kg CO₂e/m² WF", richtung: "niedrig", standard: 0, annahme: true,
+    quelle: "Außenwand × GWP des Wandaufbaus (Hülle des Projekts, ohne eigenen Aufbau die zweischalige Standardwand; Schichtdicke × Rohdichte × ÖKOBAUDAT-Größenordnung je kg) + BGF × 230 kg CO₂e für Decken, Dach, Gründung, Ausbau, je Wohnfläche [ASSUMED]" },
+  // Plan 2030 A1: life-cycle costs after DIN 18960 — weight 0 in the office standard until the cost sources are settled.
+  { key: "lcc", label: "Lebenszykluskosten 50 Jahre (DIN 18960)", einheit: "€/m² WF", richtung: "niedrig", standard: 0, annahme: true,
+    quelle: "Herstellkosten 2 600 €/m² BGF + Barwert der Betriebskosten (KG 310/330/350) und der Instandsetzung (KG 400, Nutzungsdauern) über 50 Jahre, Zins 2,5 %, Preissteigerung 2 % — je Wohnfläche [ASSUMED]" },
 ]);
 
 /** Office standard weights (D-P75-10-B): equal for the four decided dimensions, grey energy 0. */
@@ -53,7 +61,7 @@ const umfang = (p) => (Array.isArray(p) ? p.reduce((s, q, i) => s + Math.hypot(p
 /**
  * Values of every dimension and the knock-outs of ONE proposal card.
  * @param {any} karte kartenDaten of a proposal
- * @param {{footprintM?: Array<{x:number,z:number}>|null, storeys?: number, storeyHeight_m?: number}} ctx
+ * @param {{footprintM?: Array<{x:number,z:number}>|null, storeys?: number, storeyHeight_m?: number, aufbauId?: string|null, herstellkosten_eur_m2?: number}} ctx
  * @returns {{werte: Record<string, number|null>, ko: string[]}}
  */
 export function bewertungsWerte(karte, ctx = {}) {
@@ -75,6 +83,9 @@ export function bewertungsWerte(karte, ctx = {}) {
   const werte = {
     av: r4(av), versiegelung: r4(versiegelung), belichtung: r4(kz(karte, "fassade_je_we_m")),
     effizienz: r4(kz(karte, "effizienz")), graueEnergie: graue === null ? null : Math.round(graue * 10) / 10,
+    co2: gwpVariante({ bgf_m2: bgf, aussenwand_m2: wand, wohnflaeche_m2: wf, aufbauId: ctx.aufbauId })?.je_m2_wf ?? null,
+    lcc: lebenszykluskosten({ bgf_m2: bgf, wohnflaeche_m2: wf, huelle_m2: wand !== null && belegt !== null ? wand + 2 * belegt : 0,
+      herstellkosten_eur_m2: ctx.herstellkosten_eur_m2 })?.lcc_je_m2_wf ?? null,
   };
   // Knock-outs: hard code rules only (warn, not fail, is no knock-out — a design trade-off).
   const ko = [];
@@ -83,6 +94,40 @@ export function bewertungsWerte(karte, ctx = {}) {
   const rw = kz(karte, "rettungsweg_max_m");
   if (rw !== null && rw > RETTUNGSWEG_GRENZE_M + 1e-9) ko.push(`Rettungsweg ${rw.toFixed(1).replace(".", ",")} m > ${RETTUNGSWEG_GRENZE_M} m (MBO §35)`);
   return { werte, ko };
+}
+
+/**
+ * Hull build-up of the project for the CO₂ figures, with the state of its record. Until the record of THIS project is there the id is
+ * null (usePlanModel may still hold the one of the project before).
+ * @param {{laedt?: boolean, ladeFehler?: boolean, envComposite?: string|null}|null|undefined} plan usePlanModel result
+ * @returns {{aufbauId: string|null, stand: "laedt"|"fehler"|"da"}}
+ */
+export function projektWandaufbau(plan) {
+  const stand = plan?.laedt ? "laedt" : plan?.ladeFehler ? "fehler" : "da";
+  return { aufbauId: stand === "da" ? plan?.envComposite || null : null, stand };
+}
+
+/** Sentences of co2AufbauText (i18n keys). */
+const CO2_AUFBAU_SATZ = Object.freeze({
+  projekt: "CO₂ mit dem Wandaufbau des Projekts „{name}“.",
+  ohne: "CO₂ mit der Standardwand „{name}“: für die Hülle des Projekts ist kein Wandaufbau gewählt.",
+  unbekannt: "CO₂ mit der Standardwand „{name}“: Der für die Hülle gewählte Wandaufbau ist nicht mehr vorhanden oder hat keine Schichten.",
+  laedt: "Wandaufbau des Projekts wird geladen … Bis dahin CO₂ mit der Standardwand „{name}“.",
+  fehler: "Wandaufbau des Projekts nicht geladen: CO₂ mit der Standardwand „{name}“.",
+});
+
+/**
+ * Sentence that names the wall build-up behind the CO₂ figures.
+ * @param {string|null|undefined} aufbauId hull build-up of the project (envComposite)
+ * @param {(k: string) => string} t
+ * @param {"laedt"|"fehler"|"da"} [stand] state of the project record (projektWandaufbau)
+ * @returns {string}
+ */
+export function co2AufbauText(aufbauId, t, stand = "da") {
+  const a = gwpWandaufbau(aufbauId);
+  const fall = !a.standard ? "projekt" : stand !== "da" ? stand : aufbauId ? "unbekannt" : "ohne";
+  const satz = t(CO2_AUFBAU_SATZ[fall]).replace("{name}", t(a.name));
+  return a.ohneWert.length ? `${satz} ${t("Ohne CO₂-Kennwert, nicht enthalten")}: ${a.ohneWert.join(", ")}.` : satz;
 }
 
 /**

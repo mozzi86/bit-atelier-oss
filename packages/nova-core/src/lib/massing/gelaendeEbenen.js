@@ -7,6 +7,8 @@
 // Frames. The sandbox raster (gelaende.js) is in SITE metres {x east, y south}; the building model is in MODEL metres
 // {x east, z south} with model = site − massing_layer.bezug. The elevation model (useElevationGrid) is a square grid centred on
 // the project location = the model origin, rows SOUTH → north, columns west → east, heights in m above sea level.
+// With a rotated plan (georeference of the survey: bearing of the plan's "up", clockwise from grid north) the elevation model is read at
+// the rotated position, so the slope lies under the building as in reality.
 // Everything this module hands out is a raster in MODEL metres (its y is the model z) with heights relative to ±0,00 (ground floor).
 //
 // ±0,00 of the elevation model: the highest terrain point under the footprint (rule of the user for a hillside house: "±0 = the wall
@@ -44,12 +46,28 @@ export function rasterGueltig(g) {
 }
 
 /**
+ * A point of the plan in the north-up frame of the elevation model (same sense as modellZuGeo in xrPasspunkte.js).
+ * @param {PktXZ} p m around the project location, plan axes
+ * @param {number} drehung_grad bearing of the plan's "up", clockwise from grid north
+ * @returns {PktXZ} m, x east, z south
+ */
+function nachNorden(p, drehung_grad) {
+  const w = (drehung_grad * Math.PI) / 180, c = Math.cos(w), s = Math.sin(w);
+  return { x: p.x * c - p.z * s, z: p.x * s + p.z * c };
+}
+
+/** Usable rotation in degrees, a missing one counts as 0. @param {any} v @returns {number} */
+const gradVon = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/**
  * The elevation grid as a raster in model metres (heights stay in m above sea level).
  * @param {number[][]} grid square grid, rows south → north, columns west → east, m above sea level
  * @param {number} patch_m edge length the grid covers, m (centred on the model origin)
+ * @param {number} [drehung_grad] bearing of the plan's "up", clockwise from grid north; with it the raster covers the largest square in
+ *   plan axes inside the patch (no height is taken from outside the grid)
  * @returns {Gelaende|null} null for an unusable grid
  */
-export function demAlsRaster(grid, patch_m) {
+export function demAlsRaster(grid, patch_m, drehung_grad = 0) {
   const n = Array.isArray(grid) ? grid.length : 0;
   if (n < 2 || !(patch_m > 0) || grid.some((z) => !Array.isArray(z) || z.length < n)) return null;
   /** @type {number[]} */
@@ -57,7 +75,11 @@ export function demAlsRaster(grid, patch_m) {
   // raster row j runs north → south (model z grows southwards): the grid's last row (north) comes first
   for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) h.push(Number(grid[n - 1 - j][i]));
   if (!h.every(Number.isFinite)) return null;
-  return { nx: n, ny: n, zelle: patch_m / (n - 1), x0: -patch_m / 2, y0: -patch_m / 2, h };
+  const nord = { nx: n, ny: n, zelle: patch_m / (n - 1), x0: -patch_m / 2, y0: -patch_m / 2, h };
+  if (!(drehung_grad % 360)) return nord;
+  const w = (drehung_grad * Math.PI) / 180, halb = patch_m / 2 / (Math.abs(Math.cos(w)) + Math.abs(Math.sin(w))), zelle = (2 * halb) / (n - 1);
+  return { nx: n, ny: n, zelle, x0: -halb, y0: -halb,
+    h: h.map((_, k) => hoeheBei(nord, nachNorden({ x: -halb + (k % n) * zelle, z: -halb + Math.floor(k / n) * zelle }, drehung_grad))) };
 }
 
 /**
@@ -116,13 +138,14 @@ function imPolygon(/** @type {PktXZ[]} */ poly, /** @type {PktXZ} */ p) {
  * W-1118-23: heights typed in per building corner (`punkte` = the stored `gelaende_layer`, gelaendeEcken.js) give a layer where the
  * sandbox has none: order per layer = sandbox raster > typed corner points > (existing ground only) elevation model. [ASSUMED] the
  * sandbox wins because it is the detailed model of the whole site; the panel shows the corner heights it gives and says so.
- * @param {{massing?: any, demGrid?: number[][]|null, patch_m?: number, umriss?: PktXZ[]|null, lageSite?: {x: number, y: number}|null, okffNHN_m?: number|null, punkte?: any}} q
+ * @param {{massing?: any, demGrid?: number[][]|null, patch_m?: number, umriss?: PktXZ[]|null, lageSite?: {x: number, y: number}|null, okffNHN_m?: number|null, punkte?: any, drehung_grad?: number|null}} q
  *   okffNHN_m = surveyed level of the ground floor (±0,00) in m above sea level; with it the elevation model is placed exactly,
  *   patch_m default 200 m; lageSite = site point of the model origin when the layer stores no `bezug` (a layer without bodies never
  *   wrote one): the position of the body on the site (massing/lage.js startLageSite). Without both the rasters stay at the site origin.
+ *   drehung_grad = rotation of the georeference (survey), only for the elevation model: sandbox and corner heights are fixed to the building.
  * @returns {GelaendeEbenen} bezugNHN_m = level of ±0,00 above sea level when the existing ground comes from the elevation model
  */
-export function gelaendeEbenen({ massing = null, demGrid = null, patch_m = 200, umriss = null, lageSite = null, okffNHN_m = null, punkte = null } = {}) {
+export function gelaendeEbenen({ massing = null, demGrid = null, patch_m = 200, umriss = null, lageSite = null, okffNHN_m = null, punkte = null, drehung_grad = null } = {}) {
   const punkt = (/** @type {any} */ q) => (q && Number.isFinite(Number(q.x)) && Number.isFinite(Number(q.y)) ? { x: Number(q.x), y: Number(q.y) } : null);
   const bz = punkt(massing?.bezug) || punkt(lageSite) || { x: 0, y: 0 };
   const imModell = (/** @type {any} */ g) => (rasterGueltig(g) ? { nx: g.nx, ny: g.ny, zelle: g.zelle, x0: g.x0 - bz.x, y0: g.y0 - bz.y, h: g.h.map(Number) } : null);
@@ -135,7 +158,7 @@ export function gelaendeEbenen({ massing = null, demGrid = null, patch_m = 200, 
   if (aufnahme) return { bestand: aufnahme, neu, quelleBestand: "aufnahme", quelleNeu, bezugNHN_m: null };
   const eckBestand = rasterAusPunkten(punkteDerArt(punkte, "bestand"), umriss);
   if (eckBestand) return { bestand: eckBestand, neu, quelleBestand: "ecken", quelleNeu, bezugNHN_m: null };
-  const dem = demGrid ? demAlsRaster(demGrid, patch_m) : null;
+  const dem = demGrid ? demAlsRaster(demGrid, patch_m, gradVon(drehung_grad)) : null;
   if (!dem) return { bestand: null, neu, quelleBestand: null, quelleNeu, bezugNHN_m: null };
   // the surveyed level of the ground floor above sea level (building survey) replaces the rule "highest point under the footprint"
   const gemessen = okffNHN_m != null && Number.isFinite(Number(okffNHN_m));
@@ -291,12 +314,12 @@ export function ortVonSite(feld, p) {
  * ground floor (okffNHN_m) where known, else the highest point under the body (`umrissSite`). The elevation model has a resolution of
  * about 90 m: the start is a coarse slope, to be refined by survey or by hand — the caller says so.
  * @param {{feld: {w: number, d: number, mpp: number, cx: number, cy: number}, demGrid: number[][], patch_m?: number,
- *   umrissSite?: Array<{x: number, y: number}>|null, okffNHN_m?: number|null, zelle?: number}} q patch_m default 200 m; zelle default 1 m
- *   (2 m for fields over 15 000 m², the rule of the sandbox)
+ *   umrissSite?: Array<{x: number, y: number}>|null, okffNHN_m?: number|null, zelle?: number, drehung_grad?: number|null}} q patch_m default 200 m; zelle default 1 m
+ *   (2 m for fields over 15 000 m², the rule of the sandbox); drehung_grad as in gelaendeEbenen (the field has the axes of the plan)
  * @returns {{gelaende: Gelaende, bezugNHN_m: number, bezugQuelle: "bauaufnahme"|"regel"}|null} raster in SITE metres, heights m relative
  *   to ±0,00, rounded to cm; null without a usable grid or field
  */
-export function sandkastenAusHoehenmodell({ feld, demGrid, patch_m = 200, umrissSite = null, okffNHN_m = null, zelle }) {
+export function sandkastenAusHoehenmodell({ feld, demGrid, patch_m = 200, umrissSite = null, okffNHN_m = null, zelle, drehung_grad = null }) {
   if (!feld || !(feld.w > 0 && feld.d > 0 && feld.mpp > 0)) return null;
   const dem = demAlsRaster(demGrid, patch_m);
   if (!dem) return null;
@@ -304,12 +327,13 @@ export function sandkastenAusHoehenmodell({ feld, demGrid, patch_m = 200, umriss
   /** @type {Gelaende} */
   let g;
   try { g = leeresGelaende(feld.w, feld.d, { zelle: z }); } catch { return null; }
+  const ort = (/** @type {{x: number, y: number}} */ p) => nachNorden(ortVonSite(feld, p), gradVon(drehung_grad));
   const gemessen = okffNHN_m != null && Number.isFinite(Number(okffNHN_m));
-  const umriss = Array.isArray(umrissSite) && umrissSite.length >= 3 ? umrissSite.map((p) => ortVonSite(feld, p)) : null;
-  const mitte = ortVonSite(feld, { x: feld.w / 2, y: feld.d / 2 });
+  const umriss = Array.isArray(umrissSite) && umrissSite.length >= 3 ? umrissSite.map(ort) : null;
+  const mitte = ort({ x: feld.w / 2, y: feld.d / 2 });
   const bezug = gemessen ? Number(okffNHN_m) : umriss ? hoechsterPunktUnter(dem, umriss) : hoeheBei(dem, mitte);
   const h = g.h.map((_, k) => {
-    const p = ortVonSite(feld, { x: g.x0 + (k % g.nx) * g.zelle, y: g.y0 + Math.floor(k / g.nx) * g.zelle });
+    const p = ort({ x: g.x0 + (k % g.nx) * g.zelle, y: g.y0 + Math.floor(k / g.nx) * g.zelle });
     return r2(hoeheBei(dem, p) - bezug);
   });
   return { gelaende: { ...g, h }, bezugNHN_m: r2(bezug), bezugQuelle: gemessen ? "bauaufnahme" : "regel" };

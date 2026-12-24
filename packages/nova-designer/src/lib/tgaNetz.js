@@ -4,7 +4,7 @@
 // (REIHENFOLGE-BEREINIGT Block C: "63 darf nicht vor 41").
 //
 // In:  netz_layer = { version, knoten: [{ id, gewerk, art, level, x, z, name?, levelBis? }],
-//                     kanten: [{ id, gewerk, level, dn, von, nach, points: [{x,z}, …] }] }
+//                     kanten: [{ id, gewerk, level, dn, von, nach, points: [{x,z}, …], hoehe_m? }] }
 //      x/z in metres (plan coordinates of BimPlan2D), level = storey (0 = EG, negative = UG; 107-13), dn in mm
 //      (Elektro: conductor cross-section in mm² — same field, unit per Gewerk),
 //      store zones [{ points:[{x,z}], level, name }], concept inputs of the Haustechnik panel.
@@ -40,6 +40,24 @@ export const GEWERKE_TGA = {
   abwasser: { label: "Abwasser", medium: "Schmutzwasser", kuerzel: "AW", farbe: "#44403c", dnDefault: 100, dnListe: [50, 70, 100, 125, 150, 200], einheit: "mm" }, // 200 added in Phase 63 (Grundleitungen)
   elektro: { label: "Elektro", medium: "Strom", kuerzel: "EL", farbe: "#b8860b", dnDefault: 2.5, dnListe: [1.5, 2.5, 4, 6, 10, 16], einheit: "mm²" },
 };
+/**
+ * Default height of a new ventilation duct axis above the storey's structural floor in m (PLAN-10X V8b). [ASSUMED] ducts run
+ * under the ceiling of a usual 2.75–3.00 m storey; other trades start without a height (unknown).
+ */
+export const HOEHE_LUEFTUNG_STANDARD_M = 2.4;
+/** Highest accepted line height in m (anything above is a typing error, not a storey). */
+export const HOEHE_MAX_M = 20;
+
+/**
+ * Line height in m (axis above the storey's structural floor) or null = unknown: finite, 0 … HOEHE_MAX_M, rounded to cm.
+ * @param {unknown} v
+ * @returns {number|null}
+ */
+export function hoeheHaerten(v) {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v.replace(",", ".")) : v;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= HOEHE_MAX_M ? Math.round(n * 100) / 100 : null;
+}
+
 /** Trade keys in catalogue order. */
 export const GEWERK_KEYS = Object.keys(GEWERKE_TGA);
 
@@ -100,6 +118,8 @@ export function netzHardened(layer) {
       points: e.points.filter(isPt).map((p) => ({ x: p.x, z: p.z })),
       // Phase 63 (additive): slope override of a sewage run in %, null = table value per DN (entwaesserung.js).
       gefaelle_pct: Number.isFinite(e.gefaelle_pct) && e.gefaelle_pct > 0 ? e.gefaelle_pct : null,
+      // PLAN-10X V8b (additive): axis height above the storey's structural floor in m; absent = unknown (clash check stays plan view)
+      ...(hoeheHaerten(e.hoehe_m) != null ? { hoehe_m: hoeheHaerten(e.hoehe_m) } : {}),
       ...steckbriefFelderAus(e), // 100-02, additive
     }));
   return { version: 1, knoten, kanten };
@@ -171,7 +191,8 @@ export function neuerKnoten(netz, attrs) {
 /**
  * Add an edge (polyline). Endpoints snap onto the linked nodes' positions.
  * @param {object} netz
- * @param {{gewerk:string, level:number, dn?:number|null, von?:string|null, nach?:string|null, points:Array<{x:number,z:number}>}} attrs
+ * @param {{gewerk:string, level:number, dn?:number|null, von?:string|null, nach?:string|null, points:Array<{x:number,z:number}>, hoehe_m?:number|null}} attrs
+ *   hoehe_m: axis height in m; missing = HOEHE_LUEFTUNG_STANDARD_M for ventilation, unknown otherwise; null = unknown
  */
 export function neueKante(netz, attrs) {
   const base = netzHardened(netz);
@@ -186,6 +207,8 @@ export function neueKante(netz, attrs) {
     id: naechsteId("k", base.kanten), gewerk: attrs.gewerk, level: Math.round(attrs.level || 0),
     dn: Number.isFinite(attrs.dn) && attrs.dn > 0 ? attrs.dn : null, von, nach, points: pts,
   };
+  const hoehe = hoeheHaerten(attrs.hoehe_m === undefined && attrs.gewerk === "lueftung" ? HOEHE_LUEFTUNG_STANDARD_M : attrs.hoehe_m);
+  if (hoehe != null) kante.hoehe_m = hoehe;
   return { netz: { ...base, kanten: [...base.kanten, kante] }, kante };
 }
 
@@ -219,7 +242,7 @@ export function aendereKnoten(netz, id, patch) {
   return netzHardened({ ...base, knoten: base.knoten.map((k) => (k.id === id ? { ...k, ...patch, id } : k)) });
 }
 
-/** Patch edge attributes (dn, gewerk). */
+/** Patch edge attributes (dn, gewerk, hoehe_m — null removes the height). */
 export function aendereKante(netz, id, patch) {
   const base = netzHardened(netz);
   return netzHardened({ ...base, kanten: base.kanten.map((e) => (e.id === id ? { ...e, ...patch, id } : e)) });

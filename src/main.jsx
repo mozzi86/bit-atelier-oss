@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from '@/App.jsx'
 import ThemeProvider from '@core/components/theme/ThemeProvider'
 import { WurzelFehlergrenze } from '@core/components/ModulFehlergrenze'
-import '@fontsource-variable/inter'
+import './schrift.css'
 import '@core/index.css'
 import { registriereInstallPrompt } from '@/lib/settings/appInstall'
 import { DATENQUELLE, SERVERLOS } from '@core/lib/umgebung'
@@ -14,6 +14,10 @@ import '@/lib/werkstattAbleitungAnmelden'
 // Loaded after start (dynamic import) so the harness client stays out of the entry chunk (size budget, 1.10.0);
 // the speech field reads sprechDienst() only when the person presses the button, long after this has run.
 import('@/lib/sprechDienstAnmelden.js')
+// 23.12.2026: the cost lens of the BIM studio reads its amounts from the document chain (@ava) — registers that source.
+// Loaded after start like the line above (the entry chunk is at its size budget); the lens waits for the registration
+// (@core/lib/kostenQuelle aufKostenQuelle), so the order does not matter.
+import('@/lib/kostenBrilleAnmelden.js')
 import { installiereSitzungsKopf } from '@/lib/sitzungsKopf.js'
 
 // 70-03: start gate of the desktop shell (profile, storage folder, takeover).

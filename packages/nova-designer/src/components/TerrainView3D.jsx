@@ -13,14 +13,25 @@
 // gelaendeStudie (erdmassen, mittlereHoeheUnter) with the footprint at its real place
 // (footprintAmOrt) — B-103-01 fixed.
 //
+// Building pit (Musterhaus 07.12.2026): no second way of computing it any more. The strip shows the pit of the stored
+// building model through @core/lib/massing/baugrube.js baugrubeAusModell — the same function the tab "Baugrube"
+// (?tab=excavation, where its assumptions are edited) and the MCP tool use. The former frustum estimate here
+// (own depth/slope sliders, 0,5 m working space, flat ground under the formation level) is gone, and so is the
+// "total" that added it to the site cut (two different bases: levelling to the formation level vs. pit from
+// the existing ground).
+//
 // In:  complexData (location, site_parcel, buildings, hochwasser) from ComplexDesigner, the
-//      shared building program (footprint, storey height), elevation grids (useElevationGrid).
+//      shared building program (footprint, storey height), elevation grids (useElevationGrid), the
+//      project's building model (read only, for the pit).
 // Out: rendering only; nothing is saved from here.
 import React, { useRef, useEffect, useState, useMemo } from "react";
 import * as THREE from "three";
 import { Card, CardContent } from "@core/components/ui/card";
 import { Mountain, Footprints, Camera, Info } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { useProject } from "@core/lib/ProjectContext";
+import { loadBimModel, aufBimModelAenderung } from "@core/lib/useBimModelSync";
+import { baugrubeAusModell } from "@core/lib/massing/baugrube.js";
 import { useI18n } from "@core/lib/i18n";
 import { useElevationGrid, DEM_RESOLUTION_M } from "@designer/lib/useElevationGrid";
 import { useBuildingProgram } from "@core/lib/useBuildingProgram";
@@ -70,36 +81,6 @@ function hoeheSzene(tr, ue) {
 function bboxOf(poly) {
   const xs = poly.map((p) => p.x), zs = poly.map((p) => p.z);
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-}
-
-// Baugruben-Berechnung (Aushub unter Planum) mit Arbeitsraum und Böschung.
-// Bewusst einfache, transparente Näherung: Statt das Footprint-Polygon exakt
-// nach außen zu versetzen, wird seine Bounding-Box um den Arbeitsraum je Seite
-// erweitert → rechteckige Baugrubensohle (wB × dB). Die Böschung weitet die
-// Grube nach oben auf (offsetTop = Tiefe / tan(Böschungswinkel)). Das Volumen
-// wird als Pyramidenstumpf (Prismatoid) berechnet.
-// Gibt { volume, topArea, bottomArea, offsetTop } in m³/m²/m zurück (gerundet).
-function computeBaugrube(footprintM, depth, slopeDeg, workspace) {
-  const empty = { volume: 0, topArea: 0, bottomArea: 0, offsetTop: 0 };
-  if (!Array.isArray(footprintM) || footprintM.length < 3) return empty;
-  if (!(depth > 0)) return empty;
-  const bb = bboxOf(footprintM);
-  // Sohle: Footprint-BBox + Arbeitsraum umlaufend (vereinfachtes Rechteck)
-  const wB = (bb.maxX - bb.minX) + 2 * workspace;
-  const dB = (bb.maxZ - bb.minZ) + 2 * workspace;
-  if (!(wB > 0) || !(dB > 0)) return empty;
-  // Böschungsversatz oben: horizontale Aufweitung je Seite
-  const offsetTop = depth / Math.tan((slopeDeg * Math.PI) / 180);
-  const bottomArea = wB * dB;
-  const topArea = (wB + 2 * offsetTop) * (dB + 2 * offsetTop);
-  // Pyramidenstumpf-Formel (Prismatoid)
-  const volume = (depth / 3) * (bottomArea + topArea + Math.sqrt(bottomArea * topArea));
-  return {
-    volume: Math.round(volume),
-    topArea: Math.round(topArea),
-    bottomArea: Math.round(bottomArea),
-    offsetTop: Math.round(offsetTop * 10) / 10,
-  };
 }
 
 /**
@@ -235,15 +216,26 @@ export default function TerrainView3D({ complexData = null }) {
     [rCalc, planumVal, footprintOrt]
   );
 
-  // Baugrube: Aushubtiefe unter Planum, Arbeitsraum umlaufend, Böschungswinkel
-  const WORKSPACE = 0.5; // m Arbeitsraum umlaufend
-  const [basementDepth, setBasementDepth] = useState(3); // m unter Planum
-  const [slopeAngle, setSlopeAngle] = useState(45); // Grad
-
-  const baugrube = useMemo(
-    () => computeBaugrube(footprintM, basementDepth, slopeAngle, WORKSPACE),
-    [footprintM, basementDepth, slopeAngle]
-  );
+  // Building pit of the stored model (read only; assumptions are edited in the tab "Baugrube"). Reloaded when the model changes
+  // elsewhere (studio, tab "Baugrube", MCP), like BaugrubePanel does.
+  const navigate = useNavigate();
+  const projektId = project?.id ?? null;
+  const [bimModell, setBimModell] = useState(/** @type {any} */ (undefined)); // undefined = still loading, null = none
+  useEffect(() => {
+    let weg = false;
+    const laden = () => loadBimModel(projektId).then((m) => { if (!weg) setBimModell(m); }).catch(() => { if (!weg) setBimModell(null); });
+    laden();
+    const ab = aufBimModelAenderung?.((/** @type {any} */ pid) => { if (pid === projektId) laden(); });
+    return () => { weg = true; if (typeof ab === "function") ab(); };
+  }, [projektId]);
+  const baugrube = useMemo(() => baugrubeAusModell({ modell: bimModell, complexData }), [bimModell, complexData]);
+  /** Reason in words when the model gives no pit (codes of baugrubeAusModell). */
+  const BAUGRUBE_GRUND = {
+    kein_modell: t("Noch kein Gebäudemodell."),
+    kein_umriss: t("Das Gebäudemodell hat keinen Grundriss."),
+    kein_keller: t("Das Gebäudemodell hat kein Untergeschoss – eine Baugrube entsteht erst mit Keller."),
+    kein_gelaende: t("Für die Baugrube fehlt das Bestandsgelände."),
+  };
 
   // --- Scene setup ONCE: renderer, camera, lights, groups, render loop, input --------------------
   useEffect(() => {
@@ -781,50 +773,24 @@ export default function TerrainView3D({ complexData = null }) {
           </div>
         )}
 
-        {/* Baugruben-Panel (nur mit Baufeld) */}
-        {calcGrid && calcGrid.length >= 2 && hasFootprint && (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 border-b border-border bg-muted text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground">{t("Baugrube")}{roughOnly ? ` (${t("Größenordnung")})` : ""}</span>
-            <span className="flex items-center gap-2">
-              <span>{t("Tiefe {n} m").replace("{n}", basementDepth.toLocaleString("de-DE"))}</span>
-              <input
-                type="range"
-                min={0}
-                max={12}
-                step={0.5}
-                value={basementDepth}
-                onChange={(e) => setBasementDepth(parseFloat(e.target.value))}
-                className="w-24 accent-primary"
-                aria-label={t("Aushubtiefe unter Planum")}
-                title={t("Aushubtiefe unter Planum")}
-              />
-            </span>
-            <span className="flex items-center gap-2">
-              <span>{t("Böschung {n}°").replace("{n}", String(slopeAngle))}</span>
-              <input
-                type="range"
-                min={30}
-                max={80}
-                step={5}
-                value={slopeAngle}
-                onChange={(e) => setSlopeAngle(parseInt(e.target.value, 10))}
-                className="w-24 accent-primary"
-                aria-label={t("Böschungswinkel")}
-                title={t("Böschungswinkel")}
-              />
-            </span>
-            <span>{t("Aushub")}: <strong className="text-foreground">{m3(baugrube.volume)}</strong></span>
-            <span>{t("Sohle")}: <strong className="text-foreground">{baugrube.bottomArea.toLocaleString("de-DE")} m²</strong></span>
-            <span>{t("Krone")}: <strong className="text-foreground">{baugrube.topArea.toLocaleString("de-DE")} m²</strong></span>
-            <span>{t("Arbeitsraum 0,5 m")}</span>
-            <span className="ml-auto">
-              {t("Gesamt")}:{" "}
-              <strong className="text-foreground">
-                {m3(erdmassen.cut + baugrube.volume)} {t("Abtrag")}
-              </strong>
-            </span>
-          </div>
-        )}
+        {/* Building pit of the stored model (baugrubeAusModell) — edited in the tab "Baugrube" */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 border-b border-border bg-muted text-xs text-muted-foreground" data-testid="gelaende-baugrube">
+          <span className="font-semibold text-foreground">{t("Baugrube")}</span>
+          {baugrube.ergebnis ? (
+            <>
+              <span>{t("Aushub gesamt, fest")}: <strong className="text-foreground">{Math.round(baugrube.ergebnis.volumen.aushub).toLocaleString("de-DE")} m³</strong></span>
+              <span>{t("Abfuhr, lose")}: <strong className="text-foreground">{Math.round(baugrube.ergebnis.volumen.abfuhr_lose).toLocaleString("de-DE")} m³</strong></span>
+              <span>{t("Fläche Baugrube oben")}: <strong className="text-foreground">{Math.round(baugrube.ergebnis.flaeche_oben_m2).toLocaleString("de-DE")} m²</strong></span>
+              <span>{t("Böschung {n}°").replace("{n}", String(baugrube.ergebnis.parameter.boeschung_grad))}</span>
+            </>
+          ) : (
+            <span>{bimModell === undefined ? t("Gebäudemodell wird geladen …") : BAUGRUBE_GRUND[/** @type {keyof typeof BAUGRUBE_GRUND} */ (baugrube.grund)]}</span>
+          )}
+          <button type="button" className="ml-auto rounded border border-input bg-background px-2 py-0.5 text-foreground hover:bg-accent"
+            onClick={() => navigate("/ComplexDesigner?tab=excavation")} data-testid="gelaende-baugrube-oeffnen">
+            {t("Im Reiter Baugrube öffnen")}
+          </button>
+        </div>
 
         <div className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
           {walking

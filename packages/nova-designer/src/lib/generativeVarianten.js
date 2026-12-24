@@ -53,6 +53,24 @@ export const NUF_STANDARD_M2 = 4500;
 export const MAX_GESCHOSSE_STANDARD = 10;
 
 /**
+ * The building programme the tab may compute with (finding A-4): the shared store only once it holds the model of the OPEN project.
+ * Until then — and when loading failed — it still holds the previous project, so the tab starts like a project without a model.
+ * @param {any} store shared building programme @param {boolean} modellGeladen useBimModelSync of the open project
+ */
+export const programmFuerVarianten = (store, modellGeladen) => (modellGeladen ? store : { footprintM: null });
+
+/**
+ * Why a variant cannot be taken over yet: it writes into the stored space programme and into the building model of the open project.
+ * @param {{programmGeladen: boolean, modellGeladen: boolean}} q both records belong to the open project
+ * @returns {string|null} German text (t() key), null = free
+ */
+export function uebernahmeSperre({ programmGeladen, modellGeladen }) {
+  if (!programmGeladen) return "Das gespeicherte Raumprogramm ist noch nicht geladen – bitte erneut versuchen.";
+  if (!modellGeladen) return "Das Gebäudemodell dieses Projekts ist nicht geladen. Übernehmen ist gesperrt; bitte kurz warten oder die Seite neu laden.";
+  return null;
+}
+
+/**
  * Start values of the tab from the project.
  * @param {{metrics: {footArea?: number, storeys?: number, bgf?: number}, efficiency?: number, werkstattTyp?: string|null,
  *   wohneinheitenHand?: number|null, typologie?: string|null}} q programMetrics of the building model (m², storeys), efficiency NUF/BGF (default 0.8),
@@ -151,3 +169,23 @@ export function grundrissFuerVariante(v) {
   const d = Math.sqrt(a / k), w = k * d;
   return [{ x: -w / 2, z: -d / 2 }, { x: w / 2, z: -d / 2 }, { x: w / 2, z: d / 2 }, { x: -w / 2, z: d / 2 }];
 }
+
+/**
+ * Space programme fields a variant is taken over with ("Übernehmen"). A variant of the parameter grid keeps the efficiency its
+ * footprint was sized with; the strategy cards have none of their own and use the one of the page.
+ * @param {any} v variant (footprint m², units, avg m², efficiency?)
+ * @param {{parkKey: number, siteArea: number, efficiency: number}} p inputs of the page
+ * @returns {{footprint: number, site_area: number, efficiency: number, items: Array<{use: string, area: number, count: number}>}}
+ */
+export function raumprogrammAusVariante(v, { parkKey, siteArea, efficiency }) {
+  return {
+    footprint: v.footprint, site_area: siteArea, efficiency: v.efficiency ?? efficiency,
+    items: [
+      { use: "parken", area: 25, count: Math.ceil(v.units * parkKey) },
+      { use: "wohnen", area: Math.round(v.avg) || 70, count: v.units },
+    ],
+  };
+}
+
+/** Which row or card "Übernommen" marks: a grid variant by its own id, a strategy card by its key. @param {any} v @returns {string} */
+export const variantenId = (v) => v.id ?? v.key;

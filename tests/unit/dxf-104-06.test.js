@@ -201,7 +201,8 @@ describe("grundrissDxfDaten — Grundriss aus planGrafik", () => {
   });
 
   it("planGrafik trägt die Ebene je Element (rückwärtskompatibles Feld)", () => {
-    assert.deepEqual([...new Set(grafik.elemente.map((e) => e.ebene))].sort(), ["decke", "raum_text", "stuetze", "wand"]);
+    // Musterhaus review 15.12.2026: + "wand_umriss", the outline of the wall runs (DXF layer A_WAND like the walls)
+    assert.deepEqual([...new Set(grafik.elemente.map((e) => e.ebene))].sort(), ["decke", "raum_text", "stuetze", "wand", "wand_umriss"]);
   });
 
   it("Ebenen A_WAND/A_STUETZE/A_DECKE/A_RAUM_TEXT + Poché als SOLID; y = −z; Decke gestrichelt", () => {

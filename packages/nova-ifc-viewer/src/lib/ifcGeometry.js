@@ -17,11 +17,13 @@
 // Millionenkoordinaten) werden an den Ursprung verschoben — sonst Float32-Jitter.
 
 import * as WebIFC from "web-ifc";
+import { achsPunkte } from "@core/lib/plan/achsgeometrie.js";
+import { achseInSzene, infrastrukturAusModell } from "./ifcTrasse.js";
 // Portierung 2026-08-26 (aus JBs Rückgabe 260821): getApi()-Singleton gibt es hier
 // nicht mehr (Phase 33/W2, Node-Importierbarkeit) — WASM lädt dynamisch über ifcWasm.js.
 // extractSemantics heißt bei uns extractFromModel (Phase 33, liefert zusätzlich
 // warnungen/kennzahlen und Elemente mit `guid` statt `globalId` — unten geshimt).
-import { extractFromModel } from "./ifcImport.js";
+import { KEINE_BAUTEILE_TEXT, einheitenAusModell, extractFromModel, georefAusModell } from "./ifcImport.js";
 import { statusRgb } from "@core/lib/plan/statusDarstellung.js";
 
 // Statusfarben (RGB 0..1): Abbruch rot, Neubau grün, Bestand grau, unbekannt hellgrau.
@@ -63,7 +65,7 @@ export async function parseIfcModel(arrayBuffer, { onProgress, api: injectedApi 
   }
 
   try {
-    const semantics = extractFromModel(api, modelID, { onProgress: progress });
+    const semantics = extractFromModel(api, modelID, { onProgress: progress, ohneBauteile: true }); // axes or terrain alone are fine, checked below
     // Shim: unsere Elemente führen die IFC-GUID als `guid` (Identität, L1) — JBs
     // Code erwartet `globalId`. Beides bereitstellen, statt 900 Zeilen anzufassen.
     for (const e of semantics.elements) if (e.globalId == null) e.globalId = e.guid ?? "";
@@ -186,6 +188,21 @@ export async function parseIfcModel(arrayBuffer, { onProgress, api: injectedApi 
       }
     }
 
+    // Plan 2030 D3: route axes and terrain (IFC 4.3); a file with axes only still needs an extent for the camera
+    const roh = infrastrukturAusModell(api, modelID, einheitenAusModell(api, modelID));
+    const gelaende = roh ? roh.gelaende.filter((g) => uniqueEids.has(g.eid)) : []; // nearly every file has an IfcSite, few give it a surface
+    const infra = roh && (roh.achsen.length || gelaende.length) ? { ...roh, gelaende } : null;
+    if (!semantics.elements.length && !infra) throw new Error(KEINE_BAUTEILE_TEXT);
+    if (infra?.achsen.length && !uniqueEids.size) {
+      // without any mesh web-ifc moves nothing to the origin: start the first axis there, grid coordinates are too large for Float32
+      const [x, y, z] = achseInSzene(achsPunkte(infra.achsen[0], 25).slice(0, 1), null);
+      infra.nachWelt = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1];
+    }
+    for (const a of infra?.achsen || []) {
+      const p = achseInSzene(achsPunkte(a, 25), infra?.nachWelt ?? null);
+      p.forEach((v, i) => { bbox.min[i % 3] = Math.min(bbox.min[i % 3], v); bbox.max[i % 3] = Math.max(bbox.max[i % 3], v); });
+    }
+
     progress(`Fertig: ${uniqueEids.size} Bauteile, ${(totalIdx / 3).toLocaleString("de-DE")} Dreiecke.`);
     return {
       schema: semantics.schema,
@@ -194,6 +211,7 @@ export async function parseIfcModel(arrayBuffer, { onProgress, api: injectedApi 
       guidByExpressId,
       childrenByExpressId,
       merged: { positions, normals, colors, index, ranges, bbox },
+      infra, georef: infra ? georefAusModell(api, modelID) : null,
       stats: {
         parseMs: Math.round(performance.now() - t0),
         elementsWithGeometry: uniqueEids.size,

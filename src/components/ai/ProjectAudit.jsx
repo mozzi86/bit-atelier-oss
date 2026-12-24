@@ -11,8 +11,11 @@ import { InvokeLLM } from "@core/integrations/Core";
 import { gp, eur0 } from "@ava/components/avaUtils";
 import { hoaiProgress, projectArea } from "@core/lib/projectModel";
 import { useProject } from "@core/lib/ProjectContext";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_PLAN_2030_BC } from "@core/lib/i18nTeile/plan-2030-bc.js";
 import { screeningAussage, SCREENING_TITEL } from "@core/lib/energieScreening";
+
+englischErgaenzen(EN_PLAN_2030_BC);
 
 const SEVERITY = {
   hoch: { label: "Hoch", color: "bg-rose-100 text-rose-700 border-rose-200", dot: "bg-rose-500" },
@@ -119,7 +122,8 @@ export default function ProjectAudit() {
       const obj = typeof res === "string" ? JSON.parse(res) : res;
       setResult(obj);
     } catch (e) {
-      setError("Analyse fehlgeschlagen. Prüfe den LLM-Proxy oder versuche es erneut.");
+      const f = /** @type {any} */ (e);
+      setError(f?.grund === "nda" && f.text ? t(f.text) : "Analyse fehlgeschlagen. Prüfe den LLM-Proxy oder versuche es erneut.");
     }
     setLoading(false);
   };

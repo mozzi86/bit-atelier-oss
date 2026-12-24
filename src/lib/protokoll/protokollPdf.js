@@ -91,5 +91,6 @@ export async function protokollPdf(p, projekt, { heute = new Date() } = {}) {
     pdf.text(`Protokoll Nr. ${p.nummer} · ${de(p.datum)} · Seite ${i} / ${n}`, S.l, S.h - 8); pdf.setTextColor(0);
   }
   const safe = (s) => String(s || "").replace(/[^\p{L}\p{N}_-]+/gu, "_").replace(/_+/g, "_").slice(0, 40);
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname: `Protokoll_${String(p.nummer).padStart(2, "0")}_${safe(p.titel)}_${String(p.datum || "").slice(0, 10)}.pdf` };
 }

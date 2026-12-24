@@ -25,7 +25,9 @@ export async function InvokeLLM(params = {}) {
     body: JSON.stringify(params),
   });
   if (!res.ok) {
-    throw new Error(`InvokeLLM failed: ${res.status}`);
+    // Plan 2030 A6: the server says in words why (NDA, missing consent, model cannot read images) - callers may show it
+    const j = await res.json().catch(() => null);
+    throw Object.assign(new Error(`InvokeLLM failed: ${res.status}`), { status: res.status, grund: j?.grund ?? null, text: typeof j?.error === 'string' ? j.error : null });
   }
   const data = await res.json();
   // The proxy returns the raw string/object directly.

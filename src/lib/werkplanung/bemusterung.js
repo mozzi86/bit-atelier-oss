@@ -290,5 +290,6 @@ export async function bemusterungsProtokollPdf({ projekt = null, muster, jetzt =
   pdf.setLineWidth(0.2); pdf.line(L, y, L + 80, y); pdf.line(L + 110, y, L + 190, y);
   pdf.setFontSize(8); pdf.text(wohnung ? "Ort, Datum, Käufer" : "Ort, Datum, Bauherr", L, y + 4); pdf.text("Ort, Datum, Objektüberwachung", L + 110, y + 4);
   const safe = String(projekt?.name || "Projekt").replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40);
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname: `Bemusterungsprotokoll_${safe}${wohnung?.nr ? `_${String(wohnung.nr).replace(/[^\p{L}\p{N}_-]+/gu, "_")}` : ""}_${jetzt.toISOString().slice(0, 10)}.pdf`, anzahl: entschieden.length };
 }

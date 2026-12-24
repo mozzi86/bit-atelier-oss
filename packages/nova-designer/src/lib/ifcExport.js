@@ -1,3 +1,4 @@
+import { bueroZeile } from "@core/lib/bueroProfil.js";
 // Minimaler, abhängigkeitsfreier IFC4-Export (STEP) aus dem BIT-BIM-Modell.
 // Erzeugt Projekt-/Site-/Building-/Storey-Struktur + Wände/Decken/Stützen/Räume
 // und Fenster/Türen mit extrudierter Box-Geometrie. Koordinaten: IFC X=Modell-x,
@@ -845,7 +846,7 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
         // 115-06: front, cheeks, covering of this dormer as constituents (model default and the older dach_material included)
         mzMerken(gaube, [["Front", gaubeMaterial(g, "front", mzLayer), "Finish"], ["Wangen", gaubeMaterial(g, "wangen", mzLayer), "Finish"], ["Deckung", gaubeMaterial(g, "dach", mzLayer), "Finish"]]);
         pset(gaube, "Pset_BIT_Bauteil", [["Bauteiltyp", "Gaube (Schleppgaube)"], ["Breite", erg.breite_m], ["Tiefe", erg.tiefe_m], ["Neigung", Number(g.neigung_grad) || 20], ["Fronthoehe", erg.front_m], ["Gaubenfirst", erg.y_first_m], ["KG", "361"],
-          ...(erg.fenster ? [["Fenster_Breite", erg.fenster.b], ["Fenster_Hoehe", erg.fenster.h], ["Fenster_Bruestung", erg.fenster.bruestung_m]] : []),
+          ...(erg.fenster ? [["Fenster_Breite", erg.fenster.b], ["Fenster_Hoehe", erg.fenster.h], ["Fenster_Bruestung", erg.fenster.bruestung_m], ...(erg.fenster.teilungen_m.length ? [["Fenster_Teilung", erg.fenster.teilungen_m.join(" | ")]] : [])] : []),
           ["Abstand_Giebel", erg.masse.abstandGiebel_m], ["Abstand_unter_First", erg.masse.abstandFirstVertikal_m]]);
       });
     }
@@ -1479,7 +1480,7 @@ export function exportIFC(modelRoh, { customWalls = [], customColumns = [], cust
     "ISO-10303-21;",
     "HEADER;",
     `FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');`,
-    `FILE_NAME(${S(`${projectName}.ifc`)},'${stamp}',(''),(''),'BIT-Atelier','BIT-Atelier','');`,
+    `FILE_NAME(${S(`${projectName}.ifc`)},'${stamp}',(${S(bueroZeile)}),(${S(bueroZeile ? 'BIT-Atelier' : '')}),'BIT-Atelier','BIT-Atelier','');`,
     "FILE_SCHEMA(('IFC4'));",
     "ENDSEC;",
     "DATA;",

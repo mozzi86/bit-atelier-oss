@@ -10,11 +10,13 @@
 //    new. The new version waits until the user says so.
 //
 // In:  nothing (called once from main.jsx).
-// Out: registers <basis>sw.js (/demo/ or /app/); calls `beiUpdate` when a new
-//      version is waiting.
+// Out: registers <basis>sw.js (/app/); calls `beiUpdate` when a new version is
+//      waiting; plans the one warm-up message (swWarmlauf.js).
 
 import { SERVERLOS } from '@core/lib/umgebung';
 import { inHuelle } from '@/client/huelle.js';
+import { meldeGeladenes } from './swNachmelden.js';
+import { planeWarmlauf } from './swWarmlauf.js';
 
 /**
  * @param {() => void} beiUpdate called when a new version is installed and waiting
@@ -31,6 +33,8 @@ export async function registriereSw(beiUpdate) {
 
   try {
     const basis = import.meta.env.BASE_URL || '/';
+    meldeGeladenes({ sw: navigator.serviceWorker, basis });
+    planeWarmlauf({ sw: navigator.serviceWorker });
     const reg = await navigator.serviceWorker.register(`${basis}sw.js`, { scope: basis });
 
     // Fall 1: beim Laden wartet bereits eine neue Fassung (anderer Tab hat sie
@@ -72,30 +76,4 @@ export function uebernehmeUpdate(reg) {
     once: true,
   });
   reg.waiting.postMessage({ typ: 'skipWaiting' });
-}
-
-// 69-04: has warmup already been requested this page-life? The message is
-// cheap and idempotent server-side (addAll on an existing cache), but calling
-// it on every route change would re-fetch the heavy files for no reason.
-let warmupGefragt = false;
-
-/**
- * Asks the active service worker to fetch the heavy lazily-loaded files
- * (both WASM + the ifc chunk) into the cache — the warm-up that the offline
- * promise now depends on (69-04). Idempotent per page-life: a second call is
- * a no-op. No-op without a controller (no worker active, or dev build).
- * @returns {boolean} true when the message was sent
- */
-export function warmup() {
-  if (warmupGefragt) return false;
-  const controller = typeof navigator !== 'undefined' && navigator.serviceWorker?.controller;
-  if (!controller) return false; // no active worker — nothing to warm
-  warmupGefragt = true;
-  try {
-    controller.postMessage({ typ: 'warmup' });
-    return true;
-  } catch {
-    warmupGefragt = false; // let a later call try again
-    return false;
-  }
 }

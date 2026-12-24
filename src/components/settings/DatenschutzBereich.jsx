@@ -12,7 +12,7 @@ import { Link } from "react-router-dom";
 import { ShieldCheck, Eye, Trash2 } from "lucide-react";
 import { useI18n } from "@core/lib/i18n";
 import { useBestaetigung } from "@core/lib/useBestaetigung";
-import { BROWSER_SCHLUESSEL, vorhandeneSchluessel, loeschbareSchluessel } from "@core/lib/browserSpeicher.js";
+import { BROWSER_SCHLUESSEL, vorhandeneSchluessel, loeschbareSchluessel, einstellungenEntfernen } from "@core/lib/browserSpeicher.js";
 
 /** Ready since 80-05. */
 export const BEREIT = true;
@@ -51,12 +51,10 @@ export default function DatenschutzBereich() {
       gefahr: true,
     });
     if (!ok) return;
-    for (const k of schluessel) {
-      try {
-        window.localStorage.removeItem(k);
-      } catch {
-        /* blocked storage — nothing to remove there anyway */
-      }
+    try {
+      einstellungenEntfernen(window.localStorage);
+    } catch {
+      /* blocked storage — nothing to remove there anyway */
     }
     // No reload: several of these keys (nc-theme, lang, sidebar:collapsed,
     // currentProjectId) are written back unconditionally by their own

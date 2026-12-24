@@ -1,3 +1,4 @@
+import { halbebenenVon } from "./wandEbenen.js";
 // 107-11 (spec II.6 a–d, BK-52…55; decisions D-BK-13, D-BK-14): rooms of the BIM studio — the ONE room detection from walls,
 // the measuring rule and net area of a room, the DIN 277 areas per storey and the room boundaries for the IFC export.
 // Pure 2D geometry on formGeometrie.js (convex half-plane primitives), no CSG, no React, no I/O.
@@ -116,25 +117,6 @@ export const MELDUNG_KEIN_RAUM = "Kein geschlossener Raum erkannt — in eine vo
 
 const EPS = 1e-9;
 
-/**
- * Half-planes of a convex polygon (any orientation): the inside is n·p ≤ c for every edge. Same rule as verschneidung.js
- * halbebenenVon (kept here so this module does not pull the lazily loaded intersection module onto the studio's path).
- * @param {Array<{x: number, z: number}>} poly convex polygon, m
- * @returns {Array<{nx: number, nz: number, c: number}>}
- */
-function halbebenenVon(poly) {
-  const sg = flaecheSigniert(poly) >= 0 ? 1 : -1;
-  const out = [];
-  for (let i = 0; i < poly.length; i += 1) {
-    const p = poly[i], q = poly[(i + 1) % poly.length];
-    const ex = q.x - p.x, ez = q.z - p.z;
-    const l = Math.hypot(ex, ez);
-    if (l < 1e-12) continue;
-    const nx = (sg * ez) / l, nz = (-sg * ex) / l;
-    out.push({ nx, nz, c: nx * p.x + nz * p.z });
-  }
-  return out;
-}
 /** @param {number} v @returns {number} m / m², 3 decimals */
 const r3 = (v) => Math.round(v * 1000) / 1000 + 0;
 /** @param {unknown} v @param {number} [d] @returns {number} */

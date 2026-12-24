@@ -1,3 +1,4 @@
+import { bueroZeile } from "@core/lib/bueroProfil.js";
 // Open data exchange + versioning helpers (Speckle-style, BIM 2.0).
 import { bitApi } from "@core/api/bitApi";
 import { modelDims } from "@core/lib/bimElements";
@@ -59,7 +60,7 @@ export function toIfcText(project, building) {
   lines.push("ISO-10303-21;");
   lines.push("HEADER;");
   lines.push(`FILE_DESCRIPTION(('BIT-Atelier schematic export'),'2;1');`);
-  lines.push(`FILE_NAME('${(project?.name || "model").replace(/'/g, "")}.ifc','',(''),(''),'BIT-Atelier','BIT-Atelier','');`);
+  lines.push(`FILE_NAME('${(project?.name || "model").replace(/'/g, "")}.ifc','',('${bueroZeile.replace(/'/g, "''").replace(/–/g, "-")}'),('${bueroZeile ? "BIT-Atelier" : ""}'),'BIT-Atelier','BIT-Atelier','');`);
   lines.push("FILE_SCHEMA(('IFC4'));");
   lines.push("ENDSEC;");
   lines.push("DATA;");

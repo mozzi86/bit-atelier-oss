@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { programmSummen } from "@designer/lib/spaceProgram";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { bitApi } from "@core/api/bitApi";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/card";
 import { Button } from "@core/components/ui/button";
@@ -7,6 +8,7 @@ import { Badge } from "@core/components/ui/badge";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@core/components/ui/select";
+import { toast } from "sonner";
 import { Plus, Trash2, Home, Car, ShieldCheck, Gauge, Users } from "lucide-react";
 import { UNIT_TYPES, unitInfo, computeMix, checkCompliance, STATUS_STYLE } from "@designer/lib/compliance";
 import { useProject } from "@core/lib/ProjectContext";
@@ -35,11 +37,13 @@ const Stat = ({ icon: Icon, label, value, sub, tint }) => (
 // Fallback nur, solange kein Grundstück gezeichnet/gespeichert ist (KD-11).
 const SITE_AREA_FALLBACK = 3500;
 
-export default function UnitMixCompliance({ siteArea: siteAreaProp = null, parking = null }) {
+/** @param {{siteArea?: number|null, parking?: any, modellGeladen?: boolean}} props all of the OPEN project: siteArea in m² and parking are null
+ *   and modellGeladen is false until its records are loaded (finding A-4: before, the figures of the previous project stayed) */
+export default function UnitMixCompliance({ siteArea: siteAreaProp = null, parking = null, modellGeladen = false }) {
   const { t } = useI18n();
   const { projectId } = useProject();
   const store = useBuildingProgram();
-  const pm = programMetrics(store);
+  const pm = programMetrics(modellGeladen ? store : { footprintM: null });
   const [residentialNUF, setResidentialNUF] = useState(4000);
   const [mix, setMix] = useState(DEFAULT_MIX);
   const [footprint, setFootprint] = useState(900);
@@ -58,19 +62,23 @@ export default function UnitMixCompliance({ siteArea: siteAreaProp = null, parki
   const [efficiency, setEfficiency] = useState(0.8);
 
   // Prefill from the project's space program.
+  const modellFlaeche = useRef(pm.footArea);
+  modellFlaeche.current = pm.footArea;
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId) return undefined;
+    let weg = false;
     bitApi.entities.SpaceProgram.filter({ project_id: projectId }).then((rows) => {
       const sp = rows[0];
-      if (!sp) return;
-      setFootprint(sp.footprint ?? 900);
+      if (weg || !sp) return;
+      if (!(modellFlaeche.current > 0)) setFootprint(sp.footprint ?? 900); // the model wins, whichever arrives first
       if (sp.site_area != null) { setSiteArea(sp.site_area); setSiteAreaAssumed(false); }
       setEfficiency(sp.efficiency ?? 0.8);
-      const wohnen = (sp.items || []).find((i) => i.use === "wohnen");
-      if (wohnen) setResidentialNUF((wohnen.area || 70) * (wohnen.count || 0));
-      const park = (sp.items || []).find((i) => i.use === "parken");
-      if (park) setParkingProvided(park.count || 0);
-    });
+      const summen = programmSummen(sp.items);
+      if (summen.wohnflaeche !== null) setResidentialNUF(summen.wohnflaeche);
+      if (summen.stellplaetze !== null) setParkingProvided(summen.stellplaetze);
+    }).catch((e) => { if (!weg) { console.error("[UnitMixCompliance]", e); toast.error(t("Das gespeicherte Raumprogramm konnte nicht geladen werden.")); } });
+    return () => { weg = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   // KD-12: Stellplatzschlüssel und vorhandene Stellplätze aus dem Reiter

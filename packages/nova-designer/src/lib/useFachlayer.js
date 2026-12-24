@@ -27,6 +27,7 @@
 //      raumHand { "<level>|<zoneName>": { versatzU_m, versatzV_m, laengeU_m, laengeV_m } } — rooms
 //      sized / moved by hand in the apartment planner (raumBearbeiten.js) — all
 //      written by the workshop) ·
+//      bauteilblatt_layer (BauteilZeichnungen, 15.12.2026: component sheets { blaetter, aktiv, format }) ·
 //      netz_layer (TgaNetzEditor, Phase 41: knoten/kanten des TGA-Netzes je Gewerk,
 //      mengen — Phase 63 erweitert dasselbe Feld additiv, kein zweites Leitungsmodell) ·
 //      brandschutz_layer erweitert (Phase 38: brandabschnitte, symbole, melder neben fluchtwege) ·
@@ -50,8 +51,10 @@
 //      eigene IDS-Regeln in parse-Form (ids.js), geschrieben mit idsWriter.js (71-01);
 //      Guards nachgebildet wie befunde_layer — der Hook liegt in @designer, das
 //      @ifc nicht importieren darf) ·
+//      betrieb_layer (ModelCheck/BetriebUebergabeKarte, Plan 2030 B2: { abnahme, gewaehrleistung_monate, typen{} } —
+//      Schema in @ifc/lib/betriebUebergabe.js, saved by its own button) ·
 //      bauaufnahme_layer (BauaufnahmePanel, Phase 73-09: { lieferungen[{ id, verfahren, genauigkeit,
-//      dienstleister, bericht, datum, bemerkung }], georeferenz{ crs, nullpunkt_e, nullpunkt_n (m),
+//      dienstleister, bericht, datum, bemerkung }], passpunkte[{ id, name, e, n, h (m) }], georeferenz{ crs, nullpunkt_e, nullpunkt_n (m),
 //      okff_eg_nhn (m ü. NHN), drehung_grad (°) } } — Schema in @designer/lib/bauaufnahme.js) ·
 //      befunde_layer.bestand (BestandsBefundKarte im Reiter Bauaufnahme, 73-10: additive Liste
 //      neben den BCF-Topics — zweiter Schreiber wie bei sketch_layer erlaubt, weil BcfIssues
@@ -83,11 +86,14 @@
 //      material_layer (115-06: { dach?, sockel?, fenster_rahmen?, gaube_front?, gaube_wangen?, gaube_dach? } — catalogue material keys
 //      of the building model; a draft field (entwurf: true); writer: hull-wall and dormer inspector of the BIM studio; read through
 //      @core/lib/bauteil/materialZuweisung.js by 3D, elevation, IFC, quantities and the exposé picture).
+//      kollision_layer (PLAN-10X V8: { status: { "<kanteId>|<gegen>|<gegenId>": { stand, notiz?, am } } } — tick-off state of the
+//      clash check structure ↔ building services, findings derived by kollisionTragwerkTga.js; ONE writer: KollisionsListeKarte
+//      in the HVAC tab; schema and hardening in @designer/lib/kollisionStatus.js).
 //      Neue Layer hier ergänzen — UND in @core/lib/fachlayerSchema.js (LAYER_VERSION), in
 //      @core/lib/abgleich/modellAbgleich.js (FELD_NAMEN, deutscher Name für die Konfliktkarte; Test in
 //      fachlayerSchema.test.js) und .planning/FACHLAYER-SCHEMA.md (87-07: jeder Layer trägt `v` + `updatedAt`; Migration
 //      und Stempel laufen in loadBimModel/saveBimModel, nicht hier).
-//   2. Lesen NUR über loadBimModel, Schreiben NUR über saveBimModel (ein
+//   2. Lesen NUR über loadBimModel (beim Mounten loadBimModelNachSchreiben), Schreiben NUR über saveBimModel (ein
 //      serialisierter Schreibpfad, create-on-miss geschützt) — nie bitApi
 //      direkt, sonst entstehen Duplikat-Datensätze.
 //   3. loadingRef/lastSaved-Guard: sonst schreibt der Debounce den frisch
@@ -101,7 +107,7 @@
 //      eines Raums verwaist die Einträge, Namenskollision im selben Geschoss
 //      teilt einen Key.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { loadBimModel, saveBimModel, bimModelNachschreiben, aufFremdenStand, feldGesperrt } from "@core/lib/useBimModelSync";
+import { loadBimModel, loadBimModelNachSchreiben, saveBimModel, bimModelNachschreiben, aufBimModelAenderung, aufFremdenStand, feldGesperrt } from "@core/lib/useBimModelSync";
 import { gleichWert } from "@core/lib/abgleich/dreiWege";
 import { pendingNachSave } from "@designer/lib/fachlayerPending";
 import { nachschreibenMitHinweis } from "@designer/lib/nachschreibenHinweis.js";
@@ -132,7 +138,8 @@ const ohneStempel = (x) => (x && typeof x === "object" && !Array.isArray(x) ? { 
  * @param projectId Projekt (null → nur lokaler State mit defaultValue)
  * @param feld      exklusives BimModel-Top-Level-Feld dieses Layers
  * @param defaultValue Startwert, solange nichts gespeichert ist
- * @param {{entwurf?: boolean}} [opt] 115-05c (D-115-12): entwurf = the layer is a DRAFT field of the building model (solid
+ * @param {{entwurf?: boolean, folgen?: boolean}} [opt] folgen = for a caller that only READS the layer: it also follows what another
+ *   component of this page saves (never for a writer, its open input would be replaced). 115-05c (D-115-12): entwurf = the layer is a DRAFT field of the building model (solid
  *   relations): no autosave and no flush - each change is reported to the draft (entwurfStand.js), "Speichern" writes it, an unsaved
  *   draft comes back after a reload (three ways against a newer stored state, a field both changed gets its card)
  * @returns [state, setState] — wie useState; Speichern läuft debounced (1,2 s),
@@ -178,6 +185,17 @@ export function useFachlayer(projectId, feld, defaultValue, opt = {}) {
     });
   }, [projectId, feld]);
 
+  const folgen = opt.folgen === true;
+  useEffect(() => {
+    if (!folgen || !projectId) return undefined;
+    return aufBimModelAenderung((pid, patch, meta) => {
+      if (pid !== projectId || !(feld in patch) || meta?.entwurf) return;
+      const neu = patch[feld] ?? defaultRef.current;
+      lastSaved.current = JSON.stringify(neu); // stored already: nothing to write back
+      setState(neu);
+    });
+  }, [projectId, feld, folgen]);
+
   const setUser = useCallback((v) => {
     // Eingaben WÄHREND des Ladens ignorieren (Fenster = ein Netz-Request):
     // Der frühere dirtyRef-Ansatz behielt beim Load-Resolve den kompletten
@@ -217,7 +235,8 @@ export function useFachlayer(projectId, feld, defaultValue, opt = {}) {
     lastSaved.current = JSON.stringify(defaultRef.current);
     (async () => {
       try {
-        const m = await loadBimModel(projectId);
+        // the editor this one replaces may just be flushing the same layer (two tabs of the HVAC planner write netz_layer)
+        const m = await loadBimModelNachSchreiben(projectId);
         if (cancelled) return;
         const val = m && m[feld] != null ? m[feld] : defaultRef.current;
         lastSaved.current = JSON.stringify(val);

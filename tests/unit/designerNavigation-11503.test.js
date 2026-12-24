@@ -48,7 +48,7 @@ test("115-03: das Gebäudemodell steht in „3 · Gebäude“ als erster Reiter,
 
 test("115-03: „2 · Baukörper“ behält Bauaufnahme, Massing-Studio, Baufeld-Planung und Gebäude & Nutzung", () => {
   assert.deepEqual(schluessel(reiterImBereich("baukoerper")), ["bauaufnahme", "studio", "massing", "buildings"]);
-  assert.deepEqual(schluessel(reiterImBereich("gebaeude")), ["bim", "program", "compliance", "apartments", "werkstatt", "interiors"]);
+  assert.deepEqual(schluessel(reiterImBereich("gebaeude")), ["bim", "program", "compliance", "apartments", "werkstatt", "interiors", "bauteilzeichnungen"]);
 });
 
 test("115-03: kein Reiter eines früheren Bereichs braucht das Gebäudemodell", () => {
@@ -68,12 +68,13 @@ test("115-03: jeder Reiter-Schlüssel löst als Deep-Link auf und gehört zu gen
   for (const [alias, ziel] of Object.entries(TAB_ALIAS)) assert.equal(aufloesen(alias), ziel);
 });
 
-test("115-03: die Schlüssel sind dieselben 31 wie vor der Umgruppierung", () => {
-  // Frozen list: store fields, deep links, handoffs and the headless suites hang on these strings.
+test("115-03: die Schlüssel sind dieselben 31 wie vor der Umgruppierung (+ excavation 07.12.2026, + bauteilzeichnungen 15.12.2026)", () => {
+  // Frozen list: store fields, deep links, handoffs and the headless suites hang on these strings. 07.12.2026: one key ADDED
+  // (excavation, building pit, user Musterhaus) — no existing key changed. 15.12.2026: one more key ADDED (bauteilzeichnungen).
   const vorher = [
-    "site", "terrain", "landscape", "flood_risk", "analysis",
+    "site", "terrain", "excavation", "landscape", "flood_risk", "analysis",
     "bauaufnahme", "studio", "massing", "bim", "buildings",
-    "program", "compliance", "apartments", "werkstatt", "interiors",
+    "program", "compliance", "apartments", "werkstatt", "interiors", "bauteilzeichnungen",
     "statics", "haustechnik", "brandschutz", "asr", "barrierefreiheit", "acoustics", "waermebruecken", "bauphysik", "raumklima",
     "energy", "costs", "funding", "generative", "integrations", "planner", "support",
   ];
@@ -100,8 +101,8 @@ test("115-03: Einfamilienhaus blendet nur die vorgeschlagenen Reiter aus", () =>
   assert.deepEqual([...sichtbar].sort(), [...erwartet].sort());
   assert.equal(sichtbar.length, DESIGNER_REITER.length - EFH_AUSGEBLENDET.length);
   // The order inside an area stays the registry order, and the building model stays first in area 3.
-  assert.deepEqual(schluessel(je.gebaeude), ["bim", "program", "werkstatt", "interiors"]);
-  assert.deepEqual(schluessel(je.standort), ["site", "terrain", "landscape", "flood_risk", "analysis"]);
+  assert.deepEqual(schluessel(je.gebaeude), ["bim", "program", "werkstatt", "interiors", "bauteilzeichnungen"]);
+  assert.deepEqual(schluessel(je.standort), ["site", "terrain", "excavation", "landscape", "flood_risk", "analysis"]);
   // The tabs that DEFINE the single-family house stay: unit mix and the dwelling workshop.
   assert.ok(sichtbar.includes("buildings"));
   assert.ok(sichtbar.includes("werkstatt"));
@@ -143,7 +144,7 @@ test("115-03: reiterFuerProjektart ist rein — neue Arrays, die Registry bleibt
   assert.notEqual(a, b);
   assert.notEqual(a.gebaeude, b.gebaeude);
   a.gebaeude.length = 0;
-  assert.equal(reiterFuerProjektart("efh").gebaeude.length, 4);
+  assert.equal(reiterFuerProjektart("efh").gebaeude.length, 5); // 15.12.2026: + bauteilzeichnungen
   assert.equal(JSON.stringify(schluessel(DESIGNER_REITER)), vorher);
 });
 

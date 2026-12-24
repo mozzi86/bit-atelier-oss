@@ -3,7 +3,7 @@
 // Pfade OHNE /api-Präfix — die Kompositionswurzel mountet unter '/api'.
 import fs from 'node:fs';
 import express from 'express';
-import { invokeLLM, callConnection, PROVIDER_DEFAULTS, zielUrlFuer } from './llm.js';
+import { invokeLLM, anfrageZiel, callConnection, PROVIDER_DEFAULTS, zielUrlFuer } from './llm.js';
 import { bildFreigabe, bildZielText, zugestimmt } from '../src/lib/zeigen/bildKontext.js';
 import { katalogPruefen } from '../src/lib/modellKatalog.js';
 import {
@@ -551,7 +551,9 @@ export function llmRouter(db, opt = {}) {
       // 106-06: images name their project separately (bild_projekt_id), so a request with an image does not switch on the project context
       const { bild_projekt_id: bildProjektId, ...body } = req.body || {};
       // 78-12: { projekt_id, kontext } → the server builds the context from exactly that project.
-      const params = await mitProjektKontext(body, db ? lokaleKontextQuelle(db) : null);
+      // The NDA marker is read there from the store, right before the call: a page with an old project record cannot send the data out.
+      const ziel = anfrageZiel(conn);
+      const params = await mitProjektKontext(body, db ? lokaleKontextQuelle(db) : null, { zielExtern: ziel !== null && !istLoopbackUrl(ziel.url) });
       const einst = kiEinstellungenLesen(db);
       const pid = bildProjektId ?? body.projekt_id;
       // 93-12: "Nur lokale KI" is enforced here, server-side, for every AI feature of the app.

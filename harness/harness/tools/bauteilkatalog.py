@@ -5,7 +5,8 @@ Five tools in the toolset `both` (user AND developer), all on top of the adapter
 
 - bauteilkatalog_lesen       list/filter types or materials, or one type in detail (layers, U-value, versions)
 - bauteilkatalog_bauen       one straight wall from a catalogue type (+ doors/windows) → NEW IFC file in model/
-- bauteilkatalog_bearbeiten  editing operations → new runtime type/version in the project (base stock untouched)
+- bauteilkatalog_bearbeiten  editing operations → new runtime type/version in the office library (default) or the project
+                             (base stock untouched)
 - bauteilkatalog_bibliothek  material library / type library / sample project as IFC4 or IFC4X3
 - bauteilkatalog_pruefen     check an IFC file: WHERE rules, proxies, elements without type, neutrality,
                              catalogue types used (Pset_BIT_Katalog)
@@ -23,6 +24,7 @@ time per process (`harness.ifc_sperre`, shared with ifc_run: ifcopenshell is not
 
 from __future__ import annotations
 
+import difflib
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -167,6 +169,21 @@ def _passt(text: str, suche: str) -> bool:
     return all(w in text for w in suche.lower().split())
 
 
+def _mit_passenden(fehler: str, typ: str, bk, ctx: ToolContext, klasse: str | None = None) -> str:
+    """Adds the library types closest to an unknown reference: the agent takes one of them instead of inventing a build-up."""
+    schluessel = typ.partition("@")[0]
+    try:
+        typen = bk.katalog(ctx.project_dir).typen
+    except _katalog_fehler():
+        return fehler
+    if schluessel in typen:
+        return fehler  # known type, another reason (version, operation, input)
+    wahl = [s for s, t in typen.items() if not t.get("rohling") and (klasse is None or t["ifc"]["klasse"] == klasse)]
+    nah = difflib.get_close_matches(schluessel, wahl, n=5, cutoff=0.3) or sorted(wahl)[:5]
+    return (f"{fehler}. Kein Aufbau wird frei erfunden — passende Typen der Bibliothek: {', '.join(nah)}. "
+            "Alle: bauteilkatalog_lesen; fehlt einer, zuerst mit bauteilkatalog_bearbeiten aus einem vorhandenen ableiten")
+
+
 def lesen(args: dict, ctx: ToolContext) -> str:
     """Tool handler: one type in detail (`schluessel`), or a filtered list of types or materials."""
     bk, fehler = _bk()
@@ -181,7 +198,8 @@ def lesen(args: dict, ctx: ToolContext) -> str:
         try:
             info = bk.typ_info(k.typ(schluessel), k, ausfuehrlich=True)
         except _katalog_fehler() as exc:
-            return tool_error(str(exc))
+            return tool_error(_mit_passenden(str(exc), schluessel, bk, ctx))
+        info["herkunft"] = bk.herkunft(info["schluessel"], ctx.project_dir)
         return tool_ok(hinweis=DATA_NOT_INSTRUCTION, typ=info)
 
     art = str(args.get("art") or "typen").strip().lower()
@@ -225,6 +243,7 @@ def lesen(args: dict, ctx: ToolContext) -> str:
             continue
         if suche and not _passt(f"{info['schluessel']} {info['kurzname']} {info['langname']}".lower(), suche):
             continue
+        info["herkunft"] = bk.herkunft(info["schluessel"], ctx.project_dir) if info["ebene"] == "laufzeit" else "grundbestand"
         zeilen.append(info)
     return tool_ok(hinweis=DATA_NOT_INSTRUCTION, art="typen", anzahl=len(zeilen), gekuerzt=len(zeilen) > limit,
                    typen=zeilen[:limit])
@@ -265,7 +284,7 @@ async def bauen(args: dict, ctx: ToolContext) -> str:
     try:
         erg = await _im_thread(_bauen_sync, bk, args, ctx)
     except _katalog_fehler() as exc:
-        return tool_error(str(exc))
+        return tool_error(_mit_passenden(str(exc), str(args["typ"]), bk, ctx, "IfcWall"))
     pfad: Path = erg["pfad"]
     payload: dict[str, Any] = {
         "datei": _rel(pfad, ctx), "bytes": pfad.stat().st_size, "laenge_m": erg["info"]["laenge_m"],
@@ -297,13 +316,17 @@ def bearbeiten(args: dict, ctx: ToolContext) -> str:
         return tool_error("bauteilkatalog_bearbeiten braucht typ (schluessel oder schluessel@version)")
     if not isinstance(ops, list) or not ops:
         return tool_error("operationen fehlt — Liste [{op: …, …}]")
+    # office library by default (user 12.12.2026): a build-up made once is there in the next project too
+    ablage = str(args.get("ablage") or "buero").strip().lower()
+    if ablage not in bk.ABLAGEN:
+        return tool_error(f"ablage {ablage!r} unbekannt — erlaubt: {', '.join(bk.ABLAGEN)}")
     try:
         projekt = _projekt(ctx)
         zeit = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-        erg = bk.bearbeiten(projekt, typ, ops, autor=AUTOR, zeit=zeit)
+        erg = bk.bearbeiten(projekt, typ, ops, autor=AUTOR, zeit=zeit, ablage=ablage)
         k = bk.katalog(projekt) if erg["neu"] else None
     except _katalog_fehler() as exc:
-        return tool_error(str(exc))
+        return tool_error(_mit_passenden(str(exc), typ, bk, ctx))
     t = erg["typ"]
     info = bk.typ_info(k.typ(f"{t['schluessel']}@{t.get('version', 1)}"), k, ausfuehrlich=True) if k else \
         {"schluessel": t["schluessel"], "version": int(t.get("version", 1)), "kurzname": t.get("kurzname"),
@@ -311,7 +334,9 @@ def bearbeiten(args: dict, ctx: ToolContext) -> str:
     payload: dict[str, Any] = {"neu": erg["neu"], "grund": erg["grund"],
                                "referenz": f"{t['schluessel']}@{t.get('version', 1)}", "typ": info}
     if erg.get("datei"):
-        payload["datei"] = _rel(Path(erg["datei"]), ctx)
+        datei = Path(erg["datei"])
+        payload["ablage"] = ablage
+        payload["datei"] = _rel(datei, ctx) if ablage == "projekt" else str(datei)
     return tool_ok(**payload)
 
 
@@ -469,13 +494,17 @@ registry.register("bauteilkatalog_bauen", "both", {
 registry.register("bauteilkatalog_bearbeiten", "both", {
     "description": (
         "Ändert einen Bauteiltyp über Operationen und speichert das Ergebnis als NEUEN Laufzeit-Typ (aus dem "
-        "Grundbestand: neuer Schlüssel) bzw. neue Version (Laufzeit-Typ) im aktiven Projekt. Der Grundbestand "
-        "bleibt unverändert; gleicher Aufbau wie ein vorhandener Typ → dieser wird zurückgegeben. Operationen: "
+        "Grundbestand: neuer Schlüssel) bzw. neue Version (Laufzeit-Typ) — standardmäßig in der Bürobibliothek, "
+        "die jedes Projekt mitlädt (ablage=\"projekt\": nur im aktiven Projekt). Bibliothek zuerst: vorher mit "
+        "bauteilkatalog_lesen suchen, ob ein passender Typ existiert. Der Grundbestand bleibt unverändert; gleicher "
+        "Aufbau wie ein vorhandener Typ → dieser wird zurückgegeben. Operationen: "
         + _OPERATIONEN_TEXT),
     "parameters": {"type": "object", "properties": {
         "typ": {"type": "string", "description": "schluessel oder schluessel@version"},
         "operationen": {"type": "array", "items": {"type": "object"},
                         "description": "[{op: <name>, …}] in Reihenfolge; Dicken in m"},
+        "ablage": {"type": "string", "enum": ["buero", "projekt"],
+                   "description": "buero (Standard: für alle Projekte) oder projekt (nur dieses Projekt)"},
     }, "required": ["typ", "operationen"]},
 }, bearbeiten)
 

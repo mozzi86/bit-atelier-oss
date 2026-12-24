@@ -3,8 +3,8 @@
 // reject with a mandatory reason; approved weeks of the last four ISO weeks can
 // be reopened — only by the person who approved them.
 //
-// The approver is the person chosen under "Stunden für" (there are no roles
-// before phase 82; the tab says so). The proof lives on the booking itself
+// The approver is the person chosen under "Stunden für"; the tab itself needs the
+// sub-right zeiterfassung:freigabe (82-02, TimeTracking.jsx). The proof lives on the booking itself
 // (freigegeben_von/_am, ablehnung_grund) — NO AuditLog: personnel-related code
 // never writes the AuditLog (80 invariant, D-P81-24).
 //
@@ -111,7 +111,7 @@ export default function FreigabeListe({ zh, zz }) {
   return (
     <div className="space-y-6" data-testid="zeit-freigabe">
       <p className="text-sm text-slate-600 dark:text-slate-300">
-        {t("Bis Rollen & Rechte (Phase 82) kann jede Person freigeben.")} {t("Sie geben frei als")}: <strong>{name(zz.personId)}</strong>
+        {t("Wer freigeben darf, steht unter „Nutzer & Rechte“.")} {t("Sie geben frei als")}: <strong>{name(zz.personId)}</strong>
       </p>
       {!zz.regeln.freigabePflicht && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">

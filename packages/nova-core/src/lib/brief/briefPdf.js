@@ -40,16 +40,17 @@ const BRIEF_SPRACHE = "de-DE";
  * as it was, so a letter fixed before is rebuilt byte for byte.
  * @param {{erstelltAm: string, dateiId: string}|null|undefined} fixiert erstelltAm: ISO timestamp; dateiId: 32 hex
  * @param {boolean} mitSprache true when the letter's version is at least the first one with /Lang
- * @returns {{erstelltAm: string, dateiId: string, sprache?: string}|null}
+ * @param {boolean} mitBuero true for correspondence v3 or fee letters v4 and later
+ * @returns {{erstelltAm: string, dateiId: string, sprache?: string, mitBuero?: boolean}|null}
  */
-export function fixiertFuerVersion(fixiert, mitSprache) {
+export function fixiertFuerVersion(fixiert, mitSprache, mitBuero = false) {
   if (!fixiert) return null;
-  return mitSprache ? { ...fixiert, sprache: BRIEF_SPRACHE } : fixiert;
+  return mitSprache ? { ...fixiert, sprache: BRIEF_SPRACHE, ...(mitBuero ? { mitBuero: true } : {}) } : fixiert;
 }
 
 /**
  * @param {ReturnType<import("./briefLayout.js").briefLayout>} layout
- * @param {{fixiert?: {erstelltAm: string, dateiId: string, sprache?: string}|null}} [optionen]
+ * @param {{fixiert?: {erstelltAm: string, dateiId: string, sprache?: string, mitBuero?: boolean}|null}} [optionen]
  *   fixiert.erstelltAm: ISO timestamp; fixiert.dateiId: 32 hex characters; fixiert.sprache: BCP 47 tag written as
  *   /Lang (with DisplayDocTitle) — only for letters fixed with a version that carries it, see above
  * @returns {Promise<Uint8Array>}
@@ -159,5 +160,27 @@ export async function erzeugeBriefPdf(layout, { fixiert = null } = {}) {
     }
   });
 
+  if (!fixiert || fixiert.mitBuero) {
+    const { bueroLogo } = await import("@core/lib/bueroDruck.js");
+    const { bueroName, bueroTitel } = await import("../bueroProfil.js");
+    if (bueroName) {
+      for (let i=1; i<=pdf.getNumberOfPages(); i++) {
+        pdf.setPage(i);
+        if (i > 1) {
+          if (bueroLogo) pdf.addImage(bueroLogo,"PNG",D.randLinks,2,6,6,"bit-buero");
+          pdf.setFontSize(8);
+          pdf.text([bueroName, bueroTitel].filter(Boolean).join(" – "), D.randLinks+8,6);
+          continue;
+        }
+        if (bueroLogo) pdf.addImage(bueroLogo,"PNG",D.randLinks,7,12,12,"bit-buero");
+        pdf.setFont("helvetica","bold");
+        pdf.setFontSize(11);
+        pdf.text(bueroName, D.randLinks+16,12);
+        pdf.setFont("helvetica","normal");
+        pdf.setFontSize(9);
+        pdf.text(bueroTitel, D.randLinks+16,17);
+      }
+    }
+  }
   return new Uint8Array(pdf.output("arraybuffer"));
 }

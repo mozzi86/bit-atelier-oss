@@ -1,3 +1,4 @@
+import { datenPfad } from "../../server/datenPfad.js";
 // Headless-Nachweis 93-10 (Dateizuordnung .bitproj), echte Kette ohne Attrappe:
 //   Startprogramm tools/datei-oeffnen.mjs (--kein-start --kein-browser) → POST /api/datei/oeffnen mit dem
 //   Schlüssel aus dem Datenordner → App unter /?import=<token> → Import-Vorschau.
@@ -57,7 +58,7 @@ test.describe("93-10 Doppelklick auf .bitproj", () => {
       if (p.id === PROJEKT.id || String(p.name || "").startsWith(PROJEKT.name)) await page.request.delete(`${BASIS}/api/entities/Project/${p.id}`);
     }
     await page.waitForTimeout(400); // db.json is written with a 120 ms debounce — read it after the delete landed
-    const basis = JSON.parse(fs.readFileSync(path.join(WURZEL, "server", "db.json"), "utf8"));
+    const basis = JSON.parse(fs.readFileSync(datenPfad("db.json"), "utf8"));
     const projekte = async () => (await (await page.request.get(`${BASIS}/api/entities/Project`)).json()).map((p) => p.name);
 
     try {
@@ -146,7 +147,7 @@ test.describe("93-10 Doppelklick auf .bitproj", () => {
       const sitzung = (await (await page.request.get(`${BASIS}/api/sitzung`)).json()).token;
       const r = await page.request.post(`${BASIS}/api/datei/import/${token}/uebernehmen`, { headers: { Origin: BASIS, "X-Bit-Session": sitzung }, data: { modus: "ersetzen" } });
       expect(r.ok(), await r.text()).toBe(true);
-      fs.rmSync(path.join(WURZEL, "server", "dateiquelle.json"), { force: true });
+      fs.rmSync(datenPfad("dateiquelle.json"), { force: true });
       fs.rmSync(ORDNER, { recursive: true, force: true });
     }
   });

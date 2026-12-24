@@ -10,7 +10,7 @@
 // booking or its day is older than zeit_honorar.bearbeitbar_tage. Arrow keys
 // move between cells (left/right only at the edge of the text).
 // Footer: actual, target (contract, else the daily target — E-16/E-17) and the
-// difference per day; absences follow with phase 82.
+// difference per day; approved absences lower the target (82-04).
 //
 // In:  props zh (page loader), zz (useZeiterfassung). Out: the grid, the
 //      "add row" dialog and the week submit (with confirmation).
@@ -312,7 +312,7 @@ export default function WochenRaster({ zh, zz }) {
           </p>
         )}
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400">{t("Abwesenheiten werden ab Phase 82 berücksichtigt.")}</p>
+      <p className="text-xs text-muted-foreground">{t("Genehmigte Abwesenheiten mindern das Soll.")}</p>
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className={buttonVariants({ variant: "outline" })} onClick={() => setDialog(true)}>

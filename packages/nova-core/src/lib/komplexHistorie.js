@@ -164,6 +164,20 @@ export function komplexHistorieUmbasieren(h, alt, neu, kern) {
   return { past: [], future: [], ziehe: h.ziehe, gemerkt: false, gruppe: null };
 }
 
+/**
+ * The history of ONE value whose editor records only its own writes (furniture of the Innenausbau tab): a value that arrives from
+ * anywhere else - another project, the late load, a discard, another tab's save - ends the history, because each step is a
+ * complete snapshot of the value before and would bring the old state back over the new one (finding A-1).
+ * @param {KomplexHistorie} h
+ * @param {any} vorher the value shown before
+ * @param {any} jetzt the value shown now
+ * @param {any} eigener the value the editor itself wrote last (same object as `jetzt` = an own write)
+ * @returns {KomplexHistorie} the same object when nothing changes, else an empty history
+ */
+export function historieNachStand(h, vorher, jetzt, eigener) {
+  return vorher === jetzt || jetzt === eigener ? h : komplexHistorieUmbasieren(h, { wert: vorher }, { wert: jetzt });
+}
+
 /** Numbers of the newest undo step and the next redo step of a history, for neuesterVerlauf. @param {KomplexHistorie} h */
 export function verlaufNummern(h) {
   return { zurueckNr: h.past.length ? h.past[h.past.length - 1].nr : null, vorNr: h.future.length ? h.future[h.future.length - 1].nr : null };

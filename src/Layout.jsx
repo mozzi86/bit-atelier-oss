@@ -1,7 +1,9 @@
+import { bueroName, bueroTitel } from "@core/lib/bueroProfil.js";
 
 import React from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import WeiterMit from "./components/WeiterMit";
+const LernpfadLeiste = React.lazy(() => import("./components/lernpfad/Lernpfad.jsx").then((m) => ({ default: m.LernpfadLeiste })));
 import Seitenwechsel from "./components/Seitenwechsel";
 // 72-10 (N-05): separate lines on purpose — the import block further down
 // (next to Befehlspalette) is edited in parallel (Hermes 69-12), and adding
@@ -90,16 +92,21 @@ import { lies as liesZuletzt, merke as merkeZuletzt, zuletztSichtbar, ZULETZT_MA
  * Cloud-only user badge in the header (57-02 Task 4): shows the signed-in
  * e-mail and a „Abmelden" button. Rendered ONLY when DATENQUELLE==='supabase'
  * — express/serverlos have a single dev user and no real logout, so nothing
- * changes there. Sits beside SpeicherStatus/ThemeToggle on the header's right.
+ * changes there. The e-mail shows from 1800 px (below that it took the room of
+ * the page name). Below 1800 px the expanded sidebar footer names it, and the
+ * sign-out button carries it in its tooltip at every width — the collapsed
+ * sidebar shows the office initials only. Sits beside SpeicherStatus/ThemeToggle on the header's right.
  */
 function NutzerKopf() {
   const { user, logout } = useAuth();
   const { t } = useI18n();
+  // data-help: ButtonHelp takes title off every button and shows this text instead
+  const abmeldenTipp = user?.email ? `${t("Abmelden")} – ${user.email}` : t("Abmelden");
   return (
     <div className="flex items-center gap-1.5 shrink-0">
       {user?.email && (
         <span
-          className="hidden sm:inline max-w-[160px] truncate text-[11px] text-slate-400"
+          className="hidden min-[1800px]:inline max-w-[160px] truncate text-[11px] text-slate-400"
           title={user.email}
         >
           {user.email}
@@ -108,7 +115,8 @@ function NutzerKopf() {
       <button
         type="button"
         onClick={() => logout()}
-        title={t("Abmelden")}
+        title={abmeldenTipp}
+        data-help={abmeldenTipp}
         aria-label={t("Abmelden")}
         className="inline-flex items-center gap-1.5 rounded-md border border-input px-2 py-1 text-xs text-muted-foreground hover:bg-muted transition-colors"
       >
@@ -475,7 +483,7 @@ function LayoutInner({ children }) {
                 {!collapsed && (
                   <div className="min-w-0">
                     <h2 className="text-white text-[15px] leading-5 font-semibold truncate">BIT-Atelier</h2>
-                    <p className="text-xs text-sidebar-foreground/70 truncate">{t("Bauprojekt-Plattform")}</p>
+                    <p className="text-xs text-sidebar-foreground/70 truncate">{bueroName || t("Bauprojekt-Plattform")}</p>{bueroName && <span className="block text-xs text-sidebar-foreground/90">{bueroTitel}</span>}
                   </div>
                 )}
               </Link>
@@ -634,26 +642,37 @@ function LayoutInner({ children }) {
 
         <div className="flex-1 flex flex-col relative min-w-0 min-h-0">
           {/* Global, always-visible current-project bar */}
-          <header className="relative z-30 min-h-14 bg-card border-b border-border px-4 md:px-6 py-2 flex items-center gap-3">
+          {/* The bar wraps instead of running out of the window (the shell cuts overflow): on phones always after the menu
+              button and the project select, elsewhere whenever its parts need more than the width — storage status, office
+              or cloud markers, or just a long page name beside a long status badge (1280 px with "Ausführungsplanung").
+              The page name is not shortened first: in a wrapping row an item is cut only once it has a row to itself.
+              The client name never causes the second row (see there). Reading and tab order follow the rows. */}
+          <header className="relative z-30 min-h-14 bg-card border-b border-border px-4 lg:px-6 py-2 flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2">
             <SidebarTrigger aria-label={t("Navigation umschalten")} className="md:hidden hover:bg-slate-100 h-11 w-11 shrink-0 rounded-lg transition-colors" />
             {/* Header room (HUELLE-05, re-measured after the merge added the snapshot
-                button to the storage group): the visible label only from 2xl — the
+                button to the storage group): the visible label only from 1800 px — the
                 select carries the same text as its accessible name at every width;
                 the select narrows step by step instead of being squeezed; badge
-                and Strg-K hint never wrap into two lines. Between md and lg the
-                expanded sidebar leaves the header ~510 px: status badge and the
-                Strg-K hint step aside there (Ctrl+K itself keeps working). */}
+                and Strg-K hint never wrap into two lines. The expanded sidebar
+                leaves the header ~510 px at md and ~770 px at lg: the Strg-K hint
+                shows from lg (Ctrl+K itself always works), breadcrumb and
+                status badge from xl, client name from 1440 px. */}
             {/* Redesign 09.11.: breadcrumb "group / page" from navigation.js; from xl only, the header has no
-                room below that (see the width notes here). The page h1 says the same at every width. */}
+                room below that (see the width notes here). The page h1 says the same at every width.
+                The group joins from 1920 px, and never beside the storage status of the serverless edition: where room
+                is short both parts were cut to stubs ("B. / Abw…"), and the page name alone says where one is. */}
             {brotkrume && (
-              <nav aria-label={t("Standort")} data-testid="brotkrume" className="hidden xl:flex min-w-0 shrink items-center gap-1.5 text-sm whitespace-nowrap">
-                <span className="text-muted-foreground truncate">{t(brotkrume.gruppe)}</span>
-                <span className="text-muted-foreground" aria-hidden="true">/</span>
-                <span className="font-medium text-foreground truncate" aria-current="page">{t(brotkrume.seite)}</span>
+              <nav aria-label={t("Standort")} data-testid="brotkrume" className="hidden xl:flex min-w-0 items-center gap-1.5 text-sm whitespace-nowrap">
+                {!SERVERLOS && <span className="hidden min-[1920px]:inline text-muted-foreground">{t(brotkrume.gruppe)} <span aria-hidden="true">/</span></span>}
+                <span className="font-medium text-foreground truncate" title={t(brotkrume.seite)} aria-current="page">{t(brotkrume.seite)}</span>
               </nav>
             )}
+            {/* [&>span]:block + truncate: the select's own line-clamp sets display -webkit-box, which cuts a
+                nowrap line hard, without an ellipsis. A long name must not squeeze the arrow either.
+                data-help: ButtonHelp takes title off every button, this is the text it shows (full project name).
+                3.25rem = menu button (44 px) + gap (8 px), so both fill the first row on phones. */}
             <Select value={projectId} onValueChange={setProjectId}>
-              <SelectTrigger aria-label={t("Aktuelles Projekt")} aria-describedby={projektHinweise} className="h-9 w-[190px] md:w-[180px] lg:w-[240px] xl:w-[260px] 2xl:w-[300px] font-medium">
+              <SelectTrigger aria-label={t("Aktuelles Projekt")} aria-describedby={projektHinweise} data-help={project?.name} className="h-9 w-[calc(100%-3.25rem)] grow sm:w-[180px] lg:w-[240px] xl:w-[260px] xl:grow-0 2xl:w-[300px] font-medium [&>span]:block [&>span]:truncate [&>svg]:shrink-0">
                 <SelectValue placeholder={t("Projekt wählen…")} />
               </SelectTrigger>
               <SelectContent>
@@ -676,10 +695,11 @@ function LayoutInner({ children }) {
                 ))}
               </SelectContent>
             </Select>
-            {/* The status badge below shows from 1024 px only. 72-10 had made it visible 640-767 px as well (sm:max-md), but that
+            {/* The status badge below shows from 1280 px only (at 1024 px it pushed the right group out of the window).
+                72-10 had made it visible 640-767 px as well (sm:max-md), but that
                 variant was dead from 101-05 until 112-01 (Tailwind dropped every max-* variant while the ws screen was an object).
                 Reviving it overflowed the header at 700 px next to the extended user switcher (phase 110), so 112-01 removed it;
-                portfolio-112-01.spec.js checks 700 px without overflow (768-1023 px overflows for other reasons, finding in the SUMMARY). */}
+                portfolio-112-01.spec.js checks 700 px without overflow. */}
             {/* 72-10: a page that spans all projects says so next to the select —
                 the select alone suggests every page works on the chosen project.
                 Visible only from the width where the header still has room
@@ -692,7 +712,7 @@ function LayoutInner({ children }) {
               </span>
             )}
             {/* Sprachumschalter DE | EN */}
-            <div role="group" aria-label={t("Sprache")} className="flex items-center rounded-md border border-input overflow-hidden shrink-0">
+            <div role="group" aria-label={t("Sprache")} className="flex items-center rounded-md border border-input overflow-hidden shrink-0 max-sm:mr-auto">
               {Object.keys(LANGS).map((code) => (
                 <button
                   key={code}
@@ -711,12 +731,27 @@ function LayoutInner({ children }) {
               ))}
             </div>
             {project && (
-              <Badge data-projekt-status className={`${statusInfo(project.status).color} hidden lg:inline-flex shrink-0 whitespace-nowrap`}>
+              <Badge data-projekt-status className={`${statusInfo(project.status).color} hidden xl:inline-flex shrink-0 whitespace-nowrap`}>
                 {statusInfo(project.status).label}
               </Badge>
             )}
-            {project?.client && <span className="text-sm text-slate-400 truncate hidden lg:inline">· {project.client}</span>}
-            <div className="ml-auto flex items-center gap-1">
+            {/* The client name takes what is left of the row and never costs a second one. Its holder adds nothing to the
+                row (basis 0, and -ml-3 takes back the 12 px gap). Inside, the name needs 108 px (12 px inset + 96 px of
+                text): with less room it wraps behind the empty first item onto a second line of the holder, which the
+                fixed height (20 px = one line) cuts off — so there is no stub either. overflow-clip, not hidden: a
+                hidden box can still be scrolled, and the browser's page search would scroll the cut line into view.
+                Screen readers still get the name.
+                A plain minimum width on the name itself made the whole bar two rows at 1440 and 1536 px as soon as the
+                status badge was longer than "Planung", or with the office marker.
+                Shown from 1440 px (serverless, beside the storage status: 1800 px). */}
+            {project?.client && (
+              <span className={`hidden ${SERVERLOS ? "min-[1800px]:flex" : "min-[1440px]:flex"} -ml-3 h-5 min-w-0 flex-1 flex-wrap overflow-clip text-sm text-slate-400`}>
+                <span aria-hidden="true" className="h-5 w-0" />
+                <span title={project.client} className="min-w-[6.75rem] flex-1 truncate pl-3">· {project.client}</span>
+              </span>
+            )}
+            {/* max-sm:contents: on phones the parts wrap one by one, the group as a whole is wider than the window. */}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1 max-sm:contents">
               {/* 93-03: office mode on (host) or which paired device this is — at every width. */}
               <BueroKennung />
               {/* Sichtbarer Hinweis auf das Kürzel — eine Palette, die niemand
@@ -767,6 +802,8 @@ function LayoutInner({ children }) {
             <Seitenwechsel />
             {/* 92-01: update banner of the local app (renders nothing in cloud/serverless builds). */}
             <UpdateHinweis />
+            {/* plan 2030 E1: current step of a running learning path */}
+            <React.Suspense fallback={null}><LernpfadLeiste /></React.Suspense>
             <AbgleichSeitenkarte t={t} darfAendern={zugriff.darf("modell", "voll")} />
             {zustand === "inhalt" && children}
             {zustand === "laden" && <HuelleLaedt />}

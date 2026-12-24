@@ -17,6 +17,9 @@ import { istLoopbackUrl, lokalerFehlerText } from '../src/lib/kiLokal.js';
 import { bilderPruefen, bildFreigabe, bildZielText } from '../src/lib/zeigen/bildKontext.js';
 import { bildFaehig } from '../src/lib/modellKatalog.js';
 
+/** Longest answer to a request with images, tokens: a floor plan read from a sketch (Plan 2030 A6) is about 60 tokens per wall [ASSUMED]. */
+const BILD_ANTWORT_TOKENS = 8192;
+
 export { endpunktUrl, chatCompletionsUrl };
 
 /**
@@ -116,7 +119,7 @@ async function callAnthropic({ prompt, response_json_schema, bilder = [] }, deps
     },
     body: JSON.stringify({
       model: anthropicModell(),
-      max_tokens: 2048,
+      max_tokens: bilder.length ? BILD_ANTWORT_TOKENS : 2048,
       system: sys,
       messages: [benutzerNachricht('anthropic', fullPrompt, bilder)],
     }),
@@ -241,7 +244,7 @@ async function verbindungAufrufen(conn, url, params, { signal, timeoutMs, deps }
       'anthropic-version': '2023-06-01',
     }, JSON.stringify({
       model: conn.model || STANDARD_ANTHROPIC_MODELL,
-      max_tokens: 2048,
+      max_tokens: bilder.length ? BILD_ANTWORT_TOKENS : 2048,
       system: sys,
       messages: [benutzerNachricht('anthropic', fullPrompt, bilder)],
     }));

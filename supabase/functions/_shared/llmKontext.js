@@ -25,16 +25,21 @@ export const MAX_ZEILEN_JE_ENTITAET = 500;
 /** Wording for the energy part — the app runs a screening with guide values, never a GEG proof. */
 export const ENERGIE_HINWEIS = "Energie-Screening mit Richtwerten — kein GEG-Nachweis";
 
-/** Error with an HTTP status (400 bad request, 404 project not visible, 503 no data access). */
+/** Refusal of a project under NDA: its data would leave the computer. The app shows this sentence (i18n key). */
+export const NDA_KONTEXT_TEXT = "NDA-Projekt: Die Projektdaten gehen nicht an ein Sprachmodell außerhalb dieses Rechners. Unter „Verbindungen“ ein lokales Modell wählen.";
+
+/** Error with an HTTP status (400 bad request, 403 NDA project, 404 project not visible, 503 no data access) and an optional reason code. */
 export class KontextFehler extends Error {
   /**
    * @param {string} message plain-text message (German, shown to the user)
    * @param {number} status HTTP status
+   * @param {string|null} [grund] reason code for the caller ("nda")
    */
-  constructor(message, status) {
+  constructor(message, status, grund = null) {
     super(message);
     this.name = "KontextFehler";
     this.status = status;
+    this.grund = grund;
   }
 }
 
@@ -122,7 +127,8 @@ export const KONTEXT_REZEPTE = Object.freeze({
  * Build the context of one project with one recipe.
  * @param {{ projekt_id?: unknown, kontext?: unknown }} anfrage
  * @param {KontextQuelle|null|undefined} quelle
- * @param {{ jetzt?: number }} [optionen]
+ * @param {{ jetzt?: number, zielExtern?: boolean }} [optionen] zielExtern = the answer comes from a model outside this computer: a project
+ *   whose STORED record carries the NDA marker is refused then, whatever the caller's page still believes
  * @returns {Promise<{ projekt_id: string, text: string, daten: DatenTeil[] }>}
  * @throws {KontextFehler}
  */
@@ -138,6 +144,7 @@ export async function projektKontext(anfrage, quelle, optionen = {}) {
 
   const projekt = await quelle.projekt(projektId);
   if (!projekt || String(projekt.id) !== projektId) throw new KontextFehler("Projekt nicht gefunden", 404);
+  if (projekt.nda === true && optionen.zielExtern) throw new KontextFehler(NDA_KONTEXT_TEXT, 403, "nda");
 
   /** @type {KontextRezept} */
   const rezept = KONTEXT_REZEPTE[name];
@@ -158,7 +165,7 @@ export async function projektKontext(anfrage, quelle, optionen = {}) {
  * comes back (prompt byte-identical to the calls before).
  * @param {Record<string, any>} params request body of invoke-llm / aktion "invoke"
  * @param {KontextQuelle|null|undefined} quelle
- * @param {{ jetzt?: number }} [optionen]
+ * @param {{ jetzt?: number, zielExtern?: boolean }} [optionen] see projektKontext
  * @returns {Promise<Record<string, any>>}
  * @throws {KontextFehler}
  */

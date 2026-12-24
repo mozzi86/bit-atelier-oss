@@ -8,7 +8,7 @@
 //
 // In:  { projekt?, layer? } angles in degrees (azimuth of the plan's "up"
 //      direction, clockwise; 0 = plan-up is true north).
-// Out: { winkel: number, quelle: "layer"|"projekt"|"default" } — never NaN.
+// Out: nordwinkelEingabe() → number|null; nordwinkelFuer() → { winkel: number, quelle: "layer"|"projekt"|"default" } — never NaN.
 // Pure module, no React, node-testable.
 
 /**
@@ -20,6 +20,16 @@
  */
 function istGesetzt(v) {
   return Number.isFinite(Number(v)) && v !== null && v !== undefined && v !== "";
+}
+
+/**
+ * The workshop angle as stored: a number, or null when nothing was entered. The workshop saves its WHOLE configuration with every
+ * change, so an angle nobody entered has to stay null there, else it would beat the project angle from then on.
+ * @param {unknown} v werkstatt_layer.nordwinkel or the text of the input field
+ * @returns {number|null} degrees
+ */
+export function nordwinkelEingabe(v) {
+  return istGesetzt(v) ? Number(v) : null;
 }
 
 /**

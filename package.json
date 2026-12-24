@@ -2,7 +2,7 @@
   "name": "bit-atelier",
   "private": true,
   "license": "MIT",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "type": "module",
   "engines": {
     "node": ">=22.9"
@@ -118,7 +118,7 @@
     "react-hook-form": "^7.89.0",
     "react-hot-toast": "^2.6.1",
     "react-markdown": "^9.0.1",
-    "react-router-dom": "^6.26.0",
+    "react-router-dom": "^7.18.8",
     "recharts": "^3.10.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
@@ -128,8 +128,7 @@
     "typescript": "^5.8.2",
     "vaul": "^1.1.2",
     "vite": "^6.1.0",
-    "web-ifc": "^0.0.78",
-    "zod": "^3.24.2"
+    "web-ifc": "^0.0.78"
   },
   "overrides": {
     "react-is": "^19.3.0"

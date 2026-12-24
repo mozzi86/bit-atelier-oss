@@ -31,6 +31,8 @@
  *   leeren" action (DatenBereich, 80-05 Task 4): device-only viewer caches, as
  *   opposed to "Lokale Einstellungen löschen" (DatenschutzBereich), which
  *   clears every `loeschbar` row
+ * @property {string} [altPraefix] prefix of the keys an earlier version wrote for
+ *   the same data (one per project); they count as this row and go with it
  */
 
 // The registry data lives in this intermediate array, typed directly (not the
@@ -42,14 +44,19 @@
 // narrower unions (speicher, kategorie).
 /** @type {BrowserSchluessel[]} */
 const EINTRAEGE = [
+  { schluessel: 'bit-atelier-lernpfad', speicher: 'localStorage', zweck: 'Laufender Lernpfad und erledigte Schritte', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: false },
   { schluessel: 'lang', speicher: 'localStorage', zweck: 'Gewählte Oberflächensprache', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: false },
   { schluessel: 'nc-theme', speicher: 'localStorage', zweck: 'Hell/Dunkel-Darstellung', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: false },
   { schluessel: 'sidebar:collapsed', speicher: 'localStorage', zweck: 'Zustand der Seitenleiste', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: false },
   { schluessel: 'currentProjectId', speicher: 'localStorage', zweck: 'Kennung des zuletzt geöffneten Projekts', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: false },
   { schluessel: 'bit.erste-schritte', speicher: 'localStorage', zweck: 'Erledigte Schritte der Einführung im Massing-Studio', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: true },
   { schluessel: 'bit.brillen', speicher: 'localStorage', zweck: 'Gewählte Brille je Planansicht im Gebäudemodell', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: true },
+  // 23.12.2026: switches of the cost lens of the 3D view (scale, numbers, per m², gross/net, escalation) — a view preference, safe to delete.
+  { schluessel: 'bit.kostenBrille', speicher: 'localStorage', zweck: 'Schalter der Kosten-Brille in der 3D-Ansicht des Gebäudemodells', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: true },
   // 115-03: switch "Alle Reiter zeigen" of the Komplex-Designer (tabs per kind of project) — a view preference, safe to delete.
   { schluessel: 'bit.designer.alle-reiter', speicher: 'localStorage', zweck: 'Schalter „Alle Reiter zeigen“ im Komplex-Designer', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: false },
+  // Plan 2030 D4: inputs of the outdoor maps, one entry for all projects (useAussenraumAngaben.js of the designer).
+  { schluessel: 'bit-aussenraum', speicher: 'localStorage', zweck: 'Eingaben der Außenraum-Karten je Projekt (Verkehrszahlen, Windrichtung, Tag)', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: false, altPraefix: 'bit-aussenraum-' },
   // 104-05: object snap switches (F3/F8/F9/F10) — a device setting like the lens choice above.
   { schluessel: 'bit.fang', speicher: 'localStorage', zweck: 'Fang-Einstellungen der Zeichenflächen (Objektfang, Ortho, Polar, Raster)', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: true },
   { schluessel: 'nc-bim-favs', speicher: 'localStorage', zweck: 'Favoriten im Gebäudemodell', kategorie: 'notwendig', fassung: 'alle Fassungen', loeschbar: true, inRichtlinie: true, geraetecache: true },
@@ -104,10 +111,21 @@ const EINTRAEGE = [
 export const BROWSER_SCHLUESSEL = Object.freeze(EINTRAEGE.map((e) => Object.freeze(e)));
 
 /**
+ * Keys in a storage that start with a prefix of an earlier version.
+ * @param {{length?: number, key?: (i: number) => (string|null)}} speicher
+ * @param {string|undefined} praefix
+ * @returns {string[]}
+ */
+function alteSchluessel(speicher, praefix) {
+  if (!praefix) return [];
+  return Array.from({ length: speicher.length ?? 0 }, (_, i) => speicher.key?.(i) ?? '').filter((k) => k.startsWith(praefix));
+}
+
+/**
  * Registry keys that are actually present in a given storage object. Read
  * access goes through try/catch: a blocked storage (private window, denied
  * permission) must read as "nothing is set", not throw.
- * @param {{getItem: (key: string) => (string|null)}|null|undefined} speicher
+ * @param {{getItem: (key: string) => (string|null), length?: number, key?: (i: number) => (string|null)}|null|undefined} speicher
  *   window.localStorage or window.sessionStorage (or a stub in tests)
  * @returns {string[]} present keys, registry order
  */
@@ -117,7 +135,7 @@ export function vorhandeneSchluessel(speicher) {
   for (const eintrag of BROWSER_SCHLUESSEL) {
     if (!eintrag.schluessel) continue; // IndexedDB/Cache Storage rows have no single key to probe
     try {
-      if (speicher.getItem(eintrag.schluessel) != null) gefunden.push(eintrag.schluessel);
+      if (speicher.getItem(eintrag.schluessel) != null || alteSchluessel(speicher, eintrag.altPraefix).length) gefunden.push(eintrag.schluessel);
     } catch {
       /* blocked storage: this key counts as absent, not as an error */
     }
@@ -134,6 +152,23 @@ export function vorhandeneSchluessel(speicher) {
  */
 export function loeschbareSchluessel() {
   return BROWSER_SCHLUESSEL.filter((e) => e.loeschbar && e.schluessel).map((e) => e.schluessel);
+}
+
+/**
+ * "Lokale Einstellungen löschen": removes every deletable key, including the
+ * keys an earlier version left behind (altPraefix) — otherwise the next read
+ * would bring the deleted values back (finding Q-4).
+ * @param {{removeItem: (key: string) => void, length?: number, key?: (i: number) => (string|null)}} speicher
+ */
+export function einstellungenEntfernen(speicher) {
+  for (const { schluessel, altPraefix, loeschbar } of BROWSER_SCHLUESSEL) {
+    if (!loeschbar || !schluessel) continue;
+    try {
+      for (const k of [schluessel, ...alteSchluessel(speicher, altPraefix)]) speicher.removeItem(k);
+    } catch {
+      /* blocked storage — nothing to remove there anyway */
+    }
+  }
 }
 
 /**

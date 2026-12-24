@@ -24,11 +24,12 @@ import { polygonAreaM } from "@core/lib/useBuildingProgram";
 import { werkstattTueren } from "@core/lib/werkstattBauteile";
 import {
   moebelById, verschiebeItem,
-  katalogFuerRaum, moebelMasseText, variantenVon, varianteTauschen,
+  katalogFuerRaum, moebelMasseText, variantenVon, varianteTauschen, moebelMasse, masseSetzen, MOEBEL_MASS_MIN_M, MOEBEL_MASS_MAX_M,
 } from "@designer/lib/moebel";
 import {
-  bewegungsPruefung, bewegungsRechtecke, raumTueren, modellTuerFlaechen, innenWaende, BEWEGUNG_STUFEN_PLAN,
+  bewegungsPruefung, bewegungsRechtecke, bewegungsText, raumTueren, modellTuerFlaechen, innenWaende, BEWEGUNG_STUFEN_PLAN,
 } from "@designer/lib/moebelBewegung";
+import { raumKontext } from "@core/lib/bewegungsflaeche.js";
 import MoebelSymbolBild from "./MoebelSymbolBild";
 import BimPlan2D from "./BimPlan2D";
 import { ebenenLevels, levelKlemmen, geschossLabel } from "@core/lib/bauteil/ebenen.js";
@@ -58,11 +59,12 @@ function zonenMitte(zone) {
  * @param {string|null} p.aktivKey Schlüssel des aktiven Raums
  * @param {(key:string|null) => void} p.onAktivChange
  * @param {"standard"|"B"|"R"} [p.bewegungStufe] W-1118-11: level of the movement areas (complexData.bewegung_stufe), default standard
+ * @param {"wohnen"|"arbeit"} [p.nutzungVorgabe] usage of rooms whose name says nothing (building type of the project), default dwelling
  * @param {(stufe: "standard"|"B"|"R") => void} [p.onBewegungStufeChange] writes the level; without it the choice is local only
  */
 export default function MoeblierungsPlan({
   plan, zones, level, onLevelChange, keyFuer, itemsFuer, onItemsChange, katalog, aktivKey, onAktivChange,
-  bewegungStufe = "standard", onBewegungStufeChange,
+  bewegungStufe = "standard", onBewegungStufeChange, nutzungVorgabe = "wohnen",
 }) {
   const { t } = useI18n();
   const storeys = Math.max(1, Math.round(plan?.storeys || 1));
@@ -78,6 +80,9 @@ export default function MoeblierungsPlan({
   const zoneZuKey = (key) => zonenImLevel.find((z) => keyFuer(z) === key) || null;
   const aktiv = aktivKey ? zoneZuKey(aktivKey) : null;
   const [sel, setSel] = useState(null); // { key, id } des gewählten Möbels
+  // Musterhaus review item 8: the pieces of the warning row the user clicked (both get a blue frame)
+  const [hervor, setHervor] = useState(/** @type {Set<string>|null} */ (null));
+  const waehle = (/** @type {{key: string, id: string}|null} */ s) => { setSel(s); setHervor(null); };
 
   // W-1118-11: level of the movement areas — stored in the project when the host passes a setter, else local
   const [stufeLokal, setStufeLokal] = useState(/** @type {"standard"|"B"|"R"|null} */ (null));
@@ -97,15 +102,27 @@ export default function MoeblierungsPlan({
     zonenImLevel.forEach((z) => {
       const items = itemsFuer(z);
       if (!items.length) return;
-      const r = bewegungsPruefung(items, z, { stufe, tueren: raumTueren(z, items, { bauteilTueren, modellTueren }), waende: innenWaende(z, waendeImLevel) });
+      const r = bewegungsPruefung(items, z, { stufe, vorgabe: nutzungVorgabe, tueren: raumTueren(z, items, { bauteilTueren, modellTueren }), waende: innenWaende(z, waendeImLevel) });
       r.kollisionIds.forEach((id) => kollisionIds.add(id));
       r.warnungen.forEach((w) => {
-        const text = t(w.schluessel).replace("{{name}}", w.werte.name).replace("{{anderes}}", w.werte.anderes).replace("{{quelle}}", t(w.werte.quelle));
-        out.push({ ...w, text, raum: z.name || t("Raum"), key: keyFuer(z) });
+        out.push({ ...w, text: bewegungsText(w, t), raum: z.name || t("Raum"), key: keyFuer(z) });
       });
     });
-    return { liste: out, kollisionIds };
-  }, [zonenImLevel, itemsFuer, keyFuer, t, stufe, bauteilTueren, modellTueren, waendeImLevel]);
+    // one group per room, in the order of the rooms
+    /** @type {Array<{key: string, raum: string, zeilen: typeof out}>} */
+    const gruppen = [];
+    for (const w of out) {
+      const g = gruppen.find((x) => x.key === w.key);
+      if (g) g.zeilen.push(w); else gruppen.push({ key: w.key, raum: w.raum, zeilen: [w] });
+    }
+    return { liste: out, gruppen, kollisionIds };
+  }, [zonenImLevel, itemsFuer, keyFuer, t, stufe, bauteilTueren, modellTueren, waendeImLevel, nutzungVorgabe]);
+  // norm context of every piece = the one of its room (dwelling / workplace, storage room)
+  const kontextJeItem = useMemo(() => {
+    const m = new Map();
+    zonenImLevel.forEach((z) => { const k = raumKontext(z, nutzungVorgabe); itemsFuer(z).forEach((it) => m.set(it.id, k)); });
+    return m;
+  }, [zonenImLevel, itemsFuer, nutzungVorgabe]);
 
   const patchItems = (zone, fn) => onItemsChange(zone, fn(itemsFuer(zone)));
   const moveTo = (key, id, x, y) => {
@@ -120,6 +137,11 @@ export default function MoeblierungsPlan({
   const variante = (key, id, typId) => {
     const z = zoneZuKey(key);
     if (z) patchItems(z, (items) => items.map((it) => (it.id === id ? varianteTauschen(it, typId) || it : it)));
+  };
+  // Musterhaus item 9: own width / depth of the piece (empty = catalogue size); masseSetzen keeps the back edge at the wall
+  const masse = (key, id, neu) => {
+    const z = zoneZuKey(key);
+    if (z) patchItems(z, (items) => items.map((it) => (it.id === id ? masseSetzen(it, neu) : it)));
   };
   const remove = (key, id) => {
     const z = zoneZuKey(key);
@@ -197,11 +219,12 @@ export default function MoeblierungsPlan({
                   aktivKey={aktivKey}
                   onAktivChange={onAktivChange}
                   sel={sel}
-                  onSelect={setSel}
+                  onSelect={waehle}
                   onMove={moveTo}
                   onRotate={rotate}
                   kollisionIds={warnungen.kollisionIds}
-                  bewegungFuer={(item) => (zeigeBewegung ? bewegungsRechtecke(item, stufe) : [])}
+                  hervorIds={hervor}
+                  bewegungFuer={(item) => (zeigeBewegung ? bewegungsRechtecke(item, stufe, kontextJeItem.get(item.id) || null) : [])}
                 />
               )}
             />
@@ -245,6 +268,41 @@ export default function MoeblierungsPlan({
                   </select>
                 </label>
               )}
+              {/* Musterhaus item 9: size of this piece; empty field = catalogue size (shown as placeholder). Written on leaving the field. */}
+              {(() => {
+                const typ = moebelById(selItem.typ);
+                const mass = typ && !typ.tuer ? moebelMasse(selItem, typ) : null;
+                if (!mass) return null;
+                const feld = (/** @type {"b"|"t"} */ f, /** @type {string} */ label) => (
+                  <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    {t(label)}
+                    <input
+                      key={`${selItem.id}-${f}-${selItem[f] ?? ""}`}
+                      type="number" step="0.05" min={MOEBEL_MASS_MIN_M} max={MOEBEL_MASS_MAX_M}
+                      className="h-7 w-16 rounded border border-input bg-background px-1 text-xs"
+                      defaultValue={selItem[f] ?? ""} placeholder={String(typ[f]).replace(".", ",")}
+                      data-testid={`mp-mass-${f}`}
+                      onBlur={(e) => masse(sel.key, sel.id, { [f]: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === "Enter") /** @type {HTMLInputElement} */ (e.target).blur(); }}
+                    />
+                  </label>
+                );
+                return (
+                  <>
+                    {feld("b", "Breite (m)")}
+                    {feld("t", "Tiefe (m)")}
+                    {mass.eigen && (
+                      <Button type="button" variant="outline" size="sm" className="h-7" data-testid="mp-mass-katalog"
+                        onClick={() => masse(sel.key, sel.id, { b: null, t: null })}>
+                        {t("Katalogmaß")}
+                      </Button>
+                    )}
+                    {mass.ungueltig.length > 0 && (
+                      <span className="text-[11px] text-warnung" data-testid="mp-mass-ungueltig">{t("Ungültiges Maß gespeichert – das Katalogmaß wird verwendet.")}</span>
+                    )}
+                  </>
+                );
+              })()}
               <Button type="button" variant="outline" size="sm" className="h-7 text-red-600" onClick={() => remove(sel.key, sel.id)} data-testid="mp-loeschen">
                 <Trash2 className="w-3.5 h-3.5 mr-1" /> {t("Löschen")}
               </Button>
@@ -252,14 +310,20 @@ export default function MoeblierungsPlan({
             </div>
           )}
           {warnungen.liste.length > 0 && (
-            <div className="space-y-1" data-testid="mp-warnungen">
-              {warnungen.liste.map((w, i) => (
-                <div key={i} className="flex items-start gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
-                  <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0 text-amber-600" />
-                  <button type="button" className="font-medium underline-offset-2 hover:underline" onClick={() => { onAktivChange?.(w.key); setSel({ key: w.key, id: w.itemId }); }}>
-                    {w.raum}
+            <div className="space-y-2" data-testid="mp-warnungen">
+              {warnungen.gruppen.map((g) => (
+                <div key={g.key} className="space-y-1" data-testid="mp-warn-gruppe" data-anzahl={g.zeilen.length}>
+                  <button type="button" className="text-[11px] font-medium text-warnung underline-offset-2 hover:underline" onClick={() => onAktivChange?.(g.key)}>
+                    {g.raum} ({g.zeilen.length})
                   </button>
-                  <span>{w.text}</span>
+                  {g.zeilen.map((w, i) => (
+                    <button key={i} type="button" data-testid="mp-warnung"
+                      className="flex w-full items-start gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-left text-[11px] text-amber-800 hover:opacity-80"
+                      onClick={() => { onAktivChange?.(w.key); setSel({ key: w.key, id: w.itemId }); setHervor(new Set(w.itemIds)); }}>
+                      <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0 text-amber-600" />
+                      <span>{w.text}</span>
+                    </button>
+                  ))}
                 </div>
               ))}
             </div>

@@ -28,6 +28,9 @@ describe("start scripts (92-08)", () => {
     assert.ok(roh.every((b) => b < 0x80), "pure ASCII");
     const text = roh.toString("ascii");
     assert.equal(/(^|[^\r])\n/.test(text), false, "CRLF only");
+    const guard = text.indexOf('if /i "%~1"=="--buero" if not exist "node_modules\\.bin\\vite.cmd" goto :voll_installieren');
+    assert.ok(guard >= 0 && guard < text.indexOf('if exist "node_modules\\" goto :build_pruefen'));
+    assert.match(text, /\r\n:voll_installieren\r\n[^\r]+\r\ncall npm ci --include=dev .*\r\nif errorlevel 1 goto :npm_fehler\r\ngoto :build_pruefen/);
     assert.equal((text.match(/if errorlevel 1 goto :npm_fehler/g) || []).length, 2, "both npm ci calls");
     assert.match(text, /:npm_fehler\r\n[\s\S]*rd \/s \/q "node_modules"[\s\S]*call npm ping --fetch-timeout=15000 --fetch-retries=0/);
     assert.match(text, /npm config set proxy[\s\S]*npm config set https-proxy[\s\S]*npm config set registry[\s\S]*including node_modules[\s\S]*\(Deutsch:/);

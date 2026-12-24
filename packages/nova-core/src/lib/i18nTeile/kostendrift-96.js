@@ -21,9 +21,11 @@ export const EN = {
     "Fee amendment no. {nr} is a draft — not yet with the client. The cost change is only agreed once offered and commissioned.",
   // 100-05 (Argon review 18.10.): office catalogue update
   "Katalog-Update übernehmen?": "Apply the catalogue update?",
-  "Büro-Katalog veraltet: Abbruch gehört zu LB 084 (nicht 040, das ist Wärmeversorgung), KG 212 Abbruchmaßnahmen fehlt.":
-    "Office catalogue outdated: demolition belongs to LB 084 (not 040, which is heating), KG 212 demolition is missing.",
-  "Katalog-Update: LB 084 (Abbruch), KG 212 ergänzen": "Catalogue update: add LB 084 (demolition), KG 212",
+  "Büro-Katalog veraltet:": "Office catalogue outdated:",
+  "Abbruch gehört zu LB 084 (nicht 040, das ist Wärmeversorgung).": "Demolition belongs to LB 084 (not 040, which is heating).",
+  "KG 212 Abbruchmaßnahmen fehlt.": "KG 212 demolition is missing.",
+  "Amtlicher Baupreisindex (Destatis) mit Szenarien bis über 2030 fehlt.": "The official construction price index (Destatis) with scenarios beyond 2030 is missing.",
+  "Katalog-Update ansehen und übernehmen": "Review and apply catalogue update",
   "Hinweis: Ein Abbruch-Eintrag steht noch unter LB 040 — LB 084 ist vorhanden; den alten Eintrag bei Bedarf selbst löschen.":
     "Note: a demolition entry is still filed under LB 040 — LB 084 exists; delete the old entry yourself if needed.",
 };

@@ -40,14 +40,14 @@ test.describe("W-1118-21 Plansatz mit Maßketten", () => {
     const datei = testInfo.outputPath("plansatz.pdf");
     await d.saveAs(datei);
     const doc = await PDFDocument.load(fs.readFileSync(datei), { updateMetadata: false });
-    expect(doc.getPageCount(), "KG, EG, DG, Schnitt A-A, Schnitt B-B + vier Ansichten (W-1118-23)").toBe(9);
+    expect(doc.getPageCount(), "KG, EG, DG, Schnitt A-A, Schnitt B-B + vier Ansichten, Isometrie und Exposé").toBe(11);
     expect(String(doc.getTitle())).toMatch(/Plansatz 1:50/);
     expect(String(doc.getKeywords() || "")).not.toBe("");
     for (const p of doc.getPages()) {
       const b = p.getWidth() / MM, h = p.getHeight() / MM;
       expect(DIN.some(([db, dh]) => Math.abs(db - b) < 0.1 && Math.abs(dh - h) < 0.1), `Blatt ${Math.round(b)} × ${Math.round(h)} mm ist ein DIN-Format`).toBe(true);
     }
-    const meldung = page.getByText(/Plansatz 1:50 erstellt — 9 Blätter/);
+    const meldung = page.getByText(/Plansatz 1:50 erstellt — 11 Blätter/);
     await expect(meldung).toBeVisible({ timeout: 10000 });
     await expect(meldung).toContainText("Grundriss KG");
     await expect(meldung).toContainText("Schnitt B-B");

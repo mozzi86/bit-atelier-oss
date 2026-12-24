@@ -120,3 +120,17 @@ test("attribute layer: a studio value (loaded like the envelope values, part of 
   assert.deepEqual(patch.bauteil_attribute_layer, layer);
   assert.ok(E.STUDIO_ENTWURF_FELDER.includes("bauteil_attribute_layer"));
 });
+
+test("entwurfVorhanden: says whether unsaved work exists and takes nothing into memory (page \"Pläne\")", async () => {
+  const alt = globalThis.fetch;
+  globalThis.fetch = /** @type {any} */ (server([]));
+  try {
+    await E.benutzerBereit();
+    assert.equal(await E.entwurfVorhanden("pFrage"), false);
+    assert.equal(E.entwurfVon("pFrage"), null, "asking creates no draft");
+    E.melden("pFrage", "bim", { stand: { id: "bmF", updated_date: T0 }, basis: { storeys: 2 }, werte: { storeys: 3 }, felder: ["storeys"] });
+    assert.equal(await E.entwurfVorhanden("pFrage"), true);
+    E.melden("pFrage", "bim", { stand: { id: "bmF", updated_date: T0 }, basis: { storeys: 2 }, werte: { storeys: 2 }, felder: ["storeys"] });
+    assert.equal(await E.entwurfVorhanden("pFrage"), false, "back on the stored value");
+  } finally { globalThis.fetch = alt; }
+});

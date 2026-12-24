@@ -130,6 +130,7 @@ test.describe("107-03 Schichtaufbau: Funktion, Priorität, Kern-Lagen, Projektau
       await flaeche.click({ position: { x: 380, y: 300 } });
       await flaeche.click({ position: { x: 560, y: 330 } });
       await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Pfeil", exact: true }).click();
       await expect.poll(async () => (await modellStand(page)).customWalls.length, { timeout: 15000 }).toBe(1);
       const w0 = (await modellStand(page)).customWalls[0];
       expect(w0).toMatchObject({ refLine: "coreOutside", composite: "cavity" });

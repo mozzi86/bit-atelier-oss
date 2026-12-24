@@ -2,6 +2,7 @@
 // WICHTIG: relativer Import mit .js-Endung — hält die Datei node-smoke-testbar
 // (der @/-Alias existiert nur im Vite-Build, nicht in `node -e`).
 import { filterQuantity } from "../lib/avaFilters.js";
+import { positionNetto as gp, istBedarfsposition } from "@core/lib/lvWerte.js";
 
 export const eur = (n) =>
   `€${(Math.round((n || 0) * 100) / 100).toLocaleString("de-DE", {
@@ -14,17 +15,9 @@ export const eur0 = (n) => `€${Math.round(n || 0).toLocaleString("de-DE")}`;
 export const num = (n, d = 2) =>
   (n || 0).toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: d });
 
-// Gesamtpreis of one position (Menge × Einheitspreis).
-export const gp = (pos) => (pos.quantity || 0) * (pos.unit_price || 0);
-
-/**
- * 73-08 follow-up: contingency item (Bedarfs-/Eventualposition ohne Gesamtbetrag) — VOB: it is priced but
- * NOT part of the offer sum. Recognised from our own value ("Bedarfsposition", set by the quantity pots) and
- * from imported marks (GAEB 90 kennz text, GAEB XML Provis "WithoutTotal") [ASSUMED spellings].
- * @param {{kennz?: string|null}} pos
- * @returns {boolean}
- */
-export const istBedarfsposition = (pos) => /bedarf|eventual|withouttotal/i.test(String(pos?.kennz || ""));
+// Gesamtpreis of one position (Menge × Einheitspreis) and the mark of contingency items: read in one place (23.12.2026, @core/lib/lvWerte.js),
+// shared with the document chain and the client portal.
+export { positionNetto as gp, istBedarfsposition } from "@core/lib/lvWerte.js";
 
 // Sum of all positions' GP (Kostenanschlag / cost estimate) — without contingency items (73-08).
 export const lvTotal = (positions = []) => positions.reduce((s, p) => s + (istBedarfsposition(p) ? 0 : gp(p)), 0);
@@ -230,12 +223,26 @@ export function bidUnitPrice(bid, positionId) {
   return li ? li.unit_price : null;
 }
 
-// Total of a bid over a set of positions (quantities come from the LV).
+// Total of a bid over a set of positions (quantities come from the LV) — without contingency items, like lvTotal and bidSumme.
 export function bidTotal(bid, positions = []) {
   return positions.reduce((s, p) => {
-    const up = bidUnitPrice(bid, p.id);
+    const up = istBedarfsposition(p) ? null : bidUnitPrice(bid, p.id);
     return s + (up != null ? up * (p.quantity || 0) : 0);
   }, 0);
+}
+
+/**
+ * Rows of the Preisspiegel CSV: one per position, then the sums. A contingency item says that it is not part of the sums, like the table.
+ * @param {any[]} positions positions of the tender @param {any[]} bids @returns {any[][]}
+ */
+export function preisspiegelZeilen(positions, bids) {
+  return [
+    ...positions.map((p) => [
+      p.oz, istBedarfsposition(p) ? `${p.title || ""} (Bedarfsposition — nicht in der Summe)`.trim() : p.title, p.quantity, p.unit, p.unit_price,
+      ...bids.map((b) => bidUnitPrice(b, p.id) ?? ""),
+    ]),
+    ["", "Angebotssumme", "", "", lvTotal(positions).toFixed(2), ...bids.map((b) => bidTotal(b, positions).toFixed(2))],
+  ];
 }
 
 export const TENDER_STATUS = {

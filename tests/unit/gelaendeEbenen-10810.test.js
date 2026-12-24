@@ -2,6 +2,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { demAlsRaster, hoeheBei, hoechsterPunktUnter, gelaendeEbenen, erdmassenZwischen, gelaendeProfil, profilFlaechen, profilAussen, rasterGueltig, ortVonSite, sandkastenAusHoehenmodell } from "@core/lib/massing/gelaendeEbenen.js";
+import { modellZuGeo } from "@core/lib/zeigen/xrPasspunkte.js";
 
 /** 3 × 3 grid over 200 m, rows SOUTH → north: rises 10 m per 100 m towards east and 2 m per 100 m towards north. */
 const HANG = [[300, 310, 320], [302, 312, 322], [304, 314, 324]];
@@ -103,5 +104,21 @@ describe("108-10 Gelände Bestand und Neu", () => {
     assert.equal(m.bezugQuelle, "bauaufnahme");
     assert.ok(Math.abs(hoeheBei(m.gelaende, { x: 20, z: 15 }) - (314 - 315)) < 1e-6); // field centre = location x 20, z 0 → 314
     assert.equal(sandkastenAusHoehenmodell({ feld, demGrid: [], patch_m: 200 }), null);
+  });
+
+  it("gedrehter Plan: das Höhenmodell liegt an seiner wirklichen Stelle, Eckhöhen und Sandkasten bleiben am Gebäude (Befund D-5)", () => {
+    // plan-up points 30° east of north: the plan point p lies at p.x·cos + up·sin east and −p.x·sin + up·cos north (modellZuGeo)
+    const geo = { nullpunkt_e: 0, nullpunkt_n: 0, okff_eg_nhn: null, drehung_grad: 30 };
+    const wahr = (/** @type {{x: number, z: number}} */ p) => { const g = modellZuGeo(geo, [p.x, 0, p.z]); return 312 + g.e * 0.1 + g.n * 0.02; };
+    const e = gelaendeEbenen({ demGrid: HANG, patch_m: 200, umriss: FP, drehung_grad: 30 });
+    for (const p of [{ x: 0, z: -60 }, { x: 40, z: 10 }, FP[1], { x: -70, z: 70 }]) nahe(hoeheBei(e.bestand, p) + e.bezugNHN_m, wahr(p), 0.006);
+    const ecke = modellZuGeo(geo, [e.bestand.x0, 0, e.bestand.y0]);
+    assert.ok(Math.abs(ecke.e) <= 100 + 1e-9 && Math.abs(ecke.n) <= 100 + 1e-9, "kein Knoten außerhalb des Höhenmodells");
+    assert.deepEqual(demAlsRaster(HANG, 200, 360), demAlsRaster(HANG, 200));
+    const feld = { w: 40, d: 30, mpp: 1.25, cx: 616, cy: 400 };
+    const r = sandkastenAusHoehenmodell({ feld, demGrid: HANG, patch_m: 200, okffNHN_m: 315, drehung_grad: 30 });
+    nahe(hoeheBei(r.gelaende, { x: 20, z: 15 }) + 315, wahr({ x: 20, z: 0 }), 0.006);
+    const sand = { nx: 2, ny: 2, zelle: 10, x0: 0, y0: 0, h: [0, 0, 1, 1] };
+    assert.deepEqual(gelaendeEbenen({ massing: { gelaende: sand, gelaendeBestand: sand }, drehung_grad: 30 }), gelaendeEbenen({ massing: { gelaende: sand, gelaendeBestand: sand } }));
   });
 });

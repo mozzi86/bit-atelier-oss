@@ -53,15 +53,16 @@ test("corner filler of the attic: cut at the roof near the eaves, unchanged near
   const dach = globalesDach(m, "sattel", 45, gs);
   assert.equal(dach.ok, true);
   const waende = [
-    // storey-high partition ending at a low, thick knee-side wall close to the north eaves (z = -5.1)
+    // storey-high partition ending at a low, thick knee-side wall close to the north eaves (z = -5.1); Musterhaus 06.12.2026: the low wall's
+    // line end meets the partition's line (a joint), not its face — a butt against the face makes no filler since (eckfueller-stoss-musterhaus)
     { _idx: 1, level: 1, a: { x: -1.35, z: -4.7 }, b: { x: -1.35, z: 0.2 }, thickness: 0.115, oberkante_bezug: "geschoss" },
-    { _idx: 2, level: 1, a: { x: -1.41, z: -4.5 }, b: { x: -5.25, z: -4.5 }, thickness: 0.4, height: 0.7 },
+    { _idx: 2, level: 1, a: { x: -1.35, z: -4.5 }, b: { x: -5.25, z: -4.5 }, thickness: 0.4, height: 0.7 },
     // a corner close to the ridge (z = 0)
     { _idx: 3, level: 1, a: { x: 2, z: 0.2 }, b: { x: 2, z: 3 }, thickness: 0.115, oberkante_bezug: "geschoss" },
     { _idx: 4, level: 1, a: { x: 2, z: 0.2 }, b: { x: 4, z: 0.2 }, thickness: 0.115, oberkante_bezug: "geschoss" },
     // the same low corner on the ground floor: not under the roof
     { _idx: 5, level: 0, a: { x: -1.35, z: -4.7 }, b: { x: -1.35, z: 0.2 }, thickness: 0.115, oberkante_bezug: "geschoss" },
-    { _idx: 6, level: 0, a: { x: -1.41, z: -4.5 }, b: { x: -5.25, z: -4.5 }, thickness: 0.4, height: 0.7 },
+    { _idx: 6, level: 0, a: { x: -1.35, z: -4.5 }, b: { x: -5.25, z: -4.5 }, thickness: 0.4, height: 0.7 },
   ];
   const roh = eckfueller(waende, undefined, gs);
   assert.equal(roh.length, 3);

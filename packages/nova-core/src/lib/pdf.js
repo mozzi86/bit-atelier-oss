@@ -72,7 +72,8 @@ export async function exportElementToPdf(el, filename, { orientation = "portrait
   const { jsPdfMetadaten } = await import("@core/lib/pdfMetadaten"); // W0-F6: dynamic, see elementPdfMetadaten
   jsPdfMetadaten(pdf, await elementPdfMetadaten(filename, { titel, sprache }));
   const pageW = pdf.internal.pageSize.getWidth();
-  const pageH = pdf.internal.pageSize.getHeight();
+  const { bueroZeile } = await import("./bueroProfil.js");
+  const pageH = pdf.internal.pageSize.getHeight() - (bueroZeile ? 8 : 0);
   const imgW = pageW;
   const imgH = (canvas.height * imgW) / canvas.width;
   let heightLeft = imgH;
@@ -84,6 +85,14 @@ export async function exportElementToPdf(el, filename, { orientation = "portrait
     pdf.addPage();
     pdf.addImage(img, "JPEG", 0, position, imgW, imgH);
     heightLeft -= pageH;
+  }
+  if (bueroZeile) {
+    for (let i=1; i<=pdf.getNumberOfPages(); i++) {
+      pdf.setPage(i);
+      pdf.setFillColor(255,255,255);
+      pdf.rect(0,pageH,pageW,8,"F");
+    }
+    (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   }
   if (alsBytes) {
     return { abgelegt: false, bytes: new Uint8Array(pdf.output("arraybuffer")) };

@@ -22,7 +22,7 @@ test("95-01 Parzelle bleibt nach Reiterwechsel und Übernahme; Autosave", async 
     // previous one still loads (re-entering the tab) — the library rebuilds the style, nothing breaks.
     page.on("console", (m) => { if ((m.type() === "error" || m.type() === "warning") && !ERLAUBT_OFFLINE.test(m.text()) && !/WebGL|GPU stall|maplibre|tile|Failed to load resource|Style is not done loading/i.test(m.text())) warnungen.push(m.text()); });
     await page.goto(`/ComplexDesigner?projekt=${encodeURIComponent(NAME)}&tab=site`);
-    const info = page.getByText(/Gezeichnete Parzelle:/);
+    const info = page.getByTestId("ls-parzelle-flaeche");
     await expect(info).toBeVisible({ timeout: 60000 });
     await expect(info).toContainText("7.500 m²"); // 80 × 60 px × 1,25² m
     await expect(page.getByRole("button", { name: /Parzelle neu zeichnen/ })).toBeVisible();
@@ -31,7 +31,7 @@ test("95-01 Parzelle bleibt nach Reiterwechsel und Übernahme; Autosave", async 
     await page.goto(`/ComplexDesigner?projekt=${encodeURIComponent(NAME)}&tab=studio`);
     await page.getByTestId("mm-leiste").waitFor({ timeout: 60000 });
     await page.goto(`/ComplexDesigner?projekt=${encodeURIComponent(NAME)}&tab=site`);
-    await expect(page.getByText(/Gezeichnete Parzelle:/)).toBeVisible({ timeout: 60000 });
+    await expect(page.getByTestId("ls-parzelle-flaeche")).toBeVisible({ timeout: 60000 });
 
     // Autosave: a name change reaches the record without pressing "Entwurf speichern".
     await page.locator("#pname").fill(`${NAME} geändert`);

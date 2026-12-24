@@ -1,7 +1,9 @@
+import { ANBIETER } from './packages/nova-core/src/lib/anbieter.js';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import path from 'path';
 import fs from 'fs';
+import { ifcGeteilt, manifestNebenDist } from './scripts/vite-schlank.mjs'
 
 /**
  * Ships the licence notices with every build output. The imprint links
@@ -84,12 +86,20 @@ export default defineConfig(({ mode }) => ({
   // (108-08 SUMMARY, "Stolperstein der Umgebung"). Unset: Vite's default, unchanged.
   cacheDir: process.env.BIT_VITE_CACHE_DIR || 'node_modules/.vite',
   define: {
+    'import.meta.env.BIT_DRUCK_LOGO': JSON.stringify('data:image/png;base64,' + fs.readFileSync(path.resolve(__dirname, 'public/icons/icon-192.png')).toString('base64')),
+    // Explicit office build only. Do not copy the provider's address or contact details into the profile.
+    ...(mode === 'buero' ? {
+      'import.meta.env.VITE_BUERO_NAME': JSON.stringify(ANBIETER.name),
+      'import.meta.env.VITE_BUERO_TITEL': JSON.stringify('Freiberuflicher Architekt'),
+    } : {}),
     __APP_VERSION__: JSON.stringify(PAKET_VERSION),
   },
   plugins: [
     react(),
     lizenzdateien(),
     pwaManifest(mode),
+    ifcGeteilt(__dirname),
+    manifestNebenDist(),
   ],
   resolve: {
     // Reihenfolge spezifisch→generisch — Vites matches() greift nur bei
@@ -104,11 +114,14 @@ export default defineConfig(({ mode }) => ({
       '@': path.resolve(__dirname, './src'),
       // 112-01: the Emscripten loaders of planegcs and manifold-3d import the Node built-in only in their Node branch; the
       // shim replaces Vite's "externalized for browser compatibility" stub and throws in plain text if ever called.
+      // Optional parts of jsPDF nobody calls (doc.addSvgAsImage, doc.html): 65 KB gzip less, see the shim.
+      canvg: path.resolve(__dirname, './src/shims/jspdfOptional.js'),
+      dompurify: path.resolve(__dirname, './src/shims/jspdfOptional.js'),
       'node:module': path.resolve(__dirname, './src/shims/nodeModul.js'),
     },
   },
   build: {
-    // Für scripts/build-sw.mjs: die Chunk-Liste des Builds (Phase 65-04).
+    // The chunk list for scripts/groessen-budget.mjs; manifestNebenDist() moves it out of the delivered folder.
     manifest: true,
     // Große Bibliotheken in eigene Chunks — kleineres Hauptbundle, besseres Caching.
     rollupOptions: {
@@ -152,10 +165,8 @@ export default defineConfig(({ mode }) => ({
           // LGPL-Compliance: planegcs (LGPL-2.1+) als eigener, austauschbarer
           // Chunk — nie ins App-Bundle mischen (siehe THIRD-PARTY-LICENSES.md).
           if (p.includes('planegcs')) return 'planegcs';
-          // web-ifc carries the generated IFC schema tables — by far the largest
-          // text block in the bundle. Its own chunk keeps it off the start path;
-          // only BIM viewer, IFC viewer, model versions and the check suite pull it.
-          if (p.includes('/node_modules/web-ifc/')) return 'ifc';
+          // web-ifc is no chunk of this bundle: ifcGeteilt() (scripts/vite-schlank.mjs) delivers it once as assets/ifc-<hash>.js for
+          // the page AND the reading worker. Off the start path; only the IFC pages load it.
           // The shell's own vendor set. These must be named explicitly: they are
           // shared between the shell and heavy libraries (recharts uses clsx),
           // and an unassigned shared module gets folded into whichever manual

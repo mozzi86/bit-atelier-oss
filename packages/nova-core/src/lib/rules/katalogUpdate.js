@@ -4,8 +4,14 @@
 // overwrites existing catalogues (they are office data). This module finds the gap and lists the changes;
 // the UI shows them and applies them only after a confirmation. Never silent.
 //
-// In:  the catalogue snapshot { StlbKatalog: [...], Din276Katalog: [...] }.
+// 23.12.2026: also the official construction price index series (three rows with `index_art`, server/baupreisindex-daten.js). A missing
+// row is offered as a new one. Existing rows are never touched, not even the old assumed series: index price layers point at its id,
+// and changing it would change their unit prices.
+//
+// In:  the catalogue snapshot { StlbKatalog: [...], Din276Katalog: [...], Preisindexreihe: [...] }.
 // Out: befund (what is outdated) and schritte (entity, create/update, data). Pure, no I/O.
+
+import { BAUPREISINDEX_REIHEN } from "../../../server/baupreisindex-daten.js";
 
 /** The correct demolition trade (STLB-Bau). */
 export const LB_ABBRUCH = Object.freeze({ lb: "084", name: "Abbruch- und Rückbauarbeiten" });
@@ -17,7 +23,8 @@ const bueroweit = (/** @type {any} */ r) => r && !r.projekt_override_id;
 /**
  * What is outdated in the office-wide catalogues.
  * @param {Record<string, any[]>} kataloge catalogue snapshot (/api/catalogs)
- * @returns {{alt040: any[], fehlt084: boolean, fehlt212: boolean, faellig: boolean}}
+ * @returns {{alt040: any[], fehlt084: boolean, fehlt212: boolean, fehltIndex: string[], faellig: boolean}}
+ *   fehltIndex = index_art of the official price index series the office does not have yet (only when the catalogue exists);
  *   alt040 = office rows "Abbruch/Rückbau" under LB 040; fehlt084/fehlt212 only when the catalogue exists at all
  */
 export function katalogUpdateBefund(kataloge) {
@@ -26,7 +33,10 @@ export function katalogUpdateBefund(kataloge) {
   const alt040 = stlb.filter((r) => bueroweit(r) && String(r.lb) === "040" && /abbruch|rückbau|rueckbau/i.test(String(r.name || "")));
   const fehlt084 = stlb.length > 0 && !stlb.some((r) => bueroweit(r) && String(r.lb) === LB_ABBRUCH.lb);
   const fehlt212 = din.length > 0 && !din.some((r) => String(r.code) === KG_ABBRUCH.code && String(r.fassung ?? "2018") === "2018");
-  return { alt040, fehlt084, fehlt212, faellig: alt040.length > 0 || fehlt084 || fehlt212 };
+  const index = Array.isArray(kataloge?.Preisindexreihe) ? kataloge.Preisindexreihe : [];
+  const fehltIndex = index.length === 0 ? [] : BAUPREISINDEX_REIHEN.map((r) => r.index_art)
+    .filter((art) => !index.some((r) => bueroweit(r) && r.index_art === art));
+  return { alt040, fehlt084, fehlt212, fehltIndex, faellig: alt040.length > 0 || fehlt084 || fehlt212 || fehltIndex.length > 0 };
 }
 
 /**
@@ -48,6 +58,10 @@ export function katalogUpdateSchritte(befund) {
   }
   if (befund.fehlt212) {
     schritte.push({ entity: "Din276Katalog", art: "create", daten: { scope: "buero", projekt_override_id: null, ...KG_ABBRUCH }, text: "KG 212 Abbruchmaßnahmen (DIN 276:2018) ergänzen" });
+  }
+  for (const art of befund.fehltIndex || []) {
+    const reihe = BAUPREISINDEX_REIHEN.find((r) => r.index_art === art);
+    if (reihe) schritte.push({ entity: "Preisindexreihe", art: "create", daten: structuredClone(reihe), text: `${reihe.reihe} ergänzen (Stand 08/2026, Abruf 23.12.2026)` });
   }
   return schritte;
 }

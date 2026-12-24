@@ -1,5 +1,5 @@
 import { seitenWurzel } from "@core/lib/utils";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { bitApi } from "@core/api/bitApi";
 import { motion } from "framer-motion";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/card";
@@ -16,6 +16,8 @@ import { useAuth } from "@core/lib/AuthContext";
 import { useI18n } from "@core/lib/i18n";
 import { IST_SUPABASE } from "@core/lib/umgebung";
 import { gatherProjectData, snapshotMetrics, SNAPSHOT_LABELS, toIfcText, downloadText, readJsonFile } from "@ifc/lib/interop";
+
+const DatenfreigabeKarte = lazy(() => import("@ifc/components/DatenfreigabeKarte"));
 
 // 72-08 (KRITIK-14): the page stores nine key figures per stage and restores
 // nothing, so its texts say "Stand festhalten", not "commit". The entity name
@@ -207,6 +209,7 @@ export default function ModelVersions() {
                 <p className="text-[11px] text-slate-400 pt-1">{t("Export als JSON oder schematisches IFC. Der JSON-Import liest eine Datei nur zur Vorschau – übernommen wird nichts.")}</p>
               </CardContent>
             </Card>
+            {project && <Suspense fallback={null}><DatenfreigabeKarte key={project.id} project={project} /></Suspense>}
           </div>
         </div>
       </div>

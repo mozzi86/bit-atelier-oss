@@ -33,8 +33,8 @@ const menue = (/** @type {import("@playwright/test").Page} */ page) => page.getB
 test("vier Rollen: Menü, Tor, Projektsicht, Reiter, Nur-Lesen, Bürosatz, Nutzer & Rechte", async ({ page, request }) => {
   test.setTimeout(240000);
   const nutzerVorher = await (await request.get(`${API}/Nutzer`)).json();
-  test.skip(!Array.isArray(nutzerVorher) || nutzerVorher.length < 4, "Saat ohne Nutzer — npm run seed im Worktree");
-  await request.post(`/api/personal/Mitarbeiter`, { data: { id: PERSON, vorname: "E2E", nachname: "Beispiel", personalnummer: "E2E-1", art: "angestellt",
+  expect(nutzerVorher.map((n) => n.id), "Vier Testnutzer fehlen – Testdaten mit npm run seed im isolierten Testordner anlegen").toEqual(expect.arrayContaining(["nu-1", "nu-2", "nu-3", "nu-4"]));
+  await request.post(`/api/personal/Mitarbeiter?kennung=uebernehmen`, { data: { id: PERSON, vorname: "E2E", nachname: "Beispiel", personalnummer: "E2E-1", art: "angestellt",
     projekt_zuordnungen: [{ project_id: "proj-1", funktion: "Projektleitung", anteil_prozent: 50, von: null, bis: null }, { project_id: "proj-2", funktion: "Projektleitung", anteil_prozent: 50, von: null, bis: null }] } });
   for (const id of ["nu-2", "nu-3"]) await request.put(`${API}/Nutzer/${id}`, { data: { mitarbeiter_id: PERSON } });
   try {

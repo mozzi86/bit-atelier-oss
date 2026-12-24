@@ -69,8 +69,8 @@ describe("F1: fixed letters of the new version carry /Lang; letters fixed before
   it("correspondence: a draft fixed now gets /Lang de-DE and DisplayDocTitle", async () => {
     const { schreibenPdf } = await import("@/lib/schriftverkehr/aktionen.js");
     const { LAYOUT_VERSION, layoutVersionVon } = await import("@core/lib/brief/schreiben.js");
-    assert.equal(LAYOUT_VERSION, 2);
-    assert.equal(layoutVersionVon(BRIEF), 2, "a draft is stamped with the current version");
+    assert.equal(LAYOUT_VERSION, 3);
+    assert.equal(layoutVersionVon(BRIEF), 3, "a draft is stamped with the current version");
     const m = await meta((await schreibenPdf(BRIEF, { briefkopf: {}, fixiert: FIX })).bytes);
     assert.deepEqual(m, { lang: "de-DE", titel: "Testbetreff", anzeigeTitel: true });
   });
@@ -88,9 +88,9 @@ describe("F1: fixed letters of the new version carry /Lang; letters fixed before
     assert.equal(sha(nochmal), sha(v2), "version 2 is reproducible too");
   });
 
-  it("fee letters: template version 3; offer draft, order confirmation and amendment get /Lang, version-2 letters keep their SHA-256", async () => {
+  it("fee letters: template version 4; offer draft, order confirmation and amendment get /Lang, version-2 letters keep their SHA-256", async () => {
     const { HONORAR_BRIEF_VERSION, HONORAR_BRIEF_VERSION_MIT_SPRACHE } = await import("@core/lib/brief/vorlagenVersion.js");
-    assert.deepEqual({ ...HONORAR_BRIEF_VERSION }, { honorarangebot: 3, auftragsbestaetigung: 3, honorarnachtrag: 3 });
+    assert.deepEqual({ ...HONORAR_BRIEF_VERSION }, { honorarangebot: 4, auftragsbestaetigung: 4, honorarnachtrag: 4 });
     assert.equal(HONORAR_BRIEF_VERSION_MIT_SPRACHE, 3);
     const { angebotPdf } = await import("@/lib/honorar/angebotPdf.js");
     const { auftragsbestaetigungPdf, honorarnachtragPdf } = await import("@/lib/honorar/vertragPdf.js");

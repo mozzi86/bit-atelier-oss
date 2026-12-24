@@ -55,6 +55,8 @@ import IssueForm from "../components/IssueForm";
 import { useProject } from "@core/lib/ProjectContext";
 import { PresenceBar, PresenceCursors, CommentsList, collabChannel } from "../components/CollaborationPanel";
 import { parseIfcText } from "@ifc/lib/interop";
+import { ticketsAlsBcfTopics } from "@ifc/lib/ticketBcf.js";
+import { buildBcfZip } from "@ifc/lib/bcf.js";
 import { LAYER_LABELS, labelFor } from "@ifc/lib/labels";
 import { Textarea } from "@core/components/ui/textarea";
 import { MessageSquare } from "lucide-react";
@@ -348,6 +350,19 @@ export default function BimViewer() {
 
   const openCount = issues.filter(istOffen).length;
 
+  /** Open tickets as a BCF 2.1 file for the other planners (Plan 2030 D1); new topic GUIDs are stored first, so a later export updates the same topics. */
+  const bcfExport = async () => {
+    try {
+      const { topics, neu } = ticketsAlsBcfTopics(issues.filter(istOffen));
+      for (const n of neu) await bitApi.entities.Issue.update(n.id, { bcf_topic_guid: n.bcf_topic_guid });
+      const url = URL.createObjectURL(new Blob([/** @type {any} */ (buildBcfZip(topics))], { type: "application/octet-stream" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = "tickets.bcf"; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (neu.length) await ladeTicketsNeu();
+    } catch (e) { toast.error(`${t("BCF konnte nicht geschrieben werden")}: ${fehlerText(e)}`); }
+  };
+
   return (
     <div className={seitenWurzel}>
       <div className="max-w-7xl mx-auto space-y-6">
@@ -394,6 +409,9 @@ export default function BimViewer() {
               >
                 <FilePlus2 className="w-4 h-4 mr-2" />
                 {t("Ticket ohne Modellpunkt")}
+              </button>
+              <button type="button" data-testid="tickets-bcf" onClick={() => void bcfExport()} disabled={!openCount} className={buttonVariants({ variant: "outline" })}>
+                {t("Offene Tickets als BCF")}
               </button>
               <Button
                 onClick={() => { setAddMode((m) => !m); setCommentMode(false); }}

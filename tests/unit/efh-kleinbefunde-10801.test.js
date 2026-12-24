@@ -168,11 +168,19 @@ describe("108-01 4: Eingang Teil 1 (D-EFH-04)", () => {
   it("PDF-Grundriss: ohne Option wie vor 108-01, mit eingang null ohne Türsymbol des automatischen Eingangs", () => {
     const basis = { model: efhModell(), level: 0, customWalls: EFH_108.customWalls, envOpenings: EFH_108.envOpenings, massstab: 100 };
     const ansicht = { strukturdarstellung: "gesamt", optionen: null, regeln: null };
-    assert.equal(JSON.stringify(planGrafik(basis)), JSON.stringify(vorher.grundriss));
+    // Musterhaus review 15.12.2026 (changed on purpose): plain walls are joined runs — the wall layers ("wand" fill per wall, "wand_umriss"
+    // outlines) are compared apart: one fill per wall as before, the rest of the sheet byte-identical to the golden
+    // the bbox is compared to 1e-9 m: the joined corners are rounded there, the golden carries float residue (−5.8500000000000005)
+    const rundBox = (/** @type {any} */ b) => (b ? Object.fromEntries(Object.entries(b).map(([k, v]) => [k, typeof v === "number" ? Math.round(v * 1e9) / 1e9 : v])) : b);
+    const ohneWand = (/** @type {any} */ g) => ({ ...g, bbox: rundBox(g.bbox), elemente: g.elemente.filter((/** @type {any} */ e) => e.ebene !== "wand" && e.ebene !== "wand_umriss") });
+    const wandZahl = (/** @type {any} */ g) => g.elemente.filter((/** @type {any} */ e) => e.ebene === "wand").length;
+    const neu = planGrafik(basis);
+    assert.equal(JSON.stringify(ohneWand(neu)), JSON.stringify(ohneWand(vorher.grundriss)));
+    assert.equal(wandZahl(neu), wandZahl(vorher.grundriss));
     // 108-04 (changed on purpose): the opening symbols come from the one list of 3D/IFC — edges with an own opening lose their rule
     // windows (D-EFH-03), the entrance sits at its entranceCfg position and width (1.20 m in the middle, before 1.00 m beside it).
     // Everything that is not an opening symbol stays as before 108-01.
-    const ohneSymbole = (/** @type {any} */ g) => JSON.stringify(g.elemente.filter((/** @type {any} */ e) => e.ebene !== "oeffnung"));
+    const ohneSymbole = (/** @type {any} */ g) => JSON.stringify(g.elemente.filter((/** @type {any} */ e) => e.ebene !== "oeffnung" && e.ebene !== "wand" && e.ebene !== "wand_umriss"));
     const mit = planGrafik({ ...basis, ansicht });
     assert.equal(ohneSymbole(mit), ohneSymbole(vorher.grundrissAnsicht));
     assert.equal(JSON.stringify(planGrafik({ ...basis, ansicht, eingang: { kind: "door" } })), JSON.stringify(mit), "an entrance without a position = the default entrance");
@@ -248,9 +256,18 @@ describe("108-01 Review: Bildschirm-Schnitt (BimPlan2D, serverseitig gerendert)"
   it("ohne Dach Zeichen für Zeichen gleich dem Stand vor 108-01 (vier Modelle, auch mit achse \"x\")", () => {
     const faelle = SCHNITT_FAELLE(createBuildingModel);
     assert.deepEqual(Object.keys(faelle), Object.keys(schnittBildVorher));
+    // Musterhaus review 15.12.2026 (changed on purpose): the section zooms like the floor plan — a wrapper div, the zoom attribute and the
+    // zoom bar around the unchanged drawing; they are taken out, the drawing itself stays compared character by character
+    const ohneZoom = (/** @type {string} */ svg) => {
+      const leiste = svg.indexOf('<div class="absolute bottom-2 right-2 flex items-center gap-1 text-[11px]" data-schnitt-zoomleiste="1">');
+      assert.ok(leiste > 0, "zoom bar present");
+      const ende = svg.indexOf("</div>", leiste) + "</div>".length;
+      return (svg.slice(0, leiste) + svg.slice(ende)).replace('<div class="relative w-full flex items-center justify-center"><svg', "<svg")
+        .replace(/ data-schnitt-zoom="\d+"/, "").replace("</svg></div></div>", "</svg></div>");
+    };
     for (const [name, props] of Object.entries(faelle)) {
-      assert.equal(u.rendern(BimPlan2D, props), schnittBildVorher[name], name);
-      assert.equal(u.rendern(BimPlan2D, { ...props, achse: "x", dach: null }), schnittBildVorher[name], `${name}, achse x`);
+      assert.equal(ohneZoom(u.rendern(BimPlan2D, props)), schnittBildVorher[name], name);
+      assert.equal(ohneZoom(u.rendern(BimPlan2D, { ...props, achse: "x", dach: null })), schnittBildVorher[name], `${name}, achse x`);
     }
   });
 

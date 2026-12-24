@@ -28,6 +28,7 @@ import { geraetespeicherSchluessel } from "@core/lib/browserSpeicher.js";
 import { EXPORT_BEREICHE } from "@/lib/exportBereiche";
 import DatenOrdner from "@/components/settings/DatenOrdner.jsx";
 import DateiSichernLaden from "@/components/settings/DateiSichernLaden.jsx";
+import ProjektDateien from "@/components/settings/ProjektDateien.jsx";
 import AutoSicherung from "@/components/settings/AutoSicherung.jsx";
 // 93-10: the .bitproj this state was opened from (double-click) and "Zurück in die Datei speichern".
 import DateiQuelleKarte from "@/components/dateiOeffnen/DateiQuelleKarte.jsx";
@@ -278,6 +279,8 @@ export default function DatenBereich({ kontext }) {
       {datenquelle === "express" && <DateiQuelleKarte />}
       {/* 93-13: save / load a .bitproj in the installed edition (server-side). */}
       {datenquelle === "express" && <DateiSichernLaden />}
+      {/* 07.12.2026: one project = one .bitproj in its folder, kept in step by the server (projektDateien.js). */}
+      {datenquelle === "express" && <ProjektDateien />}
 
       {datenquelle === "express" && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200 space-y-2">

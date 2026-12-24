@@ -28,7 +28,8 @@ import { ersetzeNichtWinAnsi } from "./winAnsi.js";
  * that carries the field, a letter without it is laid out exactly as before.
  * 1 = layout of 79/82; 2 (105-19 follow-up) = same geometry, the PDF also carries /Lang and DisplayDocTitle.
  */
-export const LAYOUT_VERSION = 2;
+// Version 3 reserves the office identity for new letters only.
+export const LAYOUT_VERSION = 3;
 
 /** First layout version whose fixed PDF carries the document language (/Lang, DisplayDocTitle). */
 export const LAYOUT_VERSION_MIT_SPRACHE = 2;

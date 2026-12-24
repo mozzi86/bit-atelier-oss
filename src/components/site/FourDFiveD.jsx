@@ -11,17 +11,18 @@ import { CalendarClock, Layers, Euro, FileDown, Sheet } from "lucide-react";
 import { useI18n } from "@core/lib/i18n";
 import { exportElementToPdf } from "@core/lib/pdf";
 import { zeitstrahlMatrix, standAlsCsv } from "@/lib/planung/zeitstrahl";
+// Plan 2030 A4: element-level 4D (task ↔ element GUIDs, state per date).
+import { bauteilStand, elementeAusPlan, reglerZeit, sollAnteil, vorgangEnde, ART_LABEL } from "@designer/lib/bauteil4d";
+import { meldeStichtag, vergleichsZeit } from "@designer/lib/bauFortschritt";
+import BaufortschrittKarte from "./BaufortschrittKarte";
+import { usePlanModel } from "@designer/lib/usePlanModel";
+import { regelOeffnungenAusPlan } from "@designer/lib/autoOpenings";
+import { bauteilGuid } from "@core/lib/bauteil/steckbrief.js";
 
 const DAY = 24 * 3600 * 1000;
 const eur = (n) => `€${Math.round(n).toLocaleString("de-DE")}`;
 
-function expected(task, ms) {
-  const s = new Date(task.start_date).getTime();
-  const e = new Date(task.end_date).getTime();
-  if (ms <= s) return 0;
-  if (ms >= e) return 1;
-  return (ms - s) / (e - s);
-}
+const expected = (task, ms) => sollAnteil(task, ms) ?? 0; // cost curve and element states share one rule for the end of a task
 
 // Cell colours of the 4D matrix: not started (dashed), running (amber, share as fill), finished (green).
 const ZELLE_KLASSE = {
@@ -34,15 +35,17 @@ const ZUSTAND_TEXT = { offen: "nicht begonnen", laeuft: "läuft", fertig: "ferti
 /**
  * 4D (time) + 5D (cost) view. Since 89-06 (D-BW-04) the 4D part is the matrix
  * construction section × trade at the chosen date (src/lib/planung/zeitstrahl.js) — it
- * replaced the estimate "floors built = budget share × 8 floors". Element-level follows 89-03.
- * @param {{ tasks?: Array<any>, projektName?: string }} props ScheduleTask rows of the project
+ * replaced the estimate "floors built = budget share × 8 floors". Element level: bauteil4d.js (Plan 2030 A4).
+ * @param {{ tasks?: Array<any>, projektName?: string, projektId?: string|null }} props ScheduleTask rows of the project; projektId for the
+ *   element list of the model (Plan 2030 A4)
  */
-export default function FourDFiveD({ tasks = [], projektName = "" }) {
+export default function FourDFiveD({ tasks = [], projektName = "", projektId = null }) {
   const { t } = useI18n();
+  const plan = usePlanModel(projektId, { ausDatensatz: true });
   const range = useMemo(() => {
     if (tasks.length === 0) return { start: Date.now(), end: Date.now() + 30 * DAY };
     const s = Math.min(...tasks.map((x) => new Date(x.start_date).getTime()).filter(Number.isFinite));
-    const e = Math.max(...tasks.map((x) => new Date(x.end_date).getTime()).filter(Number.isFinite));
+    const e = Math.max(...tasks.map((x) => vorgangEnde(x.end_date)).filter(Number.isFinite));
     return Number.isFinite(s) && Number.isFinite(e) ? { start: s, end: e } : { start: Date.now(), end: Date.now() + 30 * DAY };
   }, [tasks]);
 
@@ -51,6 +54,11 @@ export default function FourDFiveD({ tasks = [], projektName = "" }) {
   const costToDate = tasks.reduce((s, x) => s + (x.budget || 0) * expected(x, scrub), 0);
 
   const matrix = useMemo(() => zeitstrahlMatrix(tasks, scrub), [tasks, scrub]);
+  const elemente = useMemo(() => (plan.laedt || plan.ladeFehler ? [] : elementeAusPlan({ ...plan, regelOeffnungen: regelOeffnungenAusPlan(plan) }, (q, el) => bauteilGuid(projektId, q, el))),
+    [plan.laedt, plan.ladeFehler, plan.hatHuelle, plan.model, plan.dachform, plan.entranceCfg?.enabled, plan.entranceCfg?.edge, plan.autoFenster, plan.envOpenings, plan.customWalls, plan.customColumns, plan.customSlabs, plan.customRoofs, plan.customWindows, plan.customStairs, projektId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stand = useMemo(() => bauteilStand(tasks, elemente, scrub), [tasks, elemente, scrub]);
+  // progress card: a later hour of today is compared as now
+  const standVergleich = useMemo(() => { const ms = vergleichsZeit(scrub, Date.now()); return ms === scrub ? stand : bauteilStand(tasks, elemente, ms); }, [tasks, elemente, scrub, stand]);
   const aktiveGewerke = useMemo(() => [...new Set(matrix.aktiv.map((a) => a.gewerk))], [matrix]);
   const standRef = useRef(null);
   const datumIso = format(new Date(scrub), "yyyy-MM-dd");
@@ -87,7 +95,7 @@ export default function FourDFiveD({ tasks = [], projektName = "" }) {
           </div>
           <input
             type="range" min={range.start} max={range.end} step={DAY / 2} value={scrub}
-            onChange={(e) => setScrub(Number(e.target.value))} className="w-full"
+            onChange={(e) => setScrub(reglerZeit(Number(e.target.value), range.end, DAY / 2))} className="w-full"
             aria-label={t("Zeitpunkt")} data-testid="zs-regler"
           />
           <div className="flex justify-between text-xs text-slate-400">
@@ -167,7 +175,22 @@ export default function FourDFiveD({ tasks = [], projektName = "" }) {
               {matrix.unbewertbar > 0 && (
                 <p className="text-xs text-amber-700">{t("Vorgänge ohne gültiges Start-/Enddatum nicht dargestellt")}: {matrix.unbewertbar}</p>
               )}
-              <p className="text-[11px] text-slate-400">{t("Bauteilgenau (Bauteile je Datum ein-/ausblenden) folgt mit den Bauteil-GUIDs aus 89-03.")}</p>
+              <div className="space-y-1" data-testid="vierd-bauteile" data-sichtbar={stand.sichtbar.length} data-gesamt={elemente.length}>
+                <p className="text-xs font-medium">{t("Bauteile am Stichtag")}: {stand.sichtbar.length} / {elemente.length} {t("sichtbar (in Bau oder fertig)")}</p>
+                {Object.keys(stand.jeArt).length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">{plan.laedt ? t("lädt …") : plan.ladeFehler ? t("Laden fehlgeschlagen") : t("Keine Bauteile im Modell dieses Projekts.")}</p>
+                ) : (
+                  <table className="w-full text-[11px]">
+                    <thead><tr className="text-left text-muted-foreground"><th>{t("Bauteil")}</th><th className="text-right">{t("fertig")}</th><th className="text-right">{t("läuft")}</th><th className="text-right">{t("nicht begonnen")}</th><th className="text-right">{t("ohne Vorgang")}</th></tr></thead>
+                    <tbody>
+                      {Object.entries(stand.jeArt).map(([art, z]) => (
+                        <tr key={art} data-art={art}><td>{t(ART_LABEL[art] || art)}</td><td className="text-right">{z.fertig}</td><td className="text-right">{z.laeuft}</td><td className="text-right">{z.offen}</td><td className="text-right">{z.ohne}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <p className="text-[11px] text-muted-foreground">{t("Zuordnung: IFC-GUIDs im Vorgang, sonst Wortlaut des Vorgangs (Bauteilart, Geschoss; Richtwert). Bauteile ohne Vorgang gelten nie als gebaut.")} {t("Automatische Fenster zählen je Fassadenseite und Geschoss als ein Bauteil.")}</p>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -204,6 +227,7 @@ export default function FourDFiveD({ tasks = [], projektName = "" }) {
           </CardContent>
         </Card>
       </div>
+      {elemente.length ? <BaufortschrittKarte key={projektId} projektId={projektId} stand={standVergleich.elemente} ms={meldeStichtag(scrub, range.end, Date.now())} /> : null}
     </div>
   );
 }

@@ -10,11 +10,11 @@
 // Units: metres, furnishing frame (x = plan x, y = model z). Pure apart from the catalogue register of moebel.js.
 // In:  items of a room, its zone, level and options. Out: rectangles, warnings, door and wall polygons, sheet primitives.
 
-import { bewegungsflaecheBerechnen, bewegungsTeile, normFuer, QUELLEN } from "@core/lib/bewegungsflaeche.js";
+import { bewegungsflaecheBerechnen, bewegungsTeile, normFuer, raumKontext, QUELLEN } from "@core/lib/bewegungsflaeche.js";
 import { tuerSymbol, tuerFelder } from "@core/lib/plan/tuerSymbol.js";
 import { wandGeometrie } from "@core/lib/bauteil/referenz.js";
 import { oeffnungsTyp, oeffnungMitte_m } from "@core/lib/bauteil/oeffnungen.js";
-import { moebelById } from "@designer/lib/moebel";
+import { moebelById, moebelMasse } from "@designer/lib/moebel";
 import { tuerAufschlag, bauteilTuerenFuerZone } from "@designer/lib/wohnMoebel";
 
 /** @typedef {{x: number, y: number}} P */
@@ -40,6 +40,16 @@ export const BEWEGUNG_TEXTE = Object.freeze({
 });
 
 /**
+ * The text of one warning row of bewegungsPruefung, translated: t(schluessel) with {{name}}, {{anderes}}, {{quelle}} filled.
+ * @param {{schluessel: string, werte: Record<string, string>}} w
+ * @param {(s: string) => string} t i18n
+ * @returns {string}
+ */
+export function bewegungsText(w, t) {
+  return t(w.schluessel).replace("{{name}}", w.werte.name).replace("{{anderes}}", w.werte.anderes).replace("{{quelle}}", w.werte.quelle ? t(w.werte.quelle) : "");
+}
+
+/**
  * A furnishing item with its catalogue size, as the core module takes it; null for unknown types, doors and junk.
  * @param {Item|null|undefined} item
  * @returns {{id: string, typ: string, b: number, t: number, x: number, y: number, rot: number, benutzerseite: boolean}|null}
@@ -47,7 +57,8 @@ export const BEWEGUNG_TEXTE = Object.freeze({
 export function moebelMitMass(item) {
   const typ = moebelById(item?.typ);
   if (!typ || typ.tuer || !Number.isFinite(item?.x) || !Number.isFinite(item?.y)) return null;
-  return { id: String(item?.id ?? ""), typ: String(item?.typ), b: Number(typ.b), t: Number(typ.t), x: Number(item?.x), y: Number(item?.y), rot: Number(item?.rot) || 0, benutzerseite: !!typ.benutzerseite };
+  const mass = /** @type {{b: number, t: number}} */ (moebelMasse(item, typ)); // own b/t of the piece (Musterhaus item 9)
+  return { id: String(item?.id ?? ""), typ: String(item?.typ), b: mass.b, t: mass.t, x: Number(item?.x), y: Number(item?.y), rot: Number(item?.rot) || 0, benutzerseite: !!typ.benutzerseite };
 }
 
 /**
@@ -55,12 +66,13 @@ export function moebelMitMass(item) {
  * `seite` and `tiefe` (m, away from the body) as data attributes.
  * @param {Item} item
  * @param {"standard"|"B"|"R"} [stufe]
+ * @param {import("@core/lib/bewegungsflaeche.js").RaumKontext|null} [kontext] room context (raumKontext of the item's room)
  * @returns {Array<{x: number, y: number, w: number, h: number, seite: string, tiefe: number}>}
  */
-export function bewegungsRechtecke(item, stufe = "standard") {
+export function bewegungsRechtecke(item, stufe = "standard", kontext = null) {
   const m = moebelMitMass(item);
   if (!m) return [];
-  return bewegungsTeile(m, stufe).map(({ seite, box }) => {
+  return bewegungsTeile(m, stufe, kontext).map(({ seite, box }) => {
     const w = box.x1 - box.x0, h = box.y1 - box.y0;
     // depth away from the body: front/back parts reach along y at 0°/180° and along x at 90°/270°, side parts the other way
     const quer = (seite === "vorn" || seite === "hinten") === (m.rot === 90 || m.rot === 270);
@@ -162,14 +174,21 @@ export function innenWaende(zone, customWalls) {
 
 /**
  * Movement-area check of one room: every item through the core module against the room outline, walls inside it, door swings and the
- * other items. Doors among the items are obstacles (their swing), not pieces with an own area.
+ * other items. Doors among the items are obstacles (their swing), not pieces with an own area. This is the ONE check of the office
+ * (Musterhaus review 15.12.2026, item 8): the interior plan, the room cards and the ASR room sheet all list its rows.
+ *
+ * One pair = one row: "B stands in the area of A" is the same finding as "A's area holds B", so only the area owner's row is kept;
+ * body overlaps and side distances are reported once per pair. Areas of two pieces may overlap (two shelf rows sharing one aisle are
+ * fine as long as the aisle holds the area of one row) — the core module never reports that.
  * @param {ReadonlyArray<Item>} items furnishing of the room
- * @param {{points: Array<{x: number, z: number}>, name?: string}|null} zone the room (null = no outline check)
- * @param {{stufe?: "standard"|"B"|"R", tueren?: Array<{id: string, flaeche: P[]}>, waende?: Array<{id: string, polygon: P[]}>}} [o]
+ * @param {{points: Array<{x: number, z: number}>, name?: string, nutzung?: string}|null} zone the room (null = no outline check)
+ * @param {{stufe?: "standard"|"B"|"R", tueren?: Array<{id: string, flaeche: P[]}>, waende?: Array<{id: string, polygon: P[]}>,
+ *   kontext?: import("@core/lib/bewegungsflaeche.js").RaumKontext, vorgabe?: "wohnen"|"arbeit"}} [o] kontext: default raumKontext(zone, vorgabe);
+ *   vorgabe: usage of rooms whose name says nothing (building type of the project), default dwelling
  * @returns {{kollisionIds: Set<string>, warnungen: Array<{status: "warn", itemId: string, itemIds: string[], schluessel: string, werte: Record<string, string>}>}}
- *   kollisionIds: pieces to draw red; warnungen: one row per collision (text = BEWEGUNG_TEXTE[schluessel] with werte)
+ *   kollisionIds: pieces to draw red; warnungen: one row per finding (text = BEWEGUNG_TEXTE[schluessel] with werte)
  */
-export function bewegungsPruefung(items, zone, { stufe = "standard", tueren = [], waende = [] } = {}) {
+export function bewegungsPruefung(items, zone, { stufe = "standard", tueren = [], waende = [], vorgabe = "wohnen", kontext = raumKontext(zone, vorgabe) } = {}) {
   const stuecke = (items || []).map(moebelMitMass).filter((m) => m !== null);
   const raum = zone?.points?.length >= 3 ? { id: "raum", points: zone.points } : null;
   const name = (/** @type {string} */ id) => { const it = (items || []).find((x) => String(x?.id) === id); return moebelById(it?.typ)?.name || String(it?.typ || id); };
@@ -177,15 +196,22 @@ export function bewegungsPruefung(items, zone, { stufe = "standard", tueren = []
   const kollisionIds = new Set();
   /** @type {Array<{status: "warn", itemId: string, itemIds: string[], schluessel: string, werte: Record<string, string>}>} */
   const warnungen = [];
+  /** @type {Set<string>} pairs already reported (body overlap, side distance) */
+  const gemeldet = new Set();
   for (const m of /** @type {NonNullable<ReturnType<typeof moebelMitMass>>[]} */ (stuecke)) {
-    const r = bewegungsflaecheBerechnen(m, raum, { stufe, tueren, waende, moebel: /** @type {any} */ (stuecke) });
+    const r = bewegungsflaecheBerechnen(m, raum, { stufe, tueren, waende, kontext, moebel: /** @type {any} */ (stuecke) });
     const quelle = r.stufe === "standard" ? r.quelle || "" : QUELLEN.din18040;
     for (const k of r.kollisionen) {
-      // a body pair is reported once (the first of the two), like kollisionsWarnungen
-      if (k.art === "moebel" && k.grund === "koerper" && stuecke.findIndex((s) => s?.id === k.id) < stuecke.findIndex((s) => s?.id === m.id)) continue;
-      const andere = k.art === "moebel" || k.art === "flaeche" ? [k.id] : [];
+      // the mirror of the other piece's "moebel / flaeche" row (same pair, same area) — that row names the area and its norm
+      if (k.art === "flaeche") continue;
+      const andere = k.art === "moebel" ? [k.id] : [];
+      if (andere.length) {
+        const paar = `${k.grund}\u0000${[m.id, k.id].sort().join("\u0000")}`;
+        if (gemeldet.has(paar)) continue;
+        gemeldet.add(paar);
+      }
       kollisionIds.add(m.id);
-      if (k.grund === "koerper" && andere.length) andere.forEach((id) => kollisionIds.add(id));
+      andere.forEach((id) => kollisionIds.add(id));
       warnungen.push({ status: "warn", itemId: m.id, itemIds: [m.id, ...andere], schluessel: BEWEGUNG_TEXTE[/** @type {keyof typeof BEWEGUNG_TEXTE} */ (`${k.art}_${k.grund}`)] || BEWEGUNG_TEXTE.wand_koerper,
         werte: { name: name(m.id), anderes: andere.length ? name(andere[0]) : "", quelle } });
     }
@@ -196,13 +222,14 @@ export function bewegungsPruefung(items, zone, { stufe = "standard", tueren = []
 /**
  * Sheet primitives (vektorPlan planGrafik `moebel`) for the furniture of one storey: body outlines (layer "moebel") and movement
  * areas (layer "bewegungsflaeche"), metres in the model frame (x, z).
- * @param {ReadonlyArray<{id: string, typ: string, x: number, z: number, rot: number, level: number, def?: any}>} moebel resolved
- *   furniture (exposeMoebel.moebelAufloesen: x/z in metres, def = type)
+ * @param {ReadonlyArray<{id: string, typ: string, x: number, z: number, rot: number, level: number, def?: any, raum?: {name?: string, nutzung?: string}|null}>} moebel resolved
+ *   furniture (exposeMoebel.moebelAufloesen: x/z in metres, def = type, raum = its room for the norm context)
  * @param {number} level storey
  * @param {"standard"|"B"|"R"} [stufe]
+ * @param {"wohnen"|"arbeit"} [vorgabe] as in bewegungsPruefung, so the sheet draws the areas the interior plan checks
  * @returns {{koerper: Array<Array<{x: number, z: number}>>, flaechen: Array<Array<{x: number, z: number}>>}}
  */
-export function blattMoebel(moebel, level, stufe = "standard") {
+export function blattMoebel(moebel, level, stufe = "standard", vorgabe = "wohnen") {
   /** @type {Array<Array<{x: number, z: number}>>} */
   const koerper = [];
   /** @type {Array<Array<{x: number, z: number}>>} */
@@ -210,12 +237,13 @@ export function blattMoebel(moebel, level, stufe = "standard") {
   for (const it of moebel || []) {
     if ((Number(it?.level) || 0) !== level) continue;
     const def = it.def || moebelById(it.typ);
-    if (!def || def.tuer || normFuer({ typ: it.typ })?.ohneBoden) continue;
+    const kontext = it.raum ? raumKontext(it.raum, vorgabe) : null;
+    if (!def || def.tuer || normFuer({ typ: it.typ }, kontext)?.ohneBoden) continue;
     const m = { id: it.id, typ: it.typ, b: Number(def.b), t: Number(def.t), x: it.x, y: it.z, rot: it.rot, benutzerseite: !!def.benutzerseite };
     if (!(m.b > 0) || !(m.t > 0)) continue;
     const quer = m.rot === 90 || m.rot === 270, hw = (quer ? m.t : m.b) / 2, hh = (quer ? m.b : m.t) / 2;
     koerper.push([{ x: m.x - hw, z: m.y - hh }, { x: m.x + hw, z: m.y - hh }, { x: m.x + hw, z: m.y + hh }, { x: m.x - hw, z: m.y + hh }]);
-    for (const { box } of bewegungsTeile(m, stufe)) flaechen.push([{ x: box.x0, z: box.y0 }, { x: box.x1, z: box.y0 }, { x: box.x1, z: box.y1 }, { x: box.x0, z: box.y1 }]);
+    for (const { box } of bewegungsTeile(m, stufe, kontext)) flaechen.push([{ x: box.x0, z: box.y0 }, { x: box.x1, z: box.y0 }, { x: box.x1, z: box.y1 }, { x: box.x0, z: box.y1 }]);
   }
   return { koerper, flaechen };
 }

@@ -4,7 +4,7 @@
 // with a real building (no phantom); no built-in letterhead subtitle; energy
 // target and climate zone through the label maps of @core/lib/labels.
 import React from "react";
-import { Building2 } from "lucide-react";
+
 import { gp, eur0 } from "@ava/components/avaUtils";
 import { statusInfo, hoaiProgress, hoaiPhaseShort, fmtDate, fmtCity, projectArea } from "@core/lib/projectModel";
 import { labelFor, ENERGY_TARGET_LABELS, CLIMATE_ZONE_LABELS, normalisiereKlimazone } from "@core/lib/labels";
@@ -91,7 +91,7 @@ export default function ReportDocument({ docRef, project, data, type, options = 
       <div className="flex items-center justify-between border-b-2 border-slate-800 pb-3">
         <div className="flex items-center gap-2">
           <div className="w-9 h-9 bg-primary rounded-lg flex items-center justify-center">
-            <Building2 className="w-5 h-5 text-primary-foreground" />
+            <img width="36" height="36" alt="BIT-Atelier" src={import.meta.env.BASE_URL+"icons/icon-192.png"} />
           </div>
           <div>
             <div className="font-bold text-slate-800 leading-tight max-w-[360px]">{office}</div>

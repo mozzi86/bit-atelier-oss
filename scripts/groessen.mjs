@@ -27,6 +27,11 @@ export function groesse(datei) {
   };
 }
 
+/** Path of the chunk manifest of a build folder: beside it, not in it (vite-schlank.mjs manifestNebenDist). @param {string} dist e.g. "dist" @returns {string} e.g. "dist.manifest.json" */
+export function manifestPfad(dist) {
+  return `${dist.replace(/[\\/]+$/, '')}.manifest.json`;
+}
+
 /**
  * Every file below a directory, as paths relative to it.
  * @param {string} wurzel directory to walk

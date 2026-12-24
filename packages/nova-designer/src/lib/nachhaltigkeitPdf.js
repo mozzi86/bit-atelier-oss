@@ -98,5 +98,6 @@ export async function nachhaltigkeitPdf(modell, projekt, { jetzt = new Date() } 
     pdf.text(fuss, HOCH.links, HOCH.h - 8);
     pdf.setTextColor(0);
   }
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname: `Nachhaltigkeitskonzept_${safeName(projekt?.name) || "Projekt"}_${jetzt.toISOString().slice(0, 10)}.pdf`, seiten: n };
 }

@@ -10,7 +10,7 @@
 // Console clean. Own record state: the wall status and the view layer are restored at the end. Placeholders only (NDA).
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFDict } from "pdf-lib";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { EFH_PROJEKT, EFH_SOLL, efhZuruecksetzen } from "./fixtures/efh108.js";
 import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js";
@@ -56,6 +56,19 @@ test.describe("115-10 Planvorschau, Planart, Abbruchlinie", () => {
       await dialog.getByTestId("plan-vorschau-planart").selectOption("eingabe");
       await expect(dialog.getByTestId("plan-vorschau-felder")).toContainText("Eingabeplanung");
       await expect(dialog.getByTestId("plan-vorschau-feld-entwurfsverfasser")).toBeVisible();
+      // Neutral PNG fixtures only. No private seal or signature in the repository.
+      for (const id of ["stempel", "signatur"]) {
+        const schalter = dialog.getByTestId("freigabe-"+id);
+        await expect(schalter).not.toBeChecked();
+        await expect(schalter).toBeDisabled();
+        await dialog.getByTestId("datei-"+id).setInputFiles("public/icons/icon-192.png");
+        await expect(schalter).toBeEnabled();
+        await expect(schalter).not.toBeChecked();
+        await schalter.check();
+      }
+      await dialog.getByTestId("freigabe-stempel").uncheck();
+      await expect(dialog.getByTestId("freigabe-signatur")).toBeChecked();
+      await dialog.getByTestId("freigabe-stempel").check();
       await dialog.getByTestId("plan-vorschau-feld-bauherr").fill("Bauherr Platzhalter");
       await dialog.getByTestId("plan-vorschau-massstab").selectOption("50");
       await expect(info).toContainText("1:50", { timeout: 120000 });
@@ -66,6 +79,7 @@ test.describe("115-10 Planvorschau, Planart, Abbruchlinie", () => {
       await d.saveAs(pdfDatei);
       const doc = await PDFDocument.load(fs.readFileSync(pdfDatei), { updateMetadata: false });
       expect(doc.getPageCount()).toBe(1);
+      expect(doc.getPage(0).node.Resources()?.lookup(PDFName.of("XObject"),PDFDict).keys().length).toBeGreaterThanOrEqual(2);
       expect(String(doc.getTitle())).toMatch(/1:50/);
       await expect(dialog).toHaveCount(0);
 
@@ -76,6 +90,10 @@ test.describe("115-10 Planvorschau, Planart, Abbruchlinie", () => {
       }, { timeout: 20000 }).toBe("eingabe");
       await page.getByTestId("bim-plan-pdf").click();
       await expect(dialog.getByTestId("plan-vorschau-planart")).toHaveValue("eingabe");
+      for (const id of ["stempel","signatur"]) {
+        await expect(dialog.getByTestId("freigabe-"+id)).not.toBeChecked();
+        await expect(dialog.getByTestId("freigabe-"+id)).toBeDisabled();
+      }
       await expect(dialog.getByTestId("plan-vorschau-feld-bauherr")).toHaveValue("Bauherr Platzhalter");
       await dialog.getByTestId("plan-vorschau-abbrechen").click();
       await expect(dialog).toHaveCount(0);
@@ -91,7 +109,7 @@ test.describe("115-10 Planvorschau, Planart, Abbruchlinie", () => {
       let downloads = 0;
       page.on("download", () => { downloads += 1; });
       await page.getByTestId("bim-plansatz-pdf").click();
-      await expect(info).toHaveAttribute("data-seiten", /^[5-9]$/, { timeout: 180000 });
+      await expect(info).toHaveAttribute("data-seiten", "11", { timeout: 180000 });
       await dialog.getByTestId("plan-vorschau-weiter").click();
       await expect(info).toContainText("2/");
       await dialog.getByTestId("plan-vorschau-abbrechen").click();

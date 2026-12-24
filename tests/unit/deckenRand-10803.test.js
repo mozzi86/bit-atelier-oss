@@ -44,7 +44,7 @@ describe("108-03 deckenRand", () => {
   });
 });
 
-// 108-03 follow-up (user 23.11.2026, BV03): monolithic masonry has no insulation layer — the slab ends behind a slab-edge shell
+// 108-03 follow-up (user 23.11.2026, Musterhaus): monolithic masonry has no insulation layer — the slab ends behind a slab-edge shell
 // (Deckenrandschale + Dämmstreifen). Build-up "Ziegel 36,5 dämmgefüllt": Außenputz 20 + Hochlochziegel dämmgefüllt 365 + Innenputz 15,
 // deckenrand_m 0.12 → slab 11.40 − 2 × 0.12 = 11.16 m wide, as with the cavity wall.
 describe("108-03 Deckenrandschale (monolithic masonry)", () => {

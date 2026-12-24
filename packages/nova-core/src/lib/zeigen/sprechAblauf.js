@@ -43,7 +43,7 @@ export function sprechAblauf({ register, kontext, modellFrage = null }) {
           const r = register.ausfuehren(offen.beiJa.befehl, offen.beiJa.params, { herkunft });
           return r.ok
             ? { ok: true, art: "befehl", befehl: offen.beiJa.befehl, verstanden: "Schritt zurückgenommen", ergebnis: r.result }
-            : { ok: false, art: "abgelehnt", text: /** @type {{ok: false, error: string}} */ (r).error };
+            : { ok: false, art: "abgelehnt", befehl: offen.beiJa.befehl, text: /** @type {{ok: false, error: string}} */ (r).error };
         }
         if (g?.art === "befehl" && g.befehl === "verwerfen") return { ok: true, art: "abgebrochen", text: "Zurücknehmen abgebrochen" };
       }
@@ -54,6 +54,17 @@ export function sprechAblauf({ register, kontext, modellFrage = null }) {
       return r;
     },
   };
+}
+
+/**
+ * Was a sentence a remark (it may become the title of a finding by gaze), not a command to the viewer or a change of the model?
+ * A sentence the grammar itself refuses ran nothing and may well be a defect ("Tür klemmt" lacks a door width): it stays a remark.
+ * @param {{art: string, befehl?: string, vorschlaege?: number}} r  Result of verarbeiten().
+ * @returns {boolean}
+ */
+export function istBemerkung(r) {
+  if (r.art === "abgelehnt") return !r.befehl;
+  return !["befehl", "rueckfrage", "abgebrochen"].includes(r.art) && !(r.art === "modell" && Number(r.vorschlaege) > 0);
 }
 
 /**

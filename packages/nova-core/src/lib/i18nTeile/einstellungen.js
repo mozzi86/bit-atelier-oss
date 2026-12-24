@@ -173,4 +173,18 @@ export const EN = {
   // 70-06: sidebar hint while offline
   "Braucht eine Internetverbindung": "Needs an internet connection",
   "Teilweise offline nutzbar": "Partly usable offline",
+  // 07.12.2026: project files (ProjektDateien.jsx)
+  "Projektdateien nicht lesbar": "Project files unreadable",
+  "Verknüpft und gespeichert": "Linked and saved",
+  "Verknüpfung getrennt — Datei und Projekt bleiben erhalten.": "Link removed — file and project are kept.",
+  "Geöffnet": "Opened",
+  "Projektdateien — ein Projekt, eine Datei": "Project files — one project, one file",
+  "Ein Projekt mit einer .bitproj-Datei im Projektordner verknüpfen (z. B. auf Google Drive). Änderungen landen nach wenigen Sekunden in der Datei, Änderungen anderer Rechner werden übernommen. Pfad im Explorer mit Umschalt + Rechtsklick → „Als Pfad kopieren“.": "Link a project to a .bitproj file in its project folder (e.g. on Google Drive). Changes reach the file within seconds; changes from other computers are taken over. In Explorer: Shift + right click → “Copy as path”.",
+  "geladen": "loaded",
+  "Trennen": "Unlink",
+  "Pfad der Projektdatei für": "Path of the project file for",
+  "Pfad zur .bitproj-Datei": "Path of the .bitproj file",
+  "Verknüpfen": "Link",
+  "Projektdatei von einem anderen Rechner öffnen (ersetzt ein gleiches Projekt hier; vorher wird gesichert):": "Open a project file from another computer (replaces the same project here; a backup is made first):",
+  "Pfad der Projektdatei zum Öffnen": "Path of the project file to open",
 };

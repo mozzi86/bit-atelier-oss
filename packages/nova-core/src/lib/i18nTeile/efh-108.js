@@ -153,6 +153,13 @@ export const EN = {
   "Gaubenfront liegt unter dem Hauptdach — Front höher oder weiter nach außen": "The dormer front lies under the main roof — raise the front or move it outwards",
   "Fensterbrüstung liegt unter dem Hauptdach an der Gaubenfront": "The window sill lies under the main roof at the dormer front",
   "Fenster reicht bis unter 10 cm an die Gaubenoberkante": "The window reaches within 10 cm of the dormer top",
+  // Musterhaus 15.12.2026: casement post of a dormer window
+  "Teilung ab Fensteranfang (m)": "Post from the window start (m)",
+  "Fensterteilung liegt außerhalb des Fensters oder lässt ein Feld unter 0,20 m": "The window post lies outside the window or leaves a field under 0.20 m",
+  // Musterhaus 16.12.2026: automatic post where an inner wall meets the dormer window
+  "an Innenwänden": "at inner walls",
+  "Pfosten dort, wo eine Innenwand auf das Fenster trifft": "Post where an inner wall meets the window",
+  "Eine Innenwand trifft das Gaubenfenster, dort steht kein Pfosten": "An inner wall meets the dormer window where there is no post",
   // 2.3 (108-13b): flush dormer, floor-length window, limits
   "fassadenbündig": "flush with the facade",
   "bodentief": "floor-length",

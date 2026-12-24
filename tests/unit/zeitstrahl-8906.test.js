@@ -42,3 +42,14 @@ test("CSV of the state: one line per non-empty cell, semicolon, German", () => {
   assert.equal(csv.length, 1 + 4);
   assert.ok(csv.includes("2026-03-16;BA 1;Rohbau;fertig;100;100;1"));
 });
+
+test("a summary task of an imported plan does not count next to its sub-tasks (finding A-2)", () => {
+  const p = { quelle: "planner", planner_datei: "a.xlsx", area: "BA 1", trade: "Rohbau" };
+  const sub = { ...p, name: "1.1 Mauerwerk", planner_gliederung: "1.1", start_date: "2026-03-01T00:00:00Z", end_date: "2026-03-11T00:00:00Z" };
+  const sum = { ...p, name: "1 Rohbau", trade: "", planner_gliederung: "1", start_date: "2026-03-01T00:00:00Z", end_date: "2026-06-01T00:00:00Z" };
+  const m = zeitstrahlMatrix([sum, sub], ms);
+  assert.equal(m.gesamtSoll, 1);
+  assert.deepEqual(m.gewerke, ["Rohbau"]);
+  assert.deepEqual(m.aktiv, []);
+  assert.deepEqual(zeitstrahlMatrix([sum], ms).gewerke, ["ohne Gewerk"]);
+});

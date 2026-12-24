@@ -70,6 +70,12 @@
  * @property {"flaeche"|"koerper"|"abstand"} grund what collides: the movement area, the body, or the side distance (DIN 18022)
  */
 
+/**
+ * @typedef {object} RaumKontext what the room is used for — it picks the norm of the office types (Musterhaus review 15.12.2026, item 8)
+ * @property {"wohnen"|"arbeit"} nutzung dwelling ⇒ DIN 18011 / 18022 / Blatt 07 values; workplace ⇒ ASR A1.2 (1,00 m user side)
+ * @property {boolean} abstell storage room / walk-in closet: shelves and cupboards keep only a passage in front (ABSTELL_TIEFE_M)
+ */
+
 /** Source texts of the norm values (shown in the UI next to a warning). */
 export const QUELLEN = Object.freeze({
   din18022: "DIN 18022 (zurückgezogen, übliche Planungsgrundlage)",
@@ -163,16 +169,58 @@ export const BEWEGUNG_NORM = Object.freeze({
   tisch: /** @type {Norm} */ ({ quelle: "din18011", seiten: [] }), garderobe: /** @type {Norm} */ ({ quelle: "din18011", seiten: [] }),
 });
 
+// ---- room context (Musterhaus review 15.12.2026, item 8) ---------------------------------------------------------------------------
+// ASR A1.2 is the workplace rule. In a dwelling the office types (desk, shelf, filing cabinet, own types with a user side) take the
+// dwelling values instead: Blatt 07 / DIN 18011 0,90 m in front of cupboards and desks, a meeting table like a dining table.
+const WOHN_STATT_ASR = /** @type {Readonly<Record<string, Norm>>} */ (Object.freeze({
+  besprechungstisch: ESSTISCH,
+}));
+const WOHN_ASR_ERSATZ = /** @type {Norm} */ ({ quelle: "blatt07", seiten: [vorn(0.9)] });
+/** Passage in front of shelves and cupboards in a storage room / walk-in closet. [ASSUMED DIN 18011 order: 0,60 m clear passage] */
+export const ABSTELL_TIEFE_M = 0.6;
+const ABSTELL = /** @type {Norm} */ ({ quelle: "din18011", seiten: [vorn(ABSTELL_TIEFE_M)] });
+// shelves and cupboards (the types that line a storage room); own types count when they have a user side
+const ABLAGE = new Set(["regal", "aktenschrank", "wohnregal", "schrank_100", "schrank_150", "schrank_200", "schrank_250", "schrank_300"]);
+
+/** Room names of a workplace. [ASSUMED] the office group of moebel.js raumGruppeFuerName plus practice / workshop / lab names */
+const ARBEIT_RE = /büro|buero|besprech|konferenz|empfang|sekretariat|archiv|praxis|werkstatt|labor/;
+/** Room names of a dwelling — they stay a dwelling in a project of workplaces too (caretaker's flat, flats over a shop). [ASSUMED]
+ *  "Eltern…" counts except the parents' rooms of a school or day nursery (Elternsprechzimmer, Elterncafé); "Kinder" only alone (Kindergarten). */
+const WOHN_RE = /wohn|schlaf|kinder(zimmer|bad)|^kind(er)?(\s*\d+)?$|^(?:bad[\s-]+)?eltern(?:[\s-]*bad)?(?:\s*\d+)?$|gästezimmer|gaestezimmer|hotelzimmer|apartment|appartement/;
+/** Room names of a storage room or walk-in closet. [ASSUMED] */
+const ABSTELL_RE = /abstell|vorrat|speis|ankleide|begehbar|schrankraum|lager|kellerraum|^keller(\s*\d.*)?$/;
+
+/**
+ * The context of a room: its usage (explicit field `nutzung` "wohnen" / "arbeit" wins, else from the name: office names ⇒ work,
+ * dwelling names ⇒ dwelling, everything else ⇒ `vorgabe`, by default dwelling — the plan of 15.12.2026 leads dwellings with DIN 18011 / 18022) and whether it is a storage room.
+ * @param {{name?: string, nutzung?: string, abstell?: boolean}|null|undefined} raum
+ * @param {"wohnen"|"arbeit"} [vorgabe] usage of a room whose name says nothing: the building type of the project
+ *   (bauaufgaben.raumNutzungFuerProjekt); every reader of one project passes the same one, else tab and sheet differ
+ * @returns {RaumKontext}
+ */
+export function raumKontext(raum, vorgabe = "wohnen") {
+  const name = String(raum?.name || "").trim().toLowerCase();
+  const n = String(raum?.nutzung || "").toLowerCase();
+  const nutzung = n === "wohnen" || n === "arbeit" ? n : n === "arbeitsstaette" || n === "arbeitsstätte" ? "arbeit" : ARBEIT_RE.test(name) ? "arbeit" : WOHN_RE.test(name) ? "wohnen" : vorgabe;
+  return { nutzung, abstell: typeof raum?.abstell === "boolean" ? raum.abstell : ABSTELL_RE.test(name) };
+}
+
 /**
  * The movement-area rule of a piece: the norm entry of its type; an own type without an entry gets the ASR A1.2 band of 1,00 m when
- * it has a user side, else none.
+ * it has a user side, else none. With a room context: in a dwelling the ASR types take the dwelling values, in a storage room
+ * shelves and cupboards keep only the passage of ABSTELL_TIEFE_M.
  * @param {{typ?: string, benutzerseite?: boolean}|null|undefined} moebel
+ * @param {RaumKontext|null} [kontext] null = as before (catalogue value, ASR for office types)
  * @returns {Norm|null} null when the piece needs no area and has no rule
  */
-export function normFuer(moebel) {
-  const n = moebel?.typ ? BEWEGUNG_NORM[moebel.typ] : undefined;
-  if (n) return n;
-  return moebel?.benutzerseite ? { quelle: "asr", seiten: [vorn(1.0)] } : null;
+export function normFuer(moebel, kontext = null) {
+  const typ = String(moebel?.typ || "");
+  const eigen = BEWEGUNG_NORM[typ];
+  const n = eigen || (moebel?.benutzerseite ? /** @type {Norm} */ ({ quelle: "asr", seiten: [vorn(1.0)] }) : null);
+  if (!n || !kontext) return n;
+  if (kontext.abstell && (ABLAGE.has(typ) || (!eigen && moebel?.benutzerseite))) return ABSTELL;
+  if (kontext.nutzung === "wohnen" && n.quelle === "asr") return WOHN_STATT_ASR[typ] || WOHN_ASR_ERSATZ;
+  return n;
 }
 
 // ---- geometry -----------------------------------------------------------------------------------------------------------------
@@ -288,11 +336,12 @@ export function koerperBox(m) {
  * The parts of the movement area of a piece as plan boxes (no collision check).
  * @param {Moebel} moebel
  * @param {"standard"|"B"|"R"} [stufe] DIN 18040-2 level; default "standard"
+ * @param {RaumKontext|null} [kontext] room context (raumKontext); null = catalogue value
  * @returns {Array<{seite: string, rolle: string, box: Box}>} empty when the type needs none or the piece is not usable
  */
-export function bewegungsTeile(moebel, stufe = "standard") {
+export function bewegungsTeile(moebel, stufe = "standard", kontext = null) {
   const m = normiert(moebel);
-  const norm = m ? normFuer(m) : null;
+  const norm = m ? normFuer(m, kontext) : null;
   if (!m || !norm) return [];
   const S = BEWEGUNG_STUFEN[stufe] || 0;
   const seiten = [...norm.seiten, ...(stufe === "R" && norm.seitenR ? norm.seitenR : [])];
@@ -347,17 +396,19 @@ export function tuerAufschlagFlaeche(t) {
  *   arc, see tuerAufschlagFlaeche)
  * @param {ReadonlyArray<Moebel>} [umgebung.moebel] the other pieces of the room (the piece itself is skipped by id)
  * @param {"standard"|"B"|"R"} [umgebung.stufe] DIN 18040-2 level, default "standard"
+ * @param {RaumKontext|null} [umgebung.kontext] room context (raumKontext): usage and storage room; null = catalogue values
  * @returns {{flaeche: P[], teile: P[][], seiten: string[], quelle: string|null, stufe: string,
  *   kollisionen: Kollision[]}} flaeche = the main part as a polygon in metres (empty when the type needs no area); teile = every part
  *   (front, sides, beside the WC) as polygons — draw all of them; seiten = the side of each part; quelle = norm text (QUELLEN)
  */
 export function bewegungsflaecheBerechnen(moebel, raum, umgebung = {}) {
   const stufe = umgebung?.stufe === "B" || umgebung?.stufe === "R" ? umgebung.stufe : "standard";
+  const kontext = umgebung?.kontext || null;
   const m = normiert(moebel);
-  const norm = m ? normFuer(m) : null;
+  const norm = m ? normFuer(m, kontext) : null;
   const leer = { flaeche: [], teile: [], seiten: [], quelle: norm ? QUELLEN[/** @type {keyof typeof QUELLEN} */ (norm.quelle)] || null : null, stufe, kollisionen: [] };
   if (!m) return leer;
-  const teile = bewegungsTeile(m, stufe);
+  const teile = bewegungsTeile(m, stufe, kontext);
   const umriss = umrissVon(raum);
   const raumId = String((!Array.isArray(raum) && raum && /** @type {any} */ (raum).id) || "raum");
   const andere = (umgebung?.moebel || []).map((o) => ({ roh: o, n: normiert(o) })).filter((o) => o.n && o.n.id !== m.id);
@@ -382,7 +433,7 @@ export function bewegungsflaecheBerechnen(moebel, raum, umgebung = {}) {
   for (const teil of teile) {
     pruefeBau(teil.box, "flaeche");
     for (const o of andere) {
-      const on = normFuer(o.n);
+      const on = normFuer(o.n, kontext);
       if (on?.frei || on?.ohneBoden) continue; // a chair may stand at its table, a ceiling line has no floor body
       if (boxenUeberlappen(teil.box, koerperBox(/** @type {any} */ (o.n)))) melde("moebel", o.n.id, "flaeche");
     }
@@ -392,10 +443,10 @@ export function bewegungsflaecheBerechnen(moebel, raum, umgebung = {}) {
     const koerper = koerperBox(m);
     pruefeBau(koerper, "koerper");
     for (const o of andere) {
-      const on = normFuer(o.n);
+      const on = normFuer(o.n, kontext);
       if (!on?.ohneBoden && boxenUeberlappen(koerper, koerperBox(/** @type {any} */ (o.n)))) melde("moebel", o.n.id, "koerper");
       if (norm?.frei) continue;
-      for (const ot of bewegungsTeile(/** @type {Moebel} */ (o.n), stufe)) if (boxenUeberlappen(koerper, ot.box)) { melde("flaeche", o.n.id, "koerper"); break; }
+      for (const ot of bewegungsTeile(/** @type {Moebel} */ (o.n), stufe, kontext)) if (boxenUeberlappen(koerper, ot.box)) { melde("flaeche", o.n.id, "koerper"); break; }
     }
   }
   // 3. side distances (DIN 18022): strips beside the left and right body face
@@ -407,7 +458,7 @@ export function bewegungsflaecheBerechnen(moebel, raum, umgebung = {}) {
       for (const w of waende) if (boxTrifftPolygon(stw, w.poly)) melde("wand", w.id, "abstand");
       const sto = boxImPlan(m, s < 0 ? -hb - objekt : hb, s < 0 ? -hb : hb + objekt, -ht, ht);
       for (const o of andere) {
-        const on = normFuer(o.n);
+        const on = normFuer(o.n, kontext);
         // the distance is between OBJECTS (WC, washbasin, tub …, kitchen not): only sanitary bodies count
         if (on?.sanitaer && boxenUeberlappen(sto, koerperBox(/** @type {any} */ (o.n)))) melde("moebel", o.n.id, "abstand");
       }

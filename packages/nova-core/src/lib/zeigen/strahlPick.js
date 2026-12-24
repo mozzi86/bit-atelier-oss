@@ -101,6 +101,15 @@ export function strahlPick(ziele, strahl, opt = {}) {
 }
 
 /**
+ * The visible children of the visible groups, as targets for strahlPick(): three's Raycaster hits hidden objects as well.
+ * @param {ReadonlyArray<THREE.Object3D|null|undefined>} gruppen
+ * @returns {THREE.Object3D[]}
+ */
+export function sichtbareZiele(gruppen) {
+  return gruppen.flatMap((g) => (g?.visible ? g.children.filter((c) => c.visible) : []));
+}
+
+/**
  * The ray through a screen point (mouse or pen), for strahlPick().
  * @param {THREE.Camera} kamera  Perspective or orthographic camera.
  * @param {number} ndcX  Horizontal position, -1 (left) .. 1 (right).

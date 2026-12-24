@@ -65,10 +65,37 @@ export function planModellAbhaengigkeiten(bp, geladen) {
   return [bp.footprintM, bp.storeys, bp.storeyHeight, bp.geschosse, bp.untergeschosse, geladen];
 }
 
-export function usePlanModel(projectId) {
-  const bp = useBuildingProgram();
+/**
+ * Programme values of a stored record, in the shape of the store (same defaults as useBimModelSync on load).
+ * @param {any} m BimModel record or null
+ * @returns {{footprintM: any, storeys: number, storeyHeight: number, geschosse: any[]|null, untergeschosse: number, unit: string, zones: any[]}} lengths in m
+ */
+export function programmAusDatensatz(m) {
+  return { footprintM: m?.footprintM || null, storeys: m?.storeys || 4, storeyHeight: m?.storeyHeight || 3,
+    geschosse: Array.isArray(m?.geschosse) && m.geschosse.length ? m.geschosse : null, untergeschosse: Number(m?.untergeschosse) || 0, unit: m?.unit || "m", zones: m?.customZones || [] };
+}
+
+/**
+ * Has the project an own building outline? Without one createBuildingModel draws its default house, which nobody planned.
+ * @param {any} bp programme store values or programmAusDatensatz
+ * @returns {boolean}
+ */
+export function hatUmriss(bp) {
+  return Array.isArray(bp?.footprintM) && bp.footprintM.length >= 3;
+}
+
+/**
+ * @param {string|null|undefined} projectId
+ * @param {{ausDatensatz?: boolean}} [opt] ausDatensatz: hull from the stored record instead of the programme store — for pages outside the
+ *   Complex Designer, where nothing loads the store for this project (Plan 2030 A4)
+ */
+export function usePlanModel(projectId, opt = {}) {
+  const store = useBuildingProgram();
   // Statisch geladener Element-Anteil des BimModel (null solange lädt/leer).
   const [geladen, setGeladen] = useState(null);
+  // which project the last load was for and whether it failed — so a caller can tell "still loading" from "nothing there"
+  const [ladeStand, setLadeStand] = useState(/** @type {{projekt: any, fehler: boolean}} */ ({ projekt: null, fehler: false }));
+  const bp = useMemo(() => (opt.ausDatensatz ? programmAusDatensatz(geladen) : store), [opt.ausDatensatz, geladen, store]);
 
   useEffect(() => {
     if (!projectId) {
@@ -81,10 +108,11 @@ export function usePlanModel(projectId) {
     bimModelLesen(projectId)
       .then((m) => {
         // 107-03 (D-BK-22): project build-ups must be known before the model is built (wall thickness of a project build-up)
-        if (!cancelled) { setzeProjektAufbauten(m?.aufbauten_layer ?? null); setGeladen(m || null); }
+        if (!cancelled) { setzeProjektAufbauten(m?.aufbauten_layer ?? null); setGeladen(m || null); setLadeStand({ projekt: projectId, fehler: false }); }
       })
       .catch(() => {
         /* offline: Hülle rendert trotzdem aus dem Store */
+        if (!cancelled) setLadeStand({ projekt: projectId, fehler: true });
       });
     // 89-07: merge every saved patch of THIS project (same flat merge as the server).
     const abmelden = aufBimModelAenderung((pid, patch) => {
@@ -123,6 +151,9 @@ export function usePlanModel(projectId) {
 
   return {
     model,
+    hatHuelle: hatUmriss(bp), // false = `model` is the default house, not the project's
+    laedt: !!projectId && ladeStand.projekt !== projectId,
+    ladeFehler: ladeStand.projekt === projectId && ladeStand.fehler,
     zones,
     bauteile,
     envOpenings: geladen?.envOpenings || [],
@@ -134,11 +165,13 @@ export function usePlanModel(projectId) {
     customWalls: geladen?.customWalls || [],
     customColumns: geladen?.customColumns || [],
     customWindows: geladen?.customWindows || [],
+    customStairs: geladen?.customStairs || [], // Plan 2030 A4: stairs of the element-level 4D
     // W-1118-12: the rooms drawn in the BIM studio (customZones) with their attributes, e.g. `fussbodenheizung` for the HVAC tab
     customZones: geladen?.customZones || [],
     // Hüll-Metadaten für Fachplaner (Phase 45): Dachform/-neigung und die
     // Eingangstür-Konfiguration (für autoEnvOpenings), read-only wie oben.
     dachform: geladen?.dachform || "flach",
+    envComposite: geladen?.envComposite ?? null, // build-up id of the hull walls (CO₂ of the variants)
     dachneigung: geladen?.dachneigung ?? 30,
     // 108-01 (D-EFH-04): a stored record without `enabled` (new projects) gets the entrance IN EFFECT — off with an own hull door on the
     // ground floor — so room climate, sound insulation and the workshop count the same openings as the studio; a stored choice stays.

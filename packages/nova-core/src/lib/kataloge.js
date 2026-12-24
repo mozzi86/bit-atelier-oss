@@ -129,7 +129,7 @@ export function indexFaktor(reihe, von, bis) {
   if (reihe?.assumed) {
     warnungen.push(
       reihe.assumed_hinweis ||
-        '[ASSUMED] Indexreihe nicht gegen destatis geprüft — als Preisstand sichtbar ausweisen.'
+        '[ASSUMED] Indexreihe ist eine Annahme ohne geprüfte Quelle — als Preisstand sichtbar ausweisen.'
     );
   }
   if (a.wert == null || b.wert == null || a.wert === 0) {

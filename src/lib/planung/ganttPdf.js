@@ -101,5 +101,6 @@ export async function ganttPdf(tasks, projekt, { format = "A1", titel = "Terminp
   }
   const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
   const safe = String(projekt?.name || "Projekt").replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40);
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname: `${safe}_Gantt_${format}.pdf`, bericht: { zeilen: liste.length, zeileH_mm: Math.round(L.zeileH * 100) / 100, von: iso(L.von), bis: iso(L.bis) } };
 }

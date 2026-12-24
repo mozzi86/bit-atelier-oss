@@ -112,6 +112,7 @@ test.describe("107-01 Referenzlinie: eine Ableitung für Plan, 3D und IFC", () =
       await flaeche.click({ position: { x: 380, y: 300 } });
       await flaeche.click({ position: { x: 560, y: 330 } });
       await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Pfeil", exact: true }).click();
       await expect.poll(async () => (await modellStand(page)).customWalls.length, { timeout: 15000 }).toBe(1);
 
       const w0 = (await modellStand(page)).customWalls[0];
@@ -243,7 +244,8 @@ test.describe("107-01 Hülle: Bezug der Hülle (huelle_bezug)", () => {
         };
         const [b0, b1, b2, b3] = [0, 1, 2, 3].map(box);
         if (!b0 || !b1 || !b2 || !b3) return null;
-        const s = (b0.x1 - b0.x0) / 20; // edge 0 runs along x over exactly 20 m
+        const s = Number(document.querySelector("[data-bim-plan2d] svg[data-plan-skala]")?.getAttribute("data-plan-skala"));
+        if (!(s > 0)) return null;
         return { x: (b1.x1 - b3.x0) / s, z: (b2.y1 - b0.y0) / s, dicke: (b0.y1 - b0.y0) / s };
       });
       const schnittMasse = () => page.evaluate(() => {

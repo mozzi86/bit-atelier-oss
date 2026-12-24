@@ -39,7 +39,8 @@ export function useTabParam(erlaubt, standard, optionen = {}) {
   const tab = waehleTab(roh, erlaubt, standard, alias);
 
   // Latest requested tab. The router renders a navigation inside startTransition
-  // (App.jsx: future.v7_startTransition), so the render lags behind the click:
+  // (default of React Router 7; under v6 the switch future.v7_startTransition in
+  // App.jsx), so the render lags behind the click:
   // Radix calls onValueChange on mousedown AND again on the focus that follows,
   // before the new URL is rendered. Comparing against the rendered `tab` alone
   // pushed two history entries per real click (measured headless, 72-15), so Back

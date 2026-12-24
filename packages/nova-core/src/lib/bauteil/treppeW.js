@@ -224,8 +224,9 @@ export function treppeWLoch(t, erg, uk_m, opt = {}) {
  * Bodies of a winder stair for 3D, IFC and the section: one vertical prism per tread k = 1 … n − 1 over its plan ring (between riser k
  * and riser k + 1, with the inner corner C and the outer corner where the tread spans them), top at k · s, bottom LAUFPLATTE_M under the
  * sloped plate like treppe.js treppeKoerper [ASSUMED massive flight], at least down to the floor. Heights in m above the storey floor.
+ * `vorne` = ring edges that are risers (edge 0, the front line of the tread — 06.12.2026, see treppeUKoerper).
  * @param {TreppeWErgebnis} erg
- * @returns {Array<{teil: "lauf1", ring: PktXZ[], unten_m: number, oben_m: number}>}
+ * @returns {Array<{teil: "lauf1", ring: PktXZ[], unten_m: number, oben_m: number, vorne: number[]}>}
  */
 export function treppeWKoerper(erg) {
   const { s_m: s, a_m: a, breite_m: b } = erg;
@@ -242,7 +243,7 @@ export function treppeWKoerper(erg) {
     ring.push(w.vorne[1], w.vorne[0]);
     if (v.innen_v_m < L1 - 1e-9 && w.innen_v_m > L1 + 1e-9) ring.push(innenEcke);
     const oben = k * s;
-    out.push({ teil: "lauf1", ring, unten_m: Math.max(0, oben - s - platte), oben_m: oben });
+    out.push({ teil: "lauf1", ring, unten_m: Math.max(0, oben - s - platte), oben_m: oben, vorne: [0] });
   }
   return out;
 }

@@ -24,13 +24,11 @@ const CLIMATE_ZONE_OPTIONS = [
   { value: "arid", label: labelFor(CLIMATE_ZONE_LABELS, "arid") }
 ];
 
+// every standard the project form can store (new build and refurbishment) and the two only the sample projects carry
+// (kfw_40_plus, geg): with only some of them listed, a project with one of the others could not be found by any choice but "Alle"
 const ENERGY_TARGET_OPTIONS = [
   { value: "all", label: "Alle Energiestandards" },
-  { value: "passive_house", label: labelFor(ENERGY_TARGET_LABELS, "passive_house") },
-  { value: "kfw_55", label: labelFor(ENERGY_TARGET_LABELS, "kfw_55") },
-  { value: "kfw_40", label: labelFor(ENERGY_TARGET_LABELS, "kfw_40") },
-  { value: "net_zero", label: labelFor(ENERGY_TARGET_LABELS, "net_zero") },
-  { value: "plus_energy", label: labelFor(ENERGY_TARGET_LABELS, "plus_energy") }
+  ...Object.keys(ENERGY_TARGET_LABELS).map((value) => ({ value, label: labelFor(ENERGY_TARGET_LABELS, value) }))
 ];
 
 export default function ProjectFilters({ filters, onFilterChange }) {
@@ -53,7 +51,7 @@ export default function ProjectFilters({ filters, onFilterChange }) {
         value={filters.status}
         onValueChange={(value) => handleFilterChange("status", value)}
       >
-        <SelectTrigger aria-label={t("Status")} className="w-40 border-slate-200 focus:border-ring">
+        <SelectTrigger aria-label={t("Status")} className="w-40 border-input focus:border-ring">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -69,7 +67,7 @@ export default function ProjectFilters({ filters, onFilterChange }) {
         value={filters.climate_zone}
         onValueChange={(value) => handleFilterChange("climate_zone", value)}
       >
-        <SelectTrigger aria-label={t("Klimazone")} className="w-44 border-slate-200 focus:border-ring">
+        <SelectTrigger aria-label={t("Klimazone")} className="w-44 border-input focus:border-ring">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -85,7 +83,8 @@ export default function ProjectFilters({ filters, onFilterChange }) {
         value={filters.energy_target}
         onValueChange={(value) => handleFilterChange("energy_target", value)}
       >
-        <SelectTrigger aria-label={t("Energiestandard")} className="w-44 border-slate-200 focus:border-ring">
+        {/* w-60: 198 px for the text — the longest label, "Effizienzhaus 55 (Sanierung)", needs 191 px at 14 px Inter */}
+        <SelectTrigger aria-label={t("Energiestandard")} className="w-60 border-input focus:border-ring">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

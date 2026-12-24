@@ -11,7 +11,10 @@ import { Layers, Lock, Calculator, AlertTriangle, Plus } from "lucide-react";
 import { bewerteSchichten, rangfolge } from "@core/lib/rules/priceStack";
 import { ARTEN, neueSchicht } from "@ava/lib/preisschichten";
 import { eur } from "./avaUtils";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_PREISSTEIGERUNG } from "@core/lib/i18nTeile/preissteigerung.js";
+
+englischErgaenzen(EN_PREISSTEIGERUNG); // lazy part: notes on the index series
 
 // Alle Preisschichten EINER Position — mit Rang, Herkunft, Historie.
 //
@@ -140,10 +143,10 @@ export default function PreisSchichtPanel({
                   {s.nicht_aktiv_grund && !istAktiv && <div className="text-amber-700">nicht aktiv: {s.nicht_aktiv_grund}</div>}
                   {s.assumed && (
                     <div className="text-amber-700">
-                      [ASSUMED] Indexreihe ist nicht gegen destatis geprüft — Preisstand-Angabe, kein Messwert.
+                      {t("[ASSUMED] Indexreihe ist eine Annahme ohne geprüfte Quelle — Preisstand-Angabe, kein Messwert.")}
                     </div>
                   )}
-                  {s.prognose && <div className="text-amber-700">Prognose-Stützpunkt (+5 % p. a., Annahme)</div>}
+                  {s.prognose && <div className="text-amber-700">{s.assumed ? t("Prognose-Stützpunkt (Annahme)") : t("Prognose nach dem Szenario des Projekts (Kostenkontrolle › Preissteigerung)")}</div>}
                 </div>
               </div>
             );

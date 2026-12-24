@@ -13,9 +13,10 @@
 // model, so they appear as one total row, never spread over KGs by guessing.
 
 import { DIN276 } from "../components/avaUtils.js";
+import { istBedarfsposition, positionNetto, zahl } from "@core/lib/lvWerte.js";
 
 const r2 = (v) => Math.round(Number(v) * 100) / 100;
-const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const num = (v) => zahl(v) ?? 0;
 
 /** Contract unit price of a position in an awarded tender, null when the bid has no price for it. */
 function vertragsEp(tender, bids, posId) {
@@ -44,10 +45,14 @@ export function kostenJeKg({ positions, tenders = [], bids = [], measurements = 
   const menge = (id) => measurements.filter((m) => m.position_id === id).reduce((s, m) => s + num(m.quantity), 0);
   const map = new Map();
   for (const p of positions || []) {
+    // a contingency item is in no sum until it is ordered; what was measured of it is billed all the same (23.12.2026)
+    const bedarf = istBedarfsposition(p);
+    if (bedarf && !(vergeben.has(p.id) && menge(p.id))) continue;
     const kg = p.din276 ? String(p.din276) : "ohne KG";
     if (!map.has(kg)) map.set(kg, { kg, bezeichnung: DIN276[kg] || (kg === "ohne KG" ? "Positionen ohne Kostengruppe" : ""), budget: 0, vergabe: 0, abgerechnet: 0, offen_anschlag: 0, budgetVergeben: 0 });
     const z = map.get(kg);
-    const anschlag = num(p.quantity) * num(p.unit_price);
+    if (bedarf) { z.abgerechnet += vergeben.get(p.id) * menge(p.id); continue; }
+    const anschlag = positionNetto(p);
     z.budget += anschlag;
     if (vergeben.has(p.id)) {
       const ep = /** @type {number} */ (vergeben.get(p.id));

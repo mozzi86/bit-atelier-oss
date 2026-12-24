@@ -1,6 +1,8 @@
 import React, { useRef, useState, useMemo, useEffect } from "react";
+
+import { EN as EN_PLAN_2030_D } from "@core/lib/i18nTeile/plan-2030-d.js"; // lazy part
 import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/card";
-import { Sun, Building2, Maximize2, Ruler, Layers, Car, Home, Info, Users } from "lucide-react";
+import { Sun, Building2, Maximize2, Ruler, Layers, Car, Home, Info, Users, Euro } from "lucide-react";
 import BimModelViewer from "@ifc/components/BimModelViewer";
 import MassingView3D from "@designer/components/MassingView3D";
 import { naechsteNr, neuesterVerlauf } from "@core/lib/komplexHistorie.js";
@@ -16,6 +18,9 @@ import { metersPerPixel } from "@core/lib/geo";
 import { kennzahlenJeTyp, nufFuerKennzahlen, handZahl } from "@designer/lib/kennzahlen";
 import { flaechenKennzahlen, geschossHoehenUebersicht, reglerGeschosshoehe, koerperHoehe_m } from "@core/lib/massing/flaechenKennzahlen.js";
 import { BGF_BEZEICHNUNG, GFZ_BASIS_HINWEIS } from "@core/lib/massing/bgfKennzahlen.js"; // run-B review: one BGF wording // 108-12: BGF (DIN 277) vs. GFZ area, heights per storey
+import { grobkostenAusBgf } from "@core/lib/massing/grobkosten.js"; // PLAN-10X V5: rough cost live while dragging
+import { kantenMasse } from "@core/lib/massing/kantenMasse.js"; // PLAN-10X V6: dimensions on every edge
+import { fassadenBesonnung, STICHTAGE } from "@designer/lib/fassadenBesonnung"; // PLAN-10X V7: sun/shade hours per facade
 import { vollgeschossAusDach } from "@core/lib/bauteil/vollgeschoss.js"; // 108-12 review: full-storey rule of the attic for the GF of the GFZ
 import { dachEbenen } from "@core/lib/bauteil/dachGeometrie.js";
 import { geschossLabel } from "@core/lib/bauteil/ebenen.js";
@@ -50,6 +55,7 @@ import { loadBimModel } from "@core/lib/useBimModelSync";
 import { WERKSTATT_DEFAULT, einheitenAnreichern, zerlegungsArt } from "@designer/lib/werkstattDefaults";
 // 75-13: escape-route paths (red line) come from the SAME solver as the workshop.
 import { tesseliere, RETTUNGSWEG_INNEN_NAEHERUNG } from "@designer/lib/tesselierung";
+import { belegung3d } from "@designer/lib/belegung3d";
 import ZonenTueren from "./ZonenTueren";
 import { nordwinkelFuer } from "@designer/lib/nordwinkel";
 import { useI18n, englischErgaenzen } from "@core/lib/i18n";
@@ -58,6 +64,8 @@ import { baukoerperAbgleich } from "@designer/lib/baukoerperAbgleich";
 import { massgeblichQuelleText } from "@designer/lib/grundstuecksFlaeche";
 import { EN as EN_EFH_108 } from "@core/lib/i18nTeile/efh-108.js"; // 108-08: lazy part of phase 108 (key figure "außerhalb")
 
+const AussenraumKarte = React.lazy(() => import("@designer/components/AussenraumKarte.jsx")); // Plan 2030 D4
+englischErgaenzen(EN_PLAN_2030_D);
 englischErgaenzen(EN_ZEICHNEN);
 // 75-08 Task 5 (MSB-1): the app's ONE solar formula — the local copy lived
 // here since Phase 3 and was removed. Additive exports: presets, plan azimuth
@@ -181,6 +189,12 @@ export default function MassingStudio({
   // approximation path (byte-identical to before, sunPosition pinned tests).
   const [tagImJahr, setTagImJahr] = useState(null);
   const [showShadow, setShowShadow] = useState(true);
+  // PLAN-10X V6: length (and a non-right inner angle) on every edge of the body, live while drawing; UI state only
+  const [showKantenMasse, setShowKantenMasse] = useState(true);
+  // PLAN-10X V7: facade table only computed while it is open (neighbours × 15-min steps × 3 days, not on every drag frame)
+  const [besonnungOffen, setBesonnungOffen] = useState(false);
+  const [aussenOffen, setAussenOffen] = useState(false); // Plan 2030 D4
+  const [aussenKarte, setAussenKarte] = useState(/** @type {{zelle: number, zellen: Array<{x: number, y: number, k: number}>, farben: string[]}|null} */ (null));
 
   // --- Abstandsflächen (LBO): Tiefe = Faktor x H, mindestens Mindesttiefe ----
   const [abstandFaktor, setAbstandFaktor] = useState(0.4); // 0,4 H (z.B. BayBO) … 1,0 H
@@ -306,7 +320,7 @@ export default function MassingStudio({
   // raumklima/schallschutz layers keep their own northAngle fields untouched
   // in their planners; in the Massing the werkstatt_layer is the layer source
   // (it is the layer that generates the rooms shown here). READ-ONLY.
-  const [wtLayer] = useFachlayer(project?.id, "werkstatt_layer", WERKSTATT_DEFAULT);
+  const [wtLayer] = useFachlayer(project?.id, "werkstatt_layer", WERKSTATT_DEFAULT, { folgen: true }); // the multi-family card above writes it
   const { winkel: nordWinkel, quelle: nordQuelle } = nordwinkelFuer({ projekt: nordwinkel, layer: wtLayer?.nordwinkel ?? null });
 
   // Grid rotation from the LONGEST EDGE of the plot (parcels) or, without
@@ -477,18 +491,19 @@ export default function MassingStudio({
   // invented offline heights.
   const { grid: hoehenGrid, offline: hoehenOffline } = useElevationGrid(project?.location, 10, 0.2);
   const [okffNHN, setOkffNHN] = useState(/** @type {number|null} */ (null));
+  const [drehungGeo, setDrehungGeo] = useState(/** @type {number|null} */ (null)); // rotation of the georeference, degrees (the elevation model lies north-up)
   useEffect(() => {
     let ab = false;
-    setOkffNHN(null);
+    setOkffNHN(null); setDrehungGeo(null);
     if (!project?.id) return undefined;
     loadBimModel(project.id).then((r) => {
-      const v = /** @type {any} */ (r)?.bauaufnahme_layer?.georeferenz?.okff_eg_nhn;
-      if (!ab) setOkffNHN(v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+      const geo = /** @type {any} */ (r)?.bauaufnahme_layer?.georeferenz, v = geo?.okff_eg_nhn;
+      if (!ab) { setOkffNHN(v != null && Number.isFinite(Number(v)) ? Number(v) : null); setDrehungGeo(geo?.drehung_grad ?? null); }
     }).catch(() => { /* no record yet: the rule applies */ });
     return () => { ab = true; };
   }, [project?.id]);
   const bestandVorschlag = useMemo(() => (hoehenOffline || !hoehenGrid?.length ? null
-    : sandkastenAusHoehenmodell({ feld: site, demGrid: hoehenGrid, patch_m: 200, umrissSite: poly, okffNHN_m: okffNHN })), [hoehenOffline, hoehenGrid, site, poly, okffNHN]);
+    : sandkastenAusHoehenmodell({ feld: site, demGrid: hoehenGrid, patch_m: 200, umrissSite: poly, okffNHN_m: okffNHN, drehung_grad: drehungGeo })), [hoehenOffline, hoehenGrid, site, poly, okffNHN, drehungGeo]);
   const modell = useModellierer({ projectId: project?.id || null, geschossHoehe: floorH, flaeche: { w: site.w, d: site.d }, bezug: bezugMitte, bestandVorschlag, tasten: false }); // 115-05d: Strg+Z / Strg+Y in one order here (schritt)
   /** Pointer event → site metres (same transform as the axis tool), not clamped: bodies may sit anywhere. */
   const zuSite = (e) => {
@@ -938,6 +953,8 @@ export default function MassingStudio({
   const flaechen = flaechenKennzahlen({ grundflaeche_m2: footArea, geschosse: floors, untergeschosse: store.untergeschosse });
   const bgf = flaechen.oberirdisch_m2;
   const bgfDin277 = flaechen.bgf_m2;
+  // PLAN-10X V5: rough cost of the variant from the BGF (DIN 277, basements included), recomputed on every drag like the BGF tile
+  const grob = useMemo(() => grobkostenAusBgf({ bgf_m2: bgfDin277, projekt: project }), [bgfDin277, project]);
   // 75-08 Task 5 H/I: camera state survives the 2D ↔ Iso ↔ Split remounts
   // (the iso mounts at different tree positions per mode). isoInfo feeds the
   // hover tooltip: `bgfDin277` is EXACTLY the BGF tile value (DIN 277, basements included; one computation path,
@@ -1107,7 +1124,7 @@ export default function MassingStudio({
       anordnung: layer.anordnung && typeof layer.anordnung === "object" ? layer.anordnung : {},
       grenzenPositionen: layer.grenzenPositionen && typeof layer.grenzenPositionen === "object" ? layer.grenzenPositionen : {},
       regeln: layer.regeln && typeof layer.regeln === "object" ? layer.regeln : {},
-      nordwinkel: Number.isFinite(Number(layer.nordwinkel)) ? Number(layer.nordwinkel) : 0,
+      nordwinkel: nordWinkel,
       tuerAufschlaege: layer.tuerAufschlaege && typeof layer.tuerAufschlaege === "object" ? layer.tuerAufschlaege : {},
       // 84-10: level switch per unit (same guard as the workshop — R units are wider).
       stufeJeWe: layer.stufeJeWe && typeof layer.stufeJeWe === "object" ? layer.stufeJeWe : {},
@@ -1133,7 +1150,7 @@ export default function MassingStudio({
         tuerpunkte: Array.isArray(w.rettungsweg_tuerpunkte) ? w.rettungsweg_tuerpunkte : [],
         innenArt: w.rettungsweg_innen_art, innenNaeherung: w.rettungsweg_innen_naeherung === true,
       }));
-  }, [rettungswegAktiv, wtLayer, store.footprintM, store.storeys, store.storeyHeight, store.geschosse, store.achseM]);
+  }, [rettungswegAktiv, wtLayer, nordWinkel, store.footprintM, store.storeys, store.storeyHeight, store.geschosse, store.achseM]);
   // Footprint-Mittelpunkt im Lageplan (Site-Meter) — Zonenpunkte sind um den Ursprung zentriert.
   const cxM = foot.x + foot.w / 2;
   const cyM = foot.y + foot.d / 2;
@@ -1160,6 +1177,11 @@ export default function MassingStudio({
     return poly.map((p) => `${mx(p.x + dx)},${my(p.y + dy)}`).join(" ");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sun, hoeheKoerper, poly, site, scale, offX, offY, nordWinkel]);
+
+  const fassaden = useMemo(() => (besonnungOffen
+    ? fassadenBesonnung({ poly, hoehe_m: hoeheKoerper, lat, nordwinkel: nordWinkel,
+      nachbarn: showNeighbors ? neighbors.map((b) => ({ points: b.points.map((q) => ({ x: site.w / 2 + q.x, y: site.d / 2 + q.z })), height: b.height })) : [] })
+    : []), [besonnungOffen, poly, hoeheKoerper, lat, nordWinkel, showNeighbors, neighbors, site]);
 
   // --- Abstandsflächen je Fassade: Streifen mit Tiefe max(Faktor x H, Min) ---
   // Außenseite per Punkt-in-Polygon-Test (robust auch für konkave Formen).
@@ -1240,6 +1262,9 @@ export default function MassingStudio({
   const modellKoerper3d = useMemo(() => (modell.vorschau.length ? [...modell.aufgeloest, ...modell.vorschau] : modell.aufgeloest), [modell.aufgeloest, modell.vorschau]);
   const riegel3d = useMemo(() => modell.riegelAbgeleitet.flatMap((r) => Array.from({ length: r.kennzahlen.geschosse }, (_, g) =>
     r.einheiten.map((e) => ({ profil: e.profil, basis: g * (r.opt.geschossHoehe || floorH), hoehe: (r.opt.geschossHoehe || floorH) - 0.15, farbe: e.typ }))).flat()), [modell.riegelAbgeleitet, floorH]);
+  // Plan 2030 A5: dwellings of the main body (workshop rooms of every storey) coloured by type, next to the bar units.
+  const belegung3dListe = useMemo(() => belegung3d(zones, { bezug: bezugMitte, geschosshoehe_m: floorH }), [zones, bezugMitte, floorH]);
+  const riegelUndBelegung3d = useMemo(() => (belegung3dListe.length ? [...riegel3d, ...belegung3dListe] : riegel3d), [riegel3d, belegung3dListe]);
   // 107-10 (D-BK-20): the basement of the building model (107-13: programme field `untergeschosse`, fusshoehe_m, basement hull walls) for the
   // 3D body with the terrain subtraction; the main body `poly` is its footprint in site metres, `bezugMitte` the model origin (model = site − bezug)
   const untergeschoss3d = useMemo(() => {
@@ -1248,6 +1273,9 @@ export default function MassingStudio({
     if (!(Number(m.fusshoehe_m) < 0)) return null;
     return { profil: poly, fusshoehe_m: m.fusshoehe_m, waende: m.walls.filter((w) => /** @type {any} */ (w).unterirdisch), bezug: bezugMitte, geschosse: geschosseAus(store) };
   }, [store.untergeschosse, store.footprintM, store.storeys, store.storeyHeight, store.geschosse, poly, bezugMitte]);
+  // Plan 2030 D4: area and bodies of the outdoor maps; a modelled body counts from the ground to its top
+  const aussenFlaeche = useMemo(() => parcelPts || [{ x: 0, y: 0 }, { x: site.w, y: 0 }, { x: site.w, y: site.d }, { x: 0, y: site.d }], [parcelPts, site.w, site.d]);
+  const aussenKoerper = useMemo(() => [{ profil: poly, hoehe: hoeheKoerper }, ...modell.aufgeloest.map((/** @type {any} */ k) => ({ profil: k.profil, hoehe: (Number(k.basis) || 0) + k.hoehe }))], [poly, hoeheKoerper, modell.aufgeloest]);
   const isoProps = {
     poly,
     siteW: site.w,
@@ -1259,6 +1287,7 @@ export default function MassingStudio({
     schatten: showShadow,
     nordwinkel: nordWinkel,
     nachbarn: showNeighbors ? neighbors : KEINE,
+    karte: aussenKarte, // Plan 2030 D4
     massstab,
     info: isoInfo,
     kameraRef: isoKameraRef,
@@ -1266,7 +1295,7 @@ export default function MassingStudio({
     gelaende: modell.gelaende, // 98-06: sandbox terrain
     untergeschoss: untergeschoss3d, // 107-10: basement body + terrain after the excavation (null without basement = as before)
     // 98-09: residential bars — one coloured box per unit and storey
-    riegel3d: riegel3d,
+    riegel3d: riegelUndBelegung3d,
     // 98-03: push/pull by dragging a body in 3D while the tool is active
     // 107-06: the hit picks a face (waehlen), the drag pushes that face along its normal (anwenden with the face)
     pushPull: { aktiv: modell.werkzeug === "pushpull", tippziel: modell.auswahl.length > 0 || !!modell.eingabe, waehlen: modell.flaecheTreffen, anwenden: (id, delta, strg, wahl) => modell.pushPullAnwenden([id], delta, strg, wahl) },
@@ -1295,6 +1324,10 @@ export default function MassingStudio({
                 <label className="flex items-center gap-1.5 text-xs font-normal text-slate-600 cursor-pointer" title={t("OSM-Nachbargebäude als graue Referenz einblenden")}>
                   <input type="checkbox" checked={showNeighbors} onChange={(e) => setShowNeighbors(e.target.checked)} className="accent-slate-500" />
                   {t("Nachbarn")}
+                </label>
+                <label className="flex items-center gap-1.5 text-xs font-normal text-slate-600 cursor-pointer" title={t("Länge jeder Kante und schiefe Winkel am Umriss zeigen")}>
+                  <input type="checkbox" checked={showKantenMasse} onChange={(e) => setShowKantenMasse(e.target.checked)} className="accent-slate-500" data-testid="ms-kantenmasse-schalter" />
+                  {t("Kantenmaße")}
                 </label>
                 {/* 75-06 Task 3 (MSB-3): Ebene waehlen — UI-Zustand, kein Store-Feld.
                     75-08 Task 5 F: visible in 2D AND split (both edit the 2D plan). */}
@@ -1523,6 +1556,12 @@ export default function MassingStudio({
                   fill="#94a3b8" opacity="0.35" pointerEvents="none"
                 />
               ))}
+              {/* Plan 2030 D4: outdoor map under the bodies; legend and shares are in the panel */}
+              {aussenKarte && (
+                <g data-testid="ms-aussenkarte" opacity="0.85" shapeRendering="crispEdges" pointerEvents="none">
+                  {aussenKarte.zellen.map((c, i) => <rect key={i} x={mx(c.x - aussenKarte.zelle / 2)} y={my(c.y - aussenKarte.zelle / 2)} width={aussenKarte.zelle * scale} height={aussenKarte.zelle * scale} fill={aussenKarte.farben[c.k]} />)}
+                </g>
+              )}
               {/* Grundstücksgrenze (site_parcel) — gestrichelte blaue read-only Referenzlinie.
                   75-06 Task 3: labelled — the line is the PARCEL reference; the
                   envelope (designated_areas type "baufeld") is its own polygon. */}
@@ -1594,6 +1633,13 @@ export default function MassingStudio({
                 data-griff={ebene === "baukoerper" ? "flaeche" : undefined} style={{ cursor: ebene === "baukoerper" ? FADENKREUZ_CURSOR : "default" }}
                 onPointerDown={ebene === "baukoerper" ? onDown("move") : undefined}
                 onPointerEnter={() => { if (ebene === "baukoerper") setHover({ art: "flaeche", idx: -1 }); }} onPointerLeave={() => setHover(null)} />
+              {showKantenMasse && kantenMasse(poly, { abstand_m: 14 / scale }).map((k) => (
+                <text key={`km${k.idx}`} data-testid="ms-kantenmass" x={mx(k.pos.x)} y={my(k.pos.y)} fontSize="11" fill="#1e3a8a"
+                  textAnchor="middle" dominantBaseline="middle" pointerEvents="none" transform={`rotate(${k.drehung_grad} ${mx(k.pos.x)} ${my(k.pos.y)})`}
+                  stroke="#fff" strokeWidth="3" paintOrder="stroke">
+                  {k.laenge_m.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m{k.innenwinkel_grad != null ? ` · ${k.innenwinkel_grad}°` : ""}
+                </text>
+              ))}
               {/* 75-06 Task 5 (MS-06): body outside the envelope — visible, never
                   silently corrected. Convex envelope: true hatch via an SVG mask
                   (body white, clipped inside black → only the outside part shows
@@ -2063,6 +2109,36 @@ export default function MassingStudio({
               </label>
               <Slider label={`${t("Monat")} (${MONTHS[month - 1]})`} value={month} min={1} max={12} step={1} unit="" set={(v) => { setMonth(v); setTagImJahr(null); }} />
               <Slider label={t("Uhrzeit")} value={hour} min={4} max={21} step={0.5} unit=":00" set={setHour} />
+              <details data-testid="ms-besonnung" onToggle={(e) => setBesonnungOffen(/** @type {HTMLDetailsElement} */ (e.currentTarget).open)}>
+                <summary className="cursor-pointer text-xs font-medium text-slate-600">{t("Sonnenstunden je Fassade")}</summary>
+                {besonnungOffen && (
+                  <table className="mt-1 w-full text-[11px] tabular-nums" data-testid="ms-besonnung-tabelle">
+                    <thead><tr className="text-slate-500"><th className="text-left">{t("Fassade")}</th>{STICHTAGE.map((d) => <th key={d.key} className="text-right">{d.label}</th>)}</tr></thead>
+                    <tbody>
+                      {fassaden.map((f) => (
+                        <tr key={f.idx} data-testid="ms-besonnung-zeile" data-richtung={f.richtung}>
+                          <td>{f.richtung} · {f.laenge_m.toLocaleString("de-DE", { maximumFractionDigits: 1 })} m</td>
+                          {STICHTAGE.map((d) => (
+                            <td key={d.key} className="text-right" title={t("{s} h Sonne, {v} h verschattet von {d} h Tag").replace("{s}", String(f.tage[d.key].sonne_h)).replace("{v}", String(f.tage[d.key].schatten_h)).replace("{d}", String(f.tage[d.key].tag_h))}>
+                              {f.tage[d.key].sonne_h.toLocaleString("de-DE")} / <span className="text-slate-400">{f.tage[d.key].schatten_h.toLocaleString("de-DE")}</span>
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <p className="mt-1 text-[10px] text-slate-400">{t("Stunden Sonne / verschattet, wahre Ortszeit, Sonne ab 5° Höhe; Nachbarn nur bei eingeblendeten Nachbarn")}</p>
+              </details>
+              <details data-testid="ms-aussenraum" onToggle={(e) => setAussenOffen(/** @type {HTMLDetailsElement} */ (e.currentTarget).open)}>
+                <summary className="cursor-pointer text-xs font-medium text-foreground">{t("Außenraum: Lärm, Sonne, Wind")}</summary>
+                {aussenOffen && (
+                  <React.Suspense fallback={null}>
+                    <AussenraumKarte projektId={project?.id} standort={project?.location} lat={lat} nordwinkel={nordWinkel} siteW={site.w} siteD={site.d} flaeche={aussenFlaeche}
+                      koerper={aussenKoerper} nachbarn={showNeighbors ? neighbors : KEINE} onKarte={setAussenKarte} />
+                  </React.Suspense>
+                )}
+              </details>
               {/* 75-08 Task 5 C: reference-day + hour presets (Blatt 08). The
                   day buttons set month AND tagImJahr (the explicit day-of-year
                   path); the hour buttons set the true-local-solar-time hour.
@@ -2198,6 +2274,12 @@ export default function MassingStudio({
                 : t("DIN 277, alle Geschosse · kein Untergeschoss")} />
             <KPI icon={Building2} label={t(BGF_BEZEICHNUNG.oberirdisch)} title={t(BGF_BEZEICHNUNG.oberirdisch)} value={`${Math.round(bgf).toLocaleString("de-DE")} m²`} tint="text-muted-foreground" testid="ms-kpi-bgf-oberirdisch"
               sub={t("Geschosse über Gelände · {{n}} Geschosse").replace("{{n}}", String(flaechen.geschosse))} />
+            {grob.netto != null && (
+              <KPI icon={Euro} label={t("Grobkosten KG 300 + 400 (Annahme)")} testid="ms-kpi-grobkosten"
+                value={grob.netto.toLocaleString("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 })}
+                title={t("BGF × Kennwert der Gebäudeart × Faktor des Standards, netto — Orientierung, kein Angebot")}
+                sub={`${grob.titel} · ${(grob.eur_m2 ?? 0).toLocaleString("de-DE")} €/m² BGF${grob.bestand ? ` · ${t("Kennwert für Neubau")}` : ""}${grob.angenommen ? ` · ${t("Bauaufgabe angenommen")}` : ""}`} />
+            )}
             {/* 108-11: with the roof of the building model the ridge height, the eaves as second value */}
             <KPI
               icon={Ruler}

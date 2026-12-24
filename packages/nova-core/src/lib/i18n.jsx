@@ -70,6 +70,7 @@ const DICT = {
     "Berichte & Dokumente": "Reports & Documents",
     "Machbarkeit": "Feasibility",
     "Komplex-Designer": "Complex Designer",
+    "Pläne": "Plans",
     // 88-06: menu title of the page "Werkplanung & Baustelle" (nav titles live here, navigation.test.js).
     // NAV-PLAN 2026-10-13: the page is split into "Werkplanung" (LP 5) and "Baustelle" (LP 8).
     "Werkplanung": "Detailed design",
@@ -130,6 +131,7 @@ const DICT = {
     "Datei konnte nicht gelesen werden": "The file could not be read",
     "Gebäude": "Buildings",
     "Offene Tickets": "Open tickets",
+    "HOAI-Fortschritt": "HOAI progress",
     "LV-Positionen": "BoQ items",
     "Kostenanschlag (€)": "Cost estimate (€)",
     "Ausschreibungen": "Tenders",

@@ -11,7 +11,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useProject } from "@core/lib/ProjectContext";
 import { createPageUrl } from "@core/utils";
-import { normalisiereProjekte } from "@core/lib/labels";
+import { ENERGY_TARGET_LABELS, normalisiereProjekte } from "@core/lib/labels";
 import { useI18n } from "@core/lib/i18n";
 import { useBestaetigung } from "@core/lib/useBestaetigung";
 import { BUERO_CLOUD_FREIGABE, DATENQUELLE } from "@core/lib/umgebung";
@@ -62,7 +62,7 @@ export default function Projects() {
     status: "all",
     climate_zone: "all",
     hoai_phase: "all",
-    standards: "all"
+    energy_target: "all" // third select of ProjectFilters; without a start value it showed an empty label
   });
   // 72-01 A-6 (Befund N-06): nach dem Anlegen MUSS das neue Projekt aktiv
   // werden — sonst arbeitet der Nutzer unbemerkt im alten weiter.
@@ -118,6 +118,14 @@ export default function Projects() {
     // Climate zone filter  
     if (filters.climate_zone !== "all") {
       filtered = filtered.filter(project => project.climate_zone === filters.climate_zone);
+    }
+
+    // Energy standard filter — older records hold the label ("KfW-55", "Effizienzhaus Denkmal") instead of the key ("kfw_55",
+    // "eh_denkmal"): a record matches by key or by label, both compared without separators. A project without a standard matches none.
+    if (filters.energy_target !== "all") {
+      const kern = (/** @type {any} */ v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9äöüß]/g, "");
+      const schluessel = kern(filters.energy_target), name = kern(ENERGY_TARGET_LABELS[filters.energy_target]);
+      filtered = filtered.filter(project => { const w = kern(project.energy_target); return w !== "" && (w === schluessel || w === name); });
     }
 
     // HOAI phase filter
@@ -274,8 +282,9 @@ export default function Projects() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="flex flex-col lg:flex-row gap-4"
+          className="flex flex-col xl:flex-row gap-4"
         >
+          {/* side by side only from xl on: at 1024 px the three selects (about 690 px) left the search field some 35 px */}
           <div className="relative flex-1">
             <Search aria-hidden="true" className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
             <Input

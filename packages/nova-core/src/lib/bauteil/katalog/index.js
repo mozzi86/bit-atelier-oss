@@ -17,7 +17,12 @@
 // Units: the catalogue states thicknesses in METRES (dicke_m); katalogAufbau() converts to the MILLIMETRES of `skins` (the format of the
 // project build-ups `aufbauten_layer`, aufbauten.js).
 //
-// In:  katalog.json (lazy). Out: ladeKatalog(), setzeKatalog(), katalogGeladen(), katalogTypen(), katalogTyp(), katalogAufbau(),
+// Office library (12.12.2026): types the harness stored for every project come from GET /api/bauteilkatalog/buero (server/
+// bauteilBueroRouter.js, the harness's app form with names and type GUID). ladeKatalog() fetches them after the base stock in a browser
+// and ergaenzeBueroTypen() adds them with herkunft "buero"; they never cover a base stock key (as in the harness, elmonkey
+// Katalog.aufnehmen). Without the server (tests, client build) the base stock alone stays — no error.
+//
+// In:  katalog.json (lazy). Out: ladeKatalog(), setzeKatalog(), ergaenzeBueroTypen(), katalogHerkunft(), katalogGeladen(), katalogTypen(), katalogTyp(), katalogAufbau(),
 //      katalogTypGuid(), katalogBaustoff(), katalogMaterial(), katalogMaterialien(), constants KATALOG_PRAEFIX, KATALOG_GRUPPE.
 //      No imports of other app modules (materialien.js imports THIS module, so the dependency points one way).
 
@@ -145,11 +150,52 @@ export function ladeKatalog() {
   if (!laden) {
     fehlgeschlagen = false;
     laden = import("./katalog.json").then(
-      (m) => { setzeKatalog(/** @type {any} */ (m).default ?? m); return true; },
+      async (m) => { setzeKatalog(/** @type {any} */ (m).default ?? m); await bueroTypenHolen(); return true; },
       (e) => { console.error("Bauteilkatalog konnte nicht geladen werden:", e); laden = null; fehlgeschlagen = true; return false; },
     );
   }
   return laden;
+}
+
+/** Fetches the office types in a browser (relative /api path, same origin as the app) and adds them; logs and keeps the base stock
+ *  alone when the server has no such route or answers with an error. */
+async function bueroTypenHolen() {
+  if (typeof window === "undefined" || typeof fetch !== "function") return;
+  try {
+    const r = await fetch("/api/bauteilkatalog/buero");
+    if (!r.ok) { console.warn(`Bürobibliothek nicht geladen (HTTP ${r.status})`); return; }
+    const d = await r.json();
+    ergaenzeBueroTypen(Array.isArray(d?.typen) ? d.typen : []);
+  } catch (e) {
+    console.warn("Bürobibliothek nicht geladen:", e);
+  }
+}
+
+/**
+ * Adds the office library's types to the loaded catalogue (tests may call it directly). A type whose key exists in the base stock is
+ * skipped — the base stock is never covered; a key already added from the office is replaced (a second call with a fresher list).
+ * @param {KatalogTyp[]} typen the office types in the app form (bauteilkatalog/app-katalog.json of the harness)
+ * @returns {number} how many types were added
+ */
+export function ergaenzeBueroTypen(typen) {
+  if (!daten || !Array.isArray(typen)) return 0;
+  const grund = new Set(daten.typen.filter((t) => katalogHerkunft(t) === "grundbestand").map((t) => t.schluessel));
+  const neu = typen.filter((t) => t && typeof t.schluessel === "string" && !grund.has(t.schluessel)).map((t) => ({ ...t, herkunft: "buero" }));
+  const bleiben = daten.typen.filter((t) => katalogHerkunft(t) !== "buero");
+  const alle = [...bleiben, ...neu].sort((a, b) => a.schluessel.localeCompare(b.schluessel) || (Number(a.version) || 1) - (Number(b.version) || 1));
+  const zuvor = laden;
+  setzeKatalog({ ...daten, typen: alle });
+  laden = zuvor;
+  return neu.length;
+}
+
+/**
+ * Where a type comes from: the base stock export or the office library.
+ * @param {KatalogTyp|null|undefined} t
+ * @returns {"grundbestand"|"buero"}
+ */
+export function katalogHerkunft(t) {
+  return /** @type {any} */ (t)?.herkunft === "buero" ? "buero" : "grundbestand";
 }
 
 /** @returns {boolean} true when the catalogue data is loaded (lookups answer) */

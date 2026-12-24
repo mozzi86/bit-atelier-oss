@@ -93,8 +93,8 @@ if (!fs.existsSync(path.join(DIST, '_redirects'))) {
 const messung = messeBuild(DIST, '/');
 // The size report and Vite's chunk manifest stay OUT of dist/: Cloudflare
 // publishes dist/ as is, and .vite/manifest.json maps every chunk to its source
-// path (phase 78 hotfix — it was publicly reachable). The manifest is only
-// needed by build-sw.mjs, which the cloud build does not run.
+// path (phase 78 hotfix — it was publicly reachable). Since 22.12.2026 the build
+// itself keeps the manifest beside dist/ (vite-schlank.mjs); this stays as a guard.
 const BERICHT = path.join(WURZEL, 'build-cloud-groessen.md');
 fs.writeFileSync(BERICHT, berichtMarkdown(messung, 'Cloud-Build — app.bit-atelier.de'), 'utf8');
 fs.rmSync(path.join(DIST, '.vite'), { recursive: true, force: true });

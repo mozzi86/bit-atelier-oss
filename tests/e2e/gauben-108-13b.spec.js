@@ -10,6 +10,7 @@
 import { test, expect } from "@playwright/test";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { EFH_PROJEKT, EFH_SOLL, efhZuruecksetzen } from "./fixtures/efh108.js";
+import { geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const MIT_KNIESTOCK = { geschosse: EFH_SOLL.geschosse.map((g) => (g.level === 1 ? { ...g, kniestock_m: 1 } : g)) };
 
@@ -48,7 +49,7 @@ test.describe("2.3 Gauben bündig, bodentief, Grundriss, Schnitt", () => {
 
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
     // the DG is the top storey: the dormer is drawn there dashed; the knee-wall window is a hull opening symbol of the DG
-    await page.getByTestId("bim-geschoss").selectOption("1");
+    await geschossWaehlen(page, 1); // 115-09: storey strip
     await expect(page.locator("[data-gaube]")).toHaveCount(1, { timeout: 15000 });
     await expect(page.locator('[data-gaube-front="buendig"]')).toHaveAttribute("stroke-dasharray", "3 2");
     await page.screenshot({ path: testInfo.outputPath("gaube-grundriss.png") });

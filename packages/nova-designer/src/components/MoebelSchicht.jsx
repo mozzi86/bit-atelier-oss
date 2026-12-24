@@ -127,6 +127,7 @@ export function TuerSymbol({ item, X, Z, SCALE, px = null, sel = false }) {
  * @param {(key:string, id:string, xM:number, yM:number)=>void} [p.onMove] drag — RAW metres, the host snaps/blocks
  * @param {(key:string, id:string)=>void} [p.onRotate] double-click — the host rotates +90°
  * @param {Set<string>|null} [p.kollisionIds] ids of overlapping items (red overlay)
+ * @param {Set<string>|null} [p.hervorIds] ids of the pieces of the warning row the user clicked (blue frame, Musterhaus review item 8)
  * @param {((item:object)=>Array<{x:number,y:number,w:number,h:number,seite?:string,tiefe?:number}>)|null} [p.bewegungFuer]
  *   movement areas per item (default: the ASR band bewegungsflaecheRect as a 0/1-element list)
  * @param {string} [p.prefix] testid prefix ("mp" interior fit-out, "fk" focus)
@@ -139,7 +140,7 @@ export function TuerSymbol({ item, X, Z, SCALE, px = null, sel = false }) {
 export default function MoebelSchicht({
   X, Z, SCALE, rawMeters, bounds, px = null, zonen, keyFuer, itemsFuer,
   aktivKey = null, onAktivChange, sel = null, onSelect, onMove, onRotate,
-  kollisionIds = null, bewegungFuer = null, prefix = "mp", overlayTestid = null,
+  kollisionIds = null, hervorIds = null, bewegungFuer = null, prefix = "mp", overlayTestid = null,
 }) {
   // Drag exactly like Phase 43 (MoeblierungsPlan :105-126): rawMeters into a
   // ref EVERY render (SCALE/bbox are dynamic — never cache), grip offset so the
@@ -245,6 +246,7 @@ export default function MoebelSchicht({
           const c = KAT_FARBE[typ.kategorie] || KAT_FARBE.furn;
           const istSel = sel?.id === item.id && sel?.key === key;
           const koll = !!kollisionIds?.has?.(item.id);
+          const hervor = !!hervorIds?.has?.(item.id);
           const ausdehnung = itemAusdehnung(item);
           return (
             <g
@@ -259,6 +261,7 @@ export default function MoebelSchicht({
               data-breite-m={ausdehnung.w}
               data-tiefe-m={ausdehnung.h}
               data-kollision={koll ? "1" : undefined}
+              data-hervor={hervor ? "1" : undefined}
               style={{ cursor: "grab" }}
               onPointerDown={onItemDown(key, item)}
               onClick={(e) => e.stopPropagation()}
@@ -274,6 +277,10 @@ export default function MoebelSchicht({
                   {koll && (
                     <rect x={X(r.x)} y={Z(r.y)} width={r.w * SCALE} height={r.h * SCALE}
                       fill="rgba(229,72,77,0.18)" stroke="#e5484d" strokeWidth={strichKollision} strokeDasharray="3 2" rx="1" pointerEvents="none" />
+                  )}
+                  {hervor && (
+                    <rect x={X(r.x) - strichSel * 2} y={Z(r.y) - strichSel * 2} width={r.w * SCALE + strichSel * 4} height={r.h * SCALE + strichSel * 4}
+                      fill="none" stroke="#0f62fe" strokeWidth={strichSel} rx="2" pointerEvents="none" data-hervor-rahmen="" />
                   )}
                   {/* 115-11: plan symbol of the type (bed, sofa, washbasin …) over the body; a type with an own symbol
                       shows its name as tooltip only, the plan stays readable */}

@@ -1,3 +1,4 @@
+import { bueroZeile } from "@core/lib/bueroProfil.js";
 // DXF export of the plans (plan 104-06): site plan (Lageplan) and floor plan (Grundriss) as
 // DXF R12 through the own writer @core/lib/plan/dxfR12.js. This module only translates the
 // app's data into layers + elements in METRES; the file format lives in the writer.
@@ -19,6 +20,9 @@
 // ("Wände aus Bändern abgeleitet, Solid nicht verfügbar") plus a comment line. Without them the output is unchanged.
 // 115-04: a floor plan with a sheet orientation (planGrafik `blattDrehung` ≠ 0) arrives already turned; its north arrow lands on the
 // additive layer A_NORDPFEIL and a comment line says that the coordinates are sheet coordinates (turned about the model origin).
+// 23.12.2026 (package "Alle Formate", planPaket.js): sheets of the plan set carry level marks, dimension chains, apartment colours,
+// a legend and collision marks — they get their own additive layers; `blattName` names a section in the comment and
+// `nurBauteilFuellung` keeps coloured and white faces from becoming grey SOLIDs. The single floor plan DXF is unchanged by all three.
 // In:  complexData (site plan) or planGrafik() output (floor plan), scale, project name, model state.
 // Out: {ebenen, elemente, linientypen, kommentar} for dxfR12(); dxfDatei() → text + bytes.
 // Pure module: no DOM, no React, node-testable.
@@ -67,7 +71,7 @@ export const LAGEPLAN_EBENEN = Object.freeze({
 
 /** Layer of each planGrafik `ebene` value of the floor plan. Unknown / missing → A_PLAN. */
 const GRUNDRISS_EBENE = /** @type {Readonly<Record<string, string>>} */ (Object.freeze({
-  wand: "A_WAND", stuetze: "A_STUETZE", decke: "A_DECKE", dach: "A_DACH", schraffur: "A_SCHRAFFUR", raum_text: "A_RAUM_TEXT",
+  wand: "A_WAND", wand_umriss: "A_WAND", stuetze: "A_STUETZE", decke: "A_DECKE", dach: "A_DACH", schraffur: "A_SCHRAFFUR", raum_text: "A_RAUM_TEXT",
   ki_vermerk: "A_KI_VERMERK", oeffnung: "A_OEFFNUNG",
   treppe: "A_TREPPE", gaube: "A_GAUBE", // 108-06 / 108-13: stair symbol, dormer outline (additive layers)
   gaube_first: "A_GAUBE_FIRST", gaube_kehle: "A_GAUBE_KEHLE", // 108-13d: ridge and valleys of a cross gable (dashed, above the cut)
@@ -84,9 +88,17 @@ const GRUNDRISS_EBENE = /** @type {Readonly<Record<string, string>>} */ (Object.
   abbruch: "A_ABBRUCH",
   // 108-10: terrain lines of a section — existing ground (dashed) and new ground, with the earthworks marks between them
   gelaende_bestand: "A_GELAENDE_BESTAND", gelaende_neu: "A_GELAENDE_NEU", erdbau_abtrag: "A_ERDBAU_ABTRAG", erdbau_auftrag: "A_ERDBAU_AUFTRAG",
+  // 23.12.2026: only sheets of the plan set and sections carry these (package "Alle Formate")
+  kote: "A_KOTE", bemassung: "A_BEMASSUNG", wohnung: "A_WOHNUNG", legende: "A_LEGENDE", kollision: "A_KOLLISION",
 }));
+/** Elements whose fill is cut material (poché) — with `nurBauteilFuellung` only these become a SOLID, and never a white face. */
+const BAUTEIL_FUELLUNG = new Set(["wand", "stuetze", "decke", "dach", "kamin", "vordach", "treppe"]);
+/** White in the notations the plan graphics use. @param {any} f @returns {boolean} */
+const istWeiss = (f) => /^(#fff|#ffffff|white)$/i.test(String(f).trim());
 /** Line types of the floor plan layers (the screen shows slabs dashed, roofs dash-dot; 106-11: AI marks dashed). */
 const GRUNDRISS_LINIENTYP = /** @type {Readonly<Record<string, string>>} */ (Object.freeze({ A_DECKE: "STRICH", A_DACH: "STRICHPUNKT", A_KI_VERMERK: "STRICH", A_GAUBE: "STRICH", A_GAUBE_FIRST: "STRICH", A_GAUBE_KEHLE: "STRICH", A_GELAENDE_BESTAND: "STRICH", A_LICHTE_HOEHE: "STRICH", A_BEWEGUNGSFLAECHE: "STRICH", A_SCHNITTLINIE: "STRICHPUNKT" }));
+/** Layers whose dashes belong to the floor plan only (slab and roof lie ABOVE its cut plane); in a section they are cut or seen, so solid. */
+const NUR_IM_GRUNDRISS_GESTRICHELT = new Set(["A_DECKE", "A_DACH", "A_GAUBE"]);
 /** 106-11: layer of the visible model state line under the drawing. */
 const PLANKOPF_EBENE = "A_PLANKOPF";
 
@@ -188,14 +200,19 @@ export function lageplanDxfDaten(complexData, { massstab = 500, projekt = "", t 
  * 115-04: a turned sheet (`grafik.blattDrehung`, degrees counter-clockwise as seen) is written as it is drawn; one more comment line
  * names the rotation, because the coordinates are then no model coordinates. Without it the output is unchanged.
  * @param {{elemente: any[], bbox: any, markiert?: string[], blattDrehung?: number}} grafik output of planGrafik(), metres (x, z down)
- * @param {{massstab?: number, geschoss?: string, projekt?: string, modellstand?: import("@core/lib/zeigen/planStand.js").ModellStand|null, ableitungsVermerk?: string|null, planart?: import("@core/lib/plan/planart.js").PlanartKopf|null}} [opt]
+ * @param {{massstab?: number, geschoss?: string, projekt?: string, modellstand?: import("@core/lib/zeigen/planStand.js").ModellStand|null, ableitungsVermerk?: string|null, planart?: import("@core/lib/plan/planart.js").PlanartKopf|null, blattName?: string, nurBauteilFuellung?: boolean, schnitt?: boolean}} [opt]
  *   scale denominator (default 1:100), storey name, project name, model state; ableitungsVermerk (107-12): note of a fallback to the
  *   bands, written under the drawing (A_PLANKOPF) and as a comment line, null = none; planart (115-10, D-115-42): title-block
  *   content of the plan type (planart.js planartKopf) — title, note, the fields and the signature / stamp labels as text lines on
- *   A_PLANKOPF under the drawing plus a comment line; null/absent = output as before
+ *   A_PLANKOPF under the drawing plus a comment line; null/absent = output as before; blattName = sheet name for the first comment
+ *   line (e.g. "Schnitt A-A") instead of "Grundriss <geschoss>"; nurBauteilFuellung = SOLID only for cut building elements, never for
+ *   white cover faces or apartment colours (default false = every fill as before); schnitt = the graphic is a section: cut slabs and
+ *   roofs are solid lines instead of the dashes they have in a floor plan (default false)
  * @returns {DxfDaten & {leer: boolean, vermerk: boolean}}  vermerk: the drawing carries the visible note.
  */
-export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", projekt = "", modellstand, ableitungsVermerk = null, planart = null } = {}) {
+export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", projekt = "", modellstand, ableitungsVermerk = null, planart = null, blattName = "", nurBauteilFuellung = false, schnitt = false } = {}) {
+  const ebenenTyp = (/** @type {string} */ eb) => (schnitt && NUR_IM_GRUNDRISS_GESTRICHELT.has(eb) ? undefined : GRUNDRISS_LINIENTYP[eb]);
+  const gefuellt = (/** @type {any} */ e) => !!e.fill && e.ebene !== "oeffnung" && (!nurBauteilFuellung || (BAUTEIL_FUELLUNG.has(e.ebene) && !istWeiss(e.fill)));
   const p = (/** @type {{x: number, z: number}} */ q) => ({ x: Number(q.x), y: -Number(q.z) });
   /** @type {DxfElement[]} */
   const el = [];
@@ -209,11 +226,17 @@ export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", proje
       merke(eb, e.breite_mm);
       const pts = e.pts.map(p);
       // A dashed element on a continuous layer (status "Abbruch" etc.) keeps its dashes.
-      const linientyp = e.dash && !GRUNDRISS_LINIENTYP[eb] ? "STRICH" : undefined;
+      const linientyp = e.dash && !ebenenTyp(eb) ? "STRICH" : undefined;
+      // Musterhaus review 15.12.2026: a fill piece of a wall run has no stroke — no line in the DXF, only its poché (a convex piece of more
+      // than four corners as a fan of 3/4-corner faces, the DXF solid takes four at most)
+      if (!e.stroke && !e.offen) {
+        if (gefuellt(e) && pts.length >= 3) { for (let i = 1; i < pts.length - 1; i += 2) el.push({ art: "flaeche", ebene: POCHE_EBENE, punkte: pts.slice(i, i + 3).length === 3 ? [pts[0], ...pts.slice(i, i + 3)] : [pts[0], ...pts.slice(i, i + 2)] }); poche = true; }
+        continue;
+      }
       if (e.offen && pts.length === 2) el.push({ art: "linie", ebene: eb, a: pts[0], b: pts[1], linientyp });
       else el.push({ art: "polylinie", ebene: eb, punkte: pts, geschlossen: !e.offen, linientyp });
       // 107-12: an opening's white fill only cuts the poché in the PDF — in the DXF the opening is its outline on A_OEFFNUNG
-      if (e.fill && e.ebene !== "oeffnung" && !e.offen && pts.length >= 3 && pts.length <= 4) { el.push({ art: "flaeche", ebene: POCHE_EBENE, punkte: pts }); poche = true; }
+      if (gefuellt(e) && !e.offen && pts.length >= 3 && pts.length <= 4) { el.push({ art: "flaeche", ebene: POCHE_EBENE, punkte: pts }); poche = true; }
     } else if (e?.art === "text" && e.text) {
       merke(eb, 0.25);
       el.push({ art: "text", ebene: eb, x: Number(e.x), y: -Number(e.z), hoehe: ((Number(e.groesse_mm) || TEXT_MM) * massstab) / 1000, text: String(e.text),
@@ -247,6 +270,12 @@ export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", proje
     merke(PLANKOPF_EBENE, 0.25);
   }
   // 115-10: plan type under the drawing, below the state and fallback lines (16 mm on paper and down, 1.6 × text height apart)
+  if (bueroZeile && b && el.length) {
+    const k = massstab / 1000;
+    el.push({art:"text", ebene:PLANKOPF_EBENE, x:Number(b.x0), y:-Number(b.z1)-(16 + (planart ? 14 : 0)*1.6*TEXT_MM)*k,
+      hoehe:TEXT_MM*k, ausrichtung:"links",text:"BIT-Atelier · "+bueroZeile});
+    merke(PLANKOPF_EBENE, 0.25);
+  }
   if (planart && b && el.length) {
     const k = massstab / 1000;
     const zeilen = [
@@ -261,10 +290,10 @@ export function grundrissDxfDaten(grafik, { massstab = 100, geschoss = "", proje
     merke(PLANKOPF_EBENE, 0.25);
   }
   /** @type {DxfEbene[]} */
-  const ebenen = [...breite.entries()].map(([name, b]) => ({ name, farbe: stiftFarbe(b), linientyp: GRUNDRISS_LINIENTYP[name] }));
+  const ebenen = [...breite.entries()].map(([name, b]) => ({ name, farbe: stiftFarbe(b), linientyp: ebenenTyp(name) }));
   if (poche) ebenen.push({ name: POCHE_EBENE, farbe: 8 });
   const kommentar = [
-    `BIT-Atelier Grundriss${geschoss ? ` ${geschoss}` : ""}${projekt ? ` - ${projekt}` : ""}`,
+    `BIT-Atelier ${blattName ? ascii(blattName) : `Grundriss${geschoss ? ` ${geschoss}` : ""}`}${projekt ? ` - ${projekt}` : ""}`,
     `Einheit Meter ($INSUNITS 6), Ursprung = Modellursprung, y = -z des Modells; Vorgabe-Massstab 1:${massstab}`,
     "Linienstaerken als Stiftfarben (ACI) je Ebene, Poche als SOLID auf A_WAND_POCHE",
     ascii(`Modellstand: ${modellstandText(modellstand ?? null)}`),

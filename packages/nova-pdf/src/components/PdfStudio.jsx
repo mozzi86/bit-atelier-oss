@@ -26,12 +26,16 @@ import {
 import { fileToDataUrl, fmtBytes } from "@core/lib/pdf";
 import { inhaltAblegen, inhaltLaden, blobIdNeu } from "@core/lib/speicherOrt";
 import { fmtDate } from "@core/lib/projectModel";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+// Lazy dictionary part (i18nTeile/index.js, sanctioned exception): the texts of 104-09 are shown only by this module.
+import { EN as EN_PDF_ANHANG_104 } from "@core/lib/i18nTeile/pdf-anhang-104.js";
 import { enthaeltStudioMarke, istFestgeschrieben, pdfStandVergleich } from "../lib/studioStand.js";
 import {
   AUTOSAVE_MS, browserSpeicher, dokumentHash, journalAufraeumen, journalBauen, journalLaden,
   journalSpeichern, wiederherstellungsPlan,
 } from "../lib/wiederherstellung.js";
+
+englischErgaenzen(EN_PDF_ANHANG_104);
 
 /**
  * Releases a pdf.js document. Since pdfjs-dist 6 PDFDocumentProxy has no destroy(); the loading

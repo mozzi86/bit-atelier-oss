@@ -50,7 +50,7 @@ import { wandGeometrie } from "./referenz.js";
 import { wandHoehe, unterkante } from "./hoehen.js";
 import { lochImWand } from "./oeffnungen.js";
 import { verschneidungsgruppe, STANDARD_VERSCHNEIDUNGSGRUPPE } from "./steckbrief.js";
-import { flaeche, flaecheSigniert, inKonvex, ohneKonvex } from "../formGeometrie.js";
+import { flaeche, inKonvex, ohneKonvex } from "../formGeometrie.js";
 import { vereinigePolygone } from "../polygonVereinigung.js";
 
 /**
@@ -58,8 +58,8 @@ import { vereinigePolygone } from "../polygonVereinigung.js";
  * an end the user snapped onto another wall lies far closer. Way to a proven value: misses on real plans.
  */
 export const FANG_TOLERANZ_M = 0.4;
-/** |sin| of the angle below which two walls count as collinear (no joint). [ASSUMED] 0.1 ≈ 5.7°, the value of eckfueller(). */
-export const PARALLEL_SIN = 0.1;
+import { halbebenenVon, PARALLEL_SIN } from "./wandEbenen.js";
+export { halbebenenVon, PARALLEL_SIN };
 /** |sin| below which a joint is reported as acute. [ASSUMED] 0.5 = 30°: below it the mitre of a layer grows past twice its thickness. */
 export const SPITZ_SIN = 0.5;
 /** Overhang of an opening footprint beyond each wall face in m — the same 2 cm as the CSG opening body (csg/koerper.js). */
@@ -119,27 +119,6 @@ const VERLAENGERUNG_MAX_M = 10;
 const punkt = (a, b) => a.x * b.x + a.z * b.z;
 /** @param {P} a @param {P} b @returns {number} */
 const abstand = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-
-/**
- * Half-planes of a convex polygon (any orientation): the inside is n·p ≤ c for every edge.
- * @param {P[]} poly convex polygon in m
- * @returns {Halbebene[]}
- */
-export function halbebenenVon(poly) {
-  const s = flaecheSigniert(poly) >= 0 ? 1 : -1;
-  /** @type {Halbebene[]} */
-  const out = [];
-  for (let i = 0; i < poly.length; i += 1) {
-    const p = poly[i], q = poly[(i + 1) % poly.length];
-    const ex = q.x - p.x, ez = q.z - p.z;
-    const l = Math.hypot(ex, ez);
-    if (l < 1e-12) continue;
-    // positive shoelace sum in x/z: the inside lies left of an edge, (−ez, ex); outward normal (ez, −ex)
-    const nx = (s * ez) / l, nz = (-s * ex) / l;
-    out.push({ nx, nz, c: nx * p.x + nz * p.z });
-  }
-  return out;
-}
 
 /**
  * Area of the common part of two convex polygons in m².

@@ -3,7 +3,7 @@
 // section and quantities read the same slab polygon from createBuildingModel.
 //
 // Rules:
-//  - inset = the slab-edge shell of the build-up (`deckenrand_m`, user 23.11.2026, BV03: monolithic masonry has no insulation layer —
+//  - inset = the slab-edge shell of the build-up (`deckenrand_m`, user 23.11.2026, Musterhaus: monolithic masonry has no insulation layer —
 //    the slab ends behind a Deckenrandschale with an insulation strip) when the build-up states one; else the sum of its insulation
 //    layers (layer name / schicht / material matching "Dämm" or "insul", but not a filled brick: "dämmgefüllt", "Dämmfüllung");
 //    without a build-up or without either there is no inset (the slab reaches the outer face, as before 08.11.2026 — goldens unchanged).

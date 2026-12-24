@@ -27,10 +27,28 @@ test("97-02a Steckbrief am gezeichneten Bauteil", async ({ page, request }) => {
 
     await page.goto(`/ComplexDesigner?projekt=${encodeURIComponent(NAME)}&tab=bim`);
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click({ timeout: 60000 });
-    await page.locator('[data-wand="1"]').first().click({ timeout: 30000, force: true });
+    const wall = page.locator('[data-wand-treffer="1"]').first();
+    await expect(wall).toBeVisible({ timeout: 30000 });
+    await wall.hover();
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -150);
+    await expect.poll(() => wall.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(12);
+    await wall.click();
 
     const sb = page.getByTestId("steckbrief");
     await expect(sb).toBeVisible({ timeout: 15000 });
+    const mappe = page.getByRole("button", { name: "Mappe ein-/ausblenden" });
+    await mappe.click();
+    const titel = page.getByText("Mappe · ein Modell", { exact: true });
+    await expect(titel).toBeVisible();
+    await expect.poll(async () => {
+      const panel = await page.getByTestId("bauteil-attribute").boundingBox();
+      const heading = await titel.boundingBox();
+      return panel && heading && panel.y + panel.height <= heading.y + 1;
+    }).toBe(true);
+    await mappe.click();
+    for (const name of [/^Sichtbarkeit /, /^Sperre /]) {
+      await page.getByRole("button", { name }).first().click({ trial: true, timeout: 5000 });
+    }
     await expect(page.getByTestId("sb-ifc")).toHaveText("IfcWall · STANDARD");
     await expect(page.getByTestId("sb-typ")).toHaveValue("wand-aussen");
     await expect(page.getByTestId("sb-kg")).toHaveValue("331");
@@ -38,7 +56,7 @@ test("97-02a Steckbrief am gezeichneten Bauteil", async ({ page, request }) => {
     await expect(page.getByTestId("sb-menge")).toHaveText("24 m²");
     await expect(page.getByTestId("sb-hinweise")).toContainText("abgeleitet");
     // Optional proof image of the inspector (set STECKBRIEF_BILD to a path).
-    if (process.env.STECKBRIEF_BILD) await sb.locator("xpath=ancestor::div[contains(@class,'absolute')][1]").screenshot({ path: process.env.STECKBRIEF_BILD });
+    if (process.env.STECKBRIEF_BILD) await page.getByTestId("bauteil-attribute").screenshot({ path: process.env.STECKBRIEF_BILD });
 
     // Decisions are stored on the element; the derived marker for the type disappears once set.
     await page.getByTestId("sb-gewerk").selectOption("039");

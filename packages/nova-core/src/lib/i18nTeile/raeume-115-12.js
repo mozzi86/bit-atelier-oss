@@ -54,5 +54,8 @@ export const EN = {
   "Nicht alle Möbel liegen in {{raum}}, dem Raum, dem sie bisher zugeordnet waren.": "Not all of the furniture lies in {{raum}}, the room it was assigned to so far.",
   "Sie liegen in {{raeume}}.": "It lies in {{raeume}}.",
   "Möbel liegen hier": "furniture lies here",
-  "{{n}} Möbel endgültig entfernen? Das lässt sich nicht rückgängig machen.": "Remove {{n}} pieces of furniture for good? This cannot be undone.",
+  "{{n}} Möbel entfernen? Strg+Z holt sie zurück.": "Remove {{n}} pieces of furniture? Ctrl+Z brings them back.",
+  // Musterhaus review 15.12.2026, item 9: own size of a placed piece (interior plan inspector)
+  "Katalogmaß": "Catalogue size",
+  "Ungültiges Maß gespeichert – das Katalogmaß wird verwendet.": "Invalid size stored – the catalogue size is used.",
 };

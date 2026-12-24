@@ -2,7 +2,7 @@
 // test house "Review EFH 108" (fixtures/efh108.js: 11.40 × 10.20 m, KG/EG/DG, gable roof 45°, one own entrance door in the hull):
 //  - 9c: the section starts as B-B (across the ridge), shows the cut roof plate (data-dachschnitt) and the marks Traufe +5,50 /
 //    First +10,60 instead of "OK Dach"; A-A shows the plate along the ridge; the PDF of B-B is named "Schnitt_B-B";
-//  - 9a: at 1400 × 900 no control of the studio header leaves the card; at 1400 × 1200 the floor plan is higher than the old 460 px
+//  - 9a: at 1400 × 900 no control of the studio header leaves the card; at 1400 × 1200 the floor plan and 1400 × 1500 the floor plan grows beyond 460 px
 //    and ends inside the visible work area;
 //  - 4: the automatic entrance is off (an own ground-floor door, `enabled` not stored) and no hint is shown;
 //  - 9b: with every external request blocked the map shows "Karte offline".
@@ -72,23 +72,22 @@ test.describe("108-01 Kleine Befunde am EFH mit Satteldach", () => {
     expect(ausserhalb, ausserhalb.join("\n")).toEqual([]);
     await page.screenshot({ path: path.join(ORDNER, "kopfzeile-1400.png") });
 
-    // ---- 9a: the floor plan fills the free height of the work area (measured below the studio header, never below the old 520 px).
-    // At 900 px the designer leaves only about 360 px below header and footer bar, so the old minimum applies there; at 1200 px the
-    // plan grows beyond the old 460 px SVG and still ends inside the visible work area.
+    // Both intermediate and tall windows must fit the enlarged drawing.
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
     const planSvg = page.locator("[data-bim-plan2d] svg").first();
     await expect(planSvg).toBeVisible({ timeout: 30000 });
-    await page.setViewportSize({ width: 1400, height: 1200 });
-    await expect.poll(async () => planSvg.evaluate((el) => el.getBoundingClientRect().height), { timeout: 15000, message: "Plan-SVG höher als die alten 460 px" }).toBeGreaterThan(460);
-    const lage = await page.evaluate(() => {
-      const plan = /** @type {HTMLElement} */ (document.querySelector("[data-bim-plan2d]"));
-      let p = plan.parentElement;
-      while (p && p !== document.body && !["auto", "scroll"].includes(getComputedStyle(p).overflowY)) p = p.parentElement;
-      const unten = p && p !== document.body ? p.getBoundingClientRect().bottom : window.innerHeight;
-      return { plan: plan.getBoundingClientRect().bottom, sichtbar: unten };
-    });
-    expect(lage.plan, `Plan endet bei ${lage.plan} px, sichtbar bis ${lage.sichtbar} px`).toBeLessThanOrEqual(lage.sichtbar + 1);
-    await page.screenshot({ path: path.join(ORDNER, "grundriss-1400x1200.png") });
+    for (const height of [1200, 1500]) {
+      await page.setViewportSize({ width: 1400, height });
+      await expect.poll(() => planSvg.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(460);
+      await expect.poll(() => page.evaluate(() => {
+        const plan = /** @type {HTMLElement} */ (document.querySelector("[data-bim-plan2d]"));
+        let p = plan.parentElement;
+        while (p && p !== document.body && !["auto", "scroll"].includes(getComputedStyle(p).overflowY)) p = p.parentElement;
+        const unten = p && p !== document.body ? p.getBoundingClientRect().bottom : window.innerHeight;
+        return plan.getBoundingClientRect().bottom - unten;
+      })).toBeLessThanOrEqual(1);
+    }
+    await page.screenshot({ path: path.join(ORDNER, "grundriss-1400x1500.png") });
     await page.setViewportSize({ width: 1400, height: 900 });
 
     // ---- 9c: the section starts as B-B (across the ridge along the 11.40 m side) with the roof triangle ----

@@ -7,6 +7,7 @@
 import { test, expect } from "@playwright/test";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { EFH_PROJEKT, EFH_SOLL, efhZuruecksetzen } from "./fixtures/efh108.js";
+import { geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const MIT_KNIESTOCK = { geschosse: EFH_SOLL.geschosse.map((g) => (g.level === 1 ? { ...g, kniestock_m: 1 } : g)) };
 
@@ -48,7 +49,7 @@ test.describe("108-13d Zwerchgiebel im Inspektor und im Grundriss", () => {
     await page.screenshot({ path: testInfo.outputPath("zwerch-3d.png") });
 
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-    await page.getByTestId("bim-geschoss").selectOption("1");
+    await geschossWaehlen(page, 1); // 115-09: storey strip
     await expect(page.locator('[data-gaube-typ="zwerch"]')).toHaveCount(1, { timeout: 15000 });
     await expect(page.locator("[data-gaube-first]")).toHaveCount(1);
     await expect(page.locator("[data-gaube-kehle]")).toHaveCount(2);

@@ -33,6 +33,7 @@ import BauablaufKette from "../components/site/BauablaufKette";
 import PlannerGanttWerkzeuge from "../components/site/PlannerGanttWerkzeuge";
 import TelemetryPanel from "../components/site/TelemetryPanel";
 import AuditLogPanel from "../components/site/AuditLogPanel";
+import { projektLader } from "@/lib/projektLader";
 import FourDFiveD from "../components/site/FourDFiveD";
 import ARSiteView from "../components/site/ARSiteView";
 import { getTelemetryConfig } from "@/lib/telemetry";
@@ -154,9 +155,9 @@ export default function SiteControl() {
     bitApi.entities.Contact.list("name").then(setContacts);
   }, []);
 
-  const loadTasks = () =>
-    bitApi.entities.ScheduleTask.filter({ project_id: projectId }).then(setTasks);
-  useEffect(() => { loadTasks(); /* eslint-disable-next-line */ }, [projectId]);
+  const [tasksLaden] = useState(() => projektLader((id) => bitApi.entities.ScheduleTask.filter({ project_id: id }), setTasks, []));
+  const loadTasks = () => tasksLaden();
+  useEffect(() => { void tasksLaden(projectId ?? null); }, [projectId, tasksLaden]);
   useEffect(() => {
     if (!projectId) return;
     bitApi.entities.LVPosition.filter({ project_id: projectId }).then((r) => setPositionen(Array.isArray(r) ? r : [])).catch(() => setPositionen([]));
@@ -427,7 +428,7 @@ export default function SiteControl() {
           </TabsContent>
 
           <TabsContent value="fourd" className="mt-4">
-            <FourDFiveD tasks={tasks} projektName={project?.name || ""} />
+            <FourDFiveD tasks={tasks} projektName={project?.name || ""} projektId={project?.id || null} />
           </TabsContent>
 
           <TabsContent value="audit" className="mt-4">

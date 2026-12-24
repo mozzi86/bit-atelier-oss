@@ -12,6 +12,7 @@ import { Buffer } from "node:buffer";
 import { test, expect } from "./fixtures/base.js";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
+import { geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const NAME = "E2E Bauteilkern 10712";
 const GEOMETRIE = ["positionen", "indizes", "mesh", "geometrie", "dreiecke", "polygone", "ringe", "baender", "points", "punkte"];
@@ -192,7 +193,7 @@ test("107-12 Review: PDF am Schnitt-Ausschnitt bei anderem Geschoss und am Aussc
 
     // ---- (3) the state moves away: plan storey 1, a named combination ----
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-    await page.getByLabel("Geschoss wählen").selectOption("1");
+    await geschossWaehlen(page, 1); // 115-09: storey strip
     await kombination.selectOption("Alle zeigen");
     await expect(page.getByTestId("ausschnitt").filter({ hasText: "Schnitt A" })).not.toHaveAttribute("data-aktiv", "1");
 

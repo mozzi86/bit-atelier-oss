@@ -65,6 +65,9 @@ test("23 BIM-Editor: Kürzel-Popover, Werkzeug-Tasten, Shift-Mehrfachauswahl, At
       return { x: q.x, y: q.y };
     }, [x, z]);
     const klickPlan = async (/** @type {number} */ x, /** @type {number} */ z, /** @type {string[]} */ modifiers = []) => {
+      // The toolbar can scroll the drawing behind the footer. Centre the
+      // drawing before converting the model coordinates to screen pixels.
+      await flaeche.evaluate(el => el.scrollIntoView({ block: "center" }));
       const q = await bildschirm(x, z);
       await page.mouse.move(q.x, q.y);
       for (const m of modifiers) await page.keyboard.down(m);
@@ -74,12 +77,12 @@ test("23 BIM-Editor: Kürzel-Popover, Werkzeug-Tasten, Shift-Mehrfachauswahl, At
     };
     const werkzeug = (/** @type {string} */ t) => page.getByTestId(`bim-werkzeug-${t}`);
 
-    // ---- D: shortcut popover = the SHORTCUTS map (19 rows incl. F3, F-23-01), closes again ----
+    // ---- D: shortcut popover = the SHORTCUTS map (20 rows incl. F3, F-23-01, and Bild↑/Bild↓, 115-09), closes again ----
     await page.getByRole("button", { name: "Tastaturkürzel anzeigen" }).click();
     const popover = studio.locator("div.absolute").filter({ hasText: "Kürzel pausieren" });
     await expect(popover).toBeVisible();
     const tasten = await popover.locator("kbd").allTextContents();
-    expect(tasten).toHaveLength(19);
+    expect(tasten).toHaveLength(20);
     for (const k of ["V", "W", "S", "D", "F", "F3", "Strg+D", "Pfeiltasten", "Shift+Pfeil", "Shift+Klick", "Esc"]) expect(tasten, `Kürzel ${k}`).toContain(k);
     await popover.getByRole("button", { name: "Schließen" }).click();
     await expect(popover).toHaveCount(0);

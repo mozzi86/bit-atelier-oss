@@ -159,6 +159,8 @@ export const EN = {
     "VR could not start: the browser did not allow the session — please allow it in the device's browser",
   "VR konnte nicht starten: es läuft schon eine VR-Sitzung": "VR could not start: a VR session is already running",
   "VR konnte nicht starten": "VR could not start",
+  "AR konnte nicht starten: das Gerät bietet keine AR-Sitzung an": "AR could not start: the device offers no AR session",
+  "AR konnte nicht starten: der Browser hat Kamera und Sitzung nicht erlaubt — bitte im Browser des Geräts zulassen": "AR could not start: the browser did not allow camera and session — please allow them in the device's browser",
   "Strahl zeigt auf": "Ray points at",
   "Nichts ausgewählt — auf ein Bauteil zeigen und den Abzug drücken": "Nothing selected — point at an element and press the trigger",
   "Sprechen nicht verfügbar — der Sprech-Knopf fehlt in dieser Ansicht": "Speech not available — this view has no speech button",
@@ -295,4 +297,8 @@ export const EN = {
   "Konflikt offen — Modell nicht vollständig gespeichert": "conflict open — model not completely saved",
   "Blatt aus einem anderen Projekt — Modellstand nicht vergleichbar": "Sheet from another project — model state not comparable",
   "wird geprüft …": "checking …",
+  // 127-02: operating with hands only
+  "Zum Senden erneut antippen": "tap again to send",
+  "Zum Sprechen „Sprechen“ antippen": "Tap “Speak” to talk",
+  "Nichts ausgewählt — auf ein Bauteil zeigen und Daumen und Zeigefinger zusammenführen": "Nothing selected — point at an element and pinch thumb and index finger",
 };

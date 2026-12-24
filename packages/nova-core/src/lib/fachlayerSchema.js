@@ -29,6 +29,7 @@ export const LAYER_VERSION = {
   befunde_layer: 1,
   lieferung_layer: 2, // 66-15: optional `geschosse` per delivery
   pruefung_layer: 1,
+  betrieb_layer: 1, // Plan 2030 B2: { abnahme, gewaehrleistung_monate, typen{ "<IfcClass>|<type>": { hersteller, modell, gewaehrleistung_monate, wartung_monate, wartung } } } handover to operation (@ifc/lib/betriebUebergabe.js); ONE writer: BetriebUebergabeKarte
   bauaufnahme_layer: 1, // 73-09 (BauaufnahmePanel)
   brandschutz_vermerke_layer: 1, // 73-13 rest (BrandschutzPlanner, { abweichungen })
   barrierefreiheit_layer: 1, // 73-13 rest (BarrierefreiheitPlanner, { abweichungen })
@@ -42,6 +43,9 @@ export const LAYER_VERSION = {
   expose_layer: 1, // W-1118-28: { dach, kamin, aussentreppen[], umfeld{flaechen, bordsteine, hecken, mauern, baeume, straeucher, baumring, nachbarn}, blicke[] } — what the exposé picture needs beyond the building elements (designer lib/exposeSzene.js); m, model axes
   material_layer: 1, // 115-06 (W-1115-06): { dach?, sockel?, fenster_rahmen?, gaube_front?, gaube_wangen?, gaube_dach? } catalogue material keys of the building model's roles (bauteil/materialZuweisung.js); the facade stays the studio value huelle_erscheinung; a draft field of the studio
   gelaende_layer: 1, // W-1118-23: { punkte: [{ x, z, bestand_m?, neu_m? }] } terrain heights typed per building corner, model metres, m relative to ±0,00 (massing/gelaendeEcken.js); ONE writer: the BIM studio card "Gelände je Gebäudeecke"
+  baugrube_layer: 1, // Musterhaus 07.12.2026: { arbeitsraum_m, boeschung_grad, mutterboden_m, … } assumptions of the building pit (massing/baugrube.js BAUGRUBE_STANDARD; missing keys take the defaults); writers: the tab "Baugrube" (BaugrubePanel, useFachlayer) and MCP modell_feld_setzen
+  kollision_layer: 1, // PLAN-10X V8 13.12.2026: { status: { "<kanteId>|<gegen>|<gegenId>": { stand: "offen"|"erledigt"|"akzeptiert", notiz?, am } } } tick-off state of the clash check structure ↔ building services (@designer/lib/kollisionStatus.js); the findings are derived, never stored; ONE writer: the card "Kollisionen Tragwerk / TGA" (HVAC tab)
+  bauteilblatt_layer: 1, // 15.12.2026: { blaetter: [{id, art, titel, parameter, saetze, lv_id, notiz, quelle}], aktiv, format } component sheets (bauteil/bauteilZeichnung.js); writer: the tab "Bauteilzeichnungen" (useFachlayer)
 };
 
 /**

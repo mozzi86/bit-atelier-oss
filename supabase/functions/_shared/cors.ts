@@ -93,7 +93,7 @@ export function jsonAntwort(req: Request, body: unknown, status = 200): Response
  * @param {Request} req incoming request
  * @param {unknown} err thrown value
  * @param {string} kontext function/action name for the console log
- * @returns {Response} { error: "…" } with CORS headers
+ * @returns {Response} { error: "…" } plus the reason code `grund` when the error names one (like the local server), with CORS headers
  */
 export function fehlerAntwort(req: Request, err: unknown, kontext: string): Response {
   const status = typeof (err as { status?: number })?.status === "number"
@@ -102,5 +102,6 @@ export function fehlerAntwort(req: Request, err: unknown, kontext: string): Resp
   const message = (err as Error)?.message || "Interner Fehler";
   // Loud on the server (Edge Function logs), plain on the wire.
   console.error(`[${kontext}] ${status}:`, err);
-  return jsonAntwort(req, { error: message }, status);
+  const grund = (err as { grund?: unknown })?.grund;
+  return jsonAntwort(req, { error: message, ...(typeof grund === "string" && grund ? { grund } : {}) }, status);
 }

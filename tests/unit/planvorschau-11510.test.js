@@ -124,7 +124,12 @@ test("Planart je Plan: Schlüssel und Ablage im ansicht_layer (additiv, andere F
   assert.equal(planartAusLayer(null, "x"), null);
 });
 
-test("Vektor-PDF: Planart-Block vergrößert den Kopfbereich, Blatt bleibt DIN; ohne Planart byte-gleich", async () => {
+test("Vektor-PDF: Planart-Block vergrößert den Kopfbereich, Blatt bleibt DIN; ohne Planart byte-gleich", async (t) => {
+  // pdf-lib stamps the creation and modification date of a document with `new Date()` (one reading per document). Two documents made
+  // across a second boundary differ in these dates and, packed, by 1 to 3 bytes: the length comparison below went red about once in
+  // 200 runs (diagnosis 23.12.2026, reproduced on macOS and Windows). The clock stands still for this test, so the comparison can be
+  // the strict one — every byte, not only the length.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T12:00:00Z") });
   const bbox = { x0: 0, z0: 0, x1: 20, z1: 19 };
   assert.equal(blattLayout(bbox, 100).format, "A3");
   assert.equal(blattLayout(bbox, 100, planartHoehe_mm(planartKopf({ planart: "genehmigung" }))).format, "A2", "Stempelfeld braucht Höhe");
@@ -134,6 +139,7 @@ test("Vektor-PDF: Planart-Block vergrößert den Kopfbereich, Blatt bleibt DIN; 
   const b = await vektorPlanPdf(g, { ...kopf, planart: null });
   assert.deepEqual(Array.from(a.bytes.slice(0, 200)), Array.from(b.bytes.slice(0, 200)));
   assert.equal(a.bytes.length, b.bytes.length, "planart null = ohne Planart");
+  assert.deepEqual(a.bytes, b.bytes, "planart null = ohne Planart, Byte für Byte");
   const mit = await vektorPlanPdf(g, { ...kopf, planart: planartKopf({ planart: "eingabe", felder: { bauherr: "Bauherr Platzhalter" } }) });
   assert.ok(mit.bytes.length > a.bytes.length);
   const doc = await PDFDocument.load(mit.bytes);

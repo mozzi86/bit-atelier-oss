@@ -587,25 +587,29 @@ export function statusFromPsets(psets, katalogSnapshot = null) {
  *
  * @param {object} api initialisierte web-ifc IfcAPI
  * @param {number} modelID offenes Modell
- * @param {{onProgress?: (text: string) => void, katalogSnapshot?: object|null}} [opt]
+ * @param {{onProgress?: (text: string) => void, katalogSnapshot?: object|null, ohneBauteile?: boolean}} [opt]
+ *   ohneBauteile: true = a file without elements gives an empty list instead of an error (route axes or terrain only)
  * @returns {{schema: string, storeys: string[], elements: object[],
  *            warnungen: string[], kennzahlen: object}}
  */
 export function extractFromModel(api, modelID, opt = {}) {
-  const { onProgress, katalogSnapshot = null } = opt;
+  const { onProgress, katalogSnapshot = null, ohneBauteile = false } = opt;
   const progress = typeof onProgress === "function" ? onProgress : () => {};
   // 87-02: one counter per extraction (see notiereUebersprungen), reset even on a throw.
   uebersprungenZaehler = neuerUebersprungenZaehler();
   try {
     einheitenAktiv = einheitenAusModell(api, modelID);
-    return extractFromModelKern(api, modelID, progress, katalogSnapshot);
+    return extractFromModelKern(api, modelID, progress, katalogSnapshot, ohneBauteile);
   } finally {
     uebersprungenZaehler = null;
     einheitenAktiv = { laenge: 1, flaeche: 1, volumen: 1 };
   }
 }
 
-function extractFromModelKern(api, modelID, progress, katalogSnapshot) {
+/** Message for a file without any element. */
+export const KEINE_BAUTEILE_TEXT = "Keine Bauteile im IFC-Modell gefunden — enthält die Datei ein Gebäudemodell?";
+
+function extractFromModelKern(api, modelID, progress, katalogSnapshot, ohneBauteile) {
   let schema = "";
   try { schema = api.GetModelSchema(modelID) || ""; } catch { /* optional */ }
 
@@ -744,9 +748,7 @@ function extractFromModelKern(api, modelID, progress, katalogSnapshot) {
     }
   }
 
-  if (elements.length === 0) {
-    throw new Error("Keine Bauteile im IFC-Modell gefunden — enthält die Datei ein Gebäudemodell?");
-  }
+  if (elements.length === 0 && !ohneBauteile) throw new Error(KEINE_BAUTEILE_TEXT);
 
   progress(`${elements.length} Bauteile gelesen.`);
 
@@ -803,14 +805,23 @@ function extractFromModelKern(api, modelID, progress, katalogSnapshot) {
 // --- Parser (Browser-Pfad) ---------------------------------------------------------------
 
 /**
+ * True under Node only. Asked positively: a Web Worker (69-21, the normal reading path) has neither window nor document, so testing for
+ * those sent the worker into the Node branch and no IFC could be read in the browser.
+ * @param {any} [umgebung] global object (tests)
+ * @returns {boolean}
+ */
+export function istNode(umgebung = globalThis) {
+  return !!umgebung.process?.versions?.node && umgebung.process.type !== "renderer";
+}
+
+/**
  * Load web-ifc: browser via ifcWasm.js (Vite `?url`), Node via ifcApiNode.js
  * (SetWasmPath to the package WASM). Keeps this module importable in both
  * environments — Phase 77 bit-check.
  * @returns {Promise<any>} initialised IfcAPI
  */
 export async function loadIfcApiEnv() {
-  const imBrowser = typeof window !== "undefined" && typeof document !== "undefined";
-  if (imBrowser) {
+  if (!istNode()) {
     const { loadIfcApi } = await import("./ifcWasm.js");
     return loadIfcApi();
   }

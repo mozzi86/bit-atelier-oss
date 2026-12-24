@@ -81,8 +81,9 @@ export function angebotBriefEingabe(angebot, { projekt = null, briefkopf = null,
  */
 export async function angebotPdf(angebot, { fixiert = null, ...kontext }) {
   // 105-19 follow-up: /Lang only from template version 3 on — an offer sent with version 1 or 2 keeps its bytes.
-  const mitSprache = honorarBriefVersion("honorarangebot", angebot) >= HONORAR_BRIEF_VERSION_MIT_SPRACHE;
-  return briefPdfAusEingabe(angebotBriefEingabe(angebot, kontext), fixiertFuerVersion(fixiert, mitSprache));
+  const version = honorarBriefVersion("honorarangebot", angebot);
+  const mitSprache = version >= HONORAR_BRIEF_VERSION_MIT_SPRACHE;
+  return briefPdfAusEingabe(angebotBriefEingabe(angebot, kontext), fixiertFuerVersion(fixiert, mitSprache, version >= 4));
 }
 
 /**

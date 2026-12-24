@@ -2,7 +2,7 @@
 // registration report, UTM trap by magnitude or CRS name, missing / implausible NHN height).
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bauaufnahmeHardened, lieferungHinzu, bauaufnahmeChecks, BAUAUFNAHME_DEFAULT } from "@designer/lib/bauaufnahme";
+import { bauaufnahmeHardened, lieferungHinzu, bauaufnahmeChecks, drehungVorschlag, BAUAUFNAHME_DEFAULT } from "@designer/lib/bauaufnahme";
 
 const keys = (l) => bauaufnahmeChecks(l).map((c) => c.key);
 
@@ -31,5 +31,14 @@ describe("73-09 Bauaufnahme", () => {
     assert.ok(keys(bauaufnahmeHardened({ georeferenz: { crs: "EPSG:25832", okff_eg_nhn: 300 } })).includes("utm"));
     assert.ok(!keys(bauaufnahmeHardened({ georeferenz: { nullpunkt_e: 12.5, nullpunkt_n: 30, okff_eg_nhn: 300 } })).includes("utm"), "local coordinates are fine");
     assert.ok(keys(bauaufnahmeHardened({ georeferenz: { okff_eg_nhn: 9000 } })).includes("okff_unplausibel"));
+  });
+
+  it("project origin without rotation is reported, 0 counts as entered; the north angle is only proposed (finding D-6)", () => {
+    const l = (/** @type {any} */ g) => bauaufnahmeHardened({ georeferenz: { okff_eg_nhn: 300, ...g } });
+    const ohne = l({ nullpunkt_e: 12.5, nullpunkt_n: 30 });
+    assert.ok(keys(ohne).includes("drehung_fehlt"));
+    assert.ok(!keys(l({ nullpunkt_e: 12.5, nullpunkt_n: 30, drehung_grad: 0 })).includes("drehung_fehlt"));
+    assert.ok(!keys(l({})).includes("drehung_fehlt"), "without an origin nothing is converted");
+    assert.deepEqual([drehungVorschlag(ohne, 25), drehungVorschlag(ohne, 0), drehungVorschlag(ohne, undefined), drehungVorschlag(l({ nullpunkt_e: 1, nullpunkt_n: 2, drehung_grad: 0 }), 25)], [25, null, null, null]);
   });
 });

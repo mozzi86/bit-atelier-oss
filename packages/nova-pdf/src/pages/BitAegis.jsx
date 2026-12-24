@@ -22,7 +22,14 @@ import { useProject } from "@core/lib/ProjectContext";
 import CloudDataManager from "../components/CloudDataManager";
 import PdfStudio from "../components/PdfStudio";
 import PdfToolsGrid from "../components/PdfToolsGrid";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_PLAENE } from "@core/lib/i18nTeile/plaene-reiter.js";
+import { CLIMATE_ZONE_LABELS, labelFor, normalisiereHoaiPhase, normalisiereKlimazone } from "@core/lib/labels";
+import { ohneParameter } from "@core/lib/seitenLink";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
+
+englischErgaenzen(EN_PLAENE); // lazy part: message of the link below, climate zone and work phase of the project tiles
 
 export default function BitAegis() {
   // 72-08 (N-02): the h1 is the menu title (src/navigation.js), same key.
@@ -37,6 +44,7 @@ export default function BitAegis() {
   // 82-02: only documents the role may see (Document.bereich: personnel, accounting, correspondence, fee PDFs).
   const [rohDocs, setDocs] = useState([]);
   const docs = useMemo(() => sichtbareDokumente(rohDocs, zugriff), [rohDocs, zugriff]);
+  const [docsFuer, setDocsFuer] = useState(/** @type {string|null} */ (null)); // project whose documents are loaded
   const [openDoc, setOpenDoc] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -61,6 +69,7 @@ export default function BitAegis() {
     if (!pid) { setDocs([]); return; }
     const rows = await bitApi.entities.Document.filter({ project_id: pid }, "-uploaded_date");
     setDocs(rows);
+    setDocsFuer(pid);
   };
 
   // Projektwechsel in der Kopfzeile übernehmen.
@@ -84,6 +93,19 @@ export default function BitAegis() {
     setOpenDoc(doc);
     setTab("pdf");
   };
+
+  // 23.12.2026 page "Pläne": /BitAegis?dokument=<id> opens a filed document in the PDF studio. Looked up in the list already filtered
+  // by the role's rights and only once the ACTIVE project's list is there; served once, then the parameter goes.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wunschDokument = searchParams.get("dokument");
+  useEffect(() => {
+    if (!wunschDokument || !aktivesProjekt || selectedProject?.id !== aktivesProjekt || docsFuer !== aktivesProjekt) return;
+    const doc = docs.find((d) => d.id === wunschDokument);
+    if (doc) handleAnnotate(doc);
+    else toast.error(t("Dieses Dokument liegt nicht in diesem Projekt oder ist für Ihre Rolle nicht sichtbar."));
+    setSearchParams(ohneParameter(["dokument"]), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the wish or the loaded list changes
+  }, [wunschDokument, aktivesProjekt, selectedProject?.id, docsFuer, docs]);
 
   return (
     <div className={seitenWurzel}>
@@ -177,9 +199,12 @@ export default function BitAegis() {
                   <p className="text-sm text-slate-600 mt-1">{project.location?.address}</p>
                   <div className="flex items-center justify-between mt-3">
                     <Badge variant="outline" className="text-xs">
-                      {project.climate_zone}
+                      {t(labelFor(CLIMATE_ZONE_LABELS, normalisiereKlimazone(project.climate_zone)))}
                     </Badge>
-                    <span className="text-xs text-slate-500">HOAI {project.hoai_phase}/9</span>
+                    {/* A project without a work phase says so instead of "HOAI /9". */}
+                    <span className="text-xs text-muted-foreground">
+                      {normalisiereHoaiPhase(project.hoai_phase) ? `HOAI ${normalisiereHoaiPhase(project.hoai_phase)}/9` : t("HOAI-Phase offen")}
+                    </span>
                   </div>
                 </motion.div>
               ))}

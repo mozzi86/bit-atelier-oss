@@ -239,6 +239,17 @@ export function normalisiereProjektAufbauten(layer) {
 }
 
 /**
+ * Next free id for a new project build-up: "p-1", "p-2" … (never a fixed id like "cavity").
+ * @param {{aufbauten?: Record<string, any>}|null|undefined} layer current layer value
+ * @returns {string}
+ */
+export function newProjektAufbauId(layer) {
+  const ids = Object.keys(layer?.aufbauten || {});
+  const max = Math.max(0, ...ids.map((id) => Number(/^p-(\d+)$/.exec(id)?.[1]) || 0));
+  return `p-${max + 1}`;
+}
+
+/**
  * Hand the stored project build-ups to the lookup. Idempotent; the Studio calls it on every render with the current layer value
  * (module-level state outside React, so the many pure readers — plan, PDF, IFC, steckbrief — see the same build-ups without a prop chain).
  * @param {any} layer `aufbauten_layer` value or null (null clears the registry)

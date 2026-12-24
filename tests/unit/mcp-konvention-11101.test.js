@@ -32,6 +32,11 @@ const APP_DATEN = neuerOrdner();
 const TOKEN = '00112233445566778899aabbccddeeff0011223344556677';
 
 /** Fake API: neutral test data only; records every request with its body. */
+/** The stored model of the fake API: enough for modell_lesen, modell_feld_* and baugrube_berechnen. */
+const FAKE_UMRISS = [{ x: -5, z: -4 }, { x: 5, z: -4 }, { x: 5, z: 4 }, { x: -5, z: 4 }];
+const FAKE_MODELL = { id: 'bm1', project_id: 'tp-a', updated_date: '2026-12-07T10:00:00.000Z', footprintM: FAKE_UMRISS, storeys: 1, untergeschosse: 1,
+  geschosse: [{ level: -1, hoehe_m: 2.6 }, { level: 0, hoehe_m: 2.8 }], gelaende_layer: { v: 1, punkte: FAKE_UMRISS.map((q) => ({ ...q, bestand_m: -0.3 })) } };
+
 function fakeApi() {
   const anfragen = [];
   const server = http.createServer((req, res) => {
@@ -57,6 +62,9 @@ function fakeApi() {
       if (p === '/api/papierkorb') return json(200, [{ id: 'pk1', entity: 'Notiz', record_id: 'n9', datensatz: { id: 'n9', text: 'x' } }]);
       // 108-09: the dry run of the model import (the preview is all an example call does)
       if (p === '/api/modell/import') return json(200, { ok: true, modus: 'pruefen', fehler: [], warnungen: [], geschrieben: false, stand: null });
+      // Musterhaus 07.12.2026 domain tools: one stored model of tp-a (10 × 8 m, one basement, flat ground typed per corner) and no project file link
+      if (p === '/api/entities/BimModel' && req.method === 'GET') return json(200, [FAKE_MODELL]);
+      if (p === '/api/projektdatei') return json(200, { links: [] });
       const m = /^\/api\/entities\/([A-Za-z]+)(?:\/([^/]+))?$/.exec(p);
       if (m && req.method === 'GET') return json(200, m[2] ? { id: m[2] } : []);
       if (m && (req.method === 'POST' || req.method === 'PUT')) return json(200, { id: m[2] || 'n1', ...JSON.parse(body) });
@@ -123,7 +131,8 @@ describe('111-01 — one convention (K-06, K-18)', () => {
       assert.ok(SOFORT_AUSNAHMEN.zeichenflaeche_ausfuehren.includes('Massing-Studio'), 'the exception names its reason');
       // 111-02 gave create_record and update_record the switch and emptied the transition list
       assert.deepEqual([...UEBERGANG_111_02], [], '111-02 empties this list');
-      assert.deepEqual(liste.filter((w) => w.art === 'vorschau-dann-ausfuehren').map((w) => w.name), ['create_record', 'update_record', 'delete_record', 'wiederherstellen', 'modell_importieren']);
+      assert.deepEqual(liste.filter((w) => w.art === 'vorschau-dann-ausfuehren').map((w) => w.name), ['create_record', 'update_record', 'delete_record', 'wiederherstellen', 'modell_importieren',
+        'lv_abgleichen', 'modell_feld_setzen', 'projektdatei_verknuepfen', 'projektdatei_oeffnen', 'projektdatei_abgleichen']);
       assert.deepEqual(liste.filter((w) => w.art === 'vorschlag').map((w) => w.name), ['eigenschaft_setzen', 'transformieren', 'teilen', 'vorschlag_verwerfen']);
       assert.ok(!liste.some((w) => /bestaetig/.test(w.name)), 'no tool confirms (D-IDEE-03)');
       assert.ok(!/convention violated/.test(mcp.stderr), mcp.stderr);
@@ -210,6 +219,11 @@ describe('111-01 — every call leaves exactly one log line (K-03)', () => {
       const namen = (await mcp.liste()).map((w) => w.name);
       const beispiele = new Map(dokuBeispiele().map((b) => [b.name, b.args]));
       const aufrufe = [];
+      // the doc's example paths are Windows paths; on this machine the project file tools get temp paths (one real .bitproj to open)
+      const bitproj = path.join(daten, 'Testhaus.bitproj');
+      fs.writeFileSync(bitproj, JSON.stringify({ app: 'bit-atelier-demo', schema: 1, daten: { Project: [{ id: 'tp-a', name: 'Testprojekt A' }] } }));
+      beispiele.set('projektdatei_oeffnen', { pfad: bitproj });
+      beispiele.set('projektdatei_verknuepfen', { projekt_id: 'tp-a', pfad: path.join(daten, 'neu.bitproj') });
       for (const name of namen) {
         const args = beispiele.get(name) ?? {};
         const r = await mcp.rpc('tools/call', { name, arguments: args });

@@ -96,7 +96,6 @@ test("Bauherrenzugang: Auswahl, Sperren und Vorschau durch die Whitelist", async
     const vorschau = page.getByTestId("bz-vorschau");
     await expect(vorschau.getByRole("heading", { name: MARKE })).toBeVisible();
     await expect(vorschau).toContainText("Musterweg 1, Musterstadt");
-    await expect(vorschau).toContainText("Leistungsphase 5");
     await expect(vorschau.getByTestId("bauherr-zeile-BauherrPlan")).toHaveCount(2);
     await expect(vorschau).toContainText("A-101");
     await expect(vorschau).toContainText("zur Freigabe");
@@ -107,6 +106,28 @@ test("Bauherrenzugang: Auswahl, Sperren und Vorschau durch die Whitelist", async
     // Never in the preview: internal note, estimated cost, office document, draft invoice.
     const text = await vorschau.innerText();
     for (const nie of [INTERN, "987", "Honorarvertrag", "R-110-1", "application/pdf"]) expect(text, `Vorschau enthält ${nie}`).not.toContain(nie);
+    // Next steps (24.12.2026): the usual ones on request, one card per released step, the price is never invented.
+    await page.getByRole("button", { name: "Übliche Schritte einfügen" }).click();
+    await expect(page.getByTestId("bz-schritte").getByRole("listitem")).toHaveCount(4);
+    await page.getByRole("checkbox", { name: "Statik", exact: true }).check();
+    const schritt = page.getByTestId("bz-vorschau").getByTestId("bauherr-schritt");
+    await expect(schritt).toHaveCount(1);
+    await expect(schritt.getByRole("button", { name: "Ja, in die Wege leiten" })).toBeDisabled();
+    await expect(schritt).not.toContainText("€");
+    await schritt.getByRole("button", { name: "Was bedeutet das?" }).click();
+    await expect(schritt.getByTestId("bauherr-schritt-mehr")).toContainText("Standsicherheitsnachweis");
+    await page.getByRole("checkbox", { name: "Statik", exact: true }).uncheck();
+    // Timeline (24.12.2026): the usual phases without invented dates; a ticked phase shows as one line with its milestones.
+    await page.getByRole("button", { name: "Üblichen Ablauf einfügen" }).click();
+    await expect(page.getByTestId("bz-zeitstrahl").getByRole("listitem")).toHaveCount(7);
+    await expect(page.getByTestId("bz-schritte").getByRole("listitem")).toHaveCount(4);
+    for (const n of ["Entwurf", "Eingabe"]) await page.getByRole("checkbox", { name: n, exact: true }).check();
+    const strahl = vorschau.getByTestId("bauherr-zeitstrahl");
+    await expect(strahl.locator('[aria-current="step"]')).toContainText("Entwurf");
+    await expect(strahl.getByTestId("bauherr-meilensteine").getByRole("listitem")).toHaveText(["Entwurf bestätigt", "Bauantrag eingereicht"]);
+    await strahl.getByRole("button", { name: /Eingabe/ }).click();
+    await expect(strahl.getByTestId("bauherr-phase")).toContainText("Nachbarn informiert");
+    for (const n of ["Entwurf", "Eingabe"]) await page.getByRole("checkbox", { name: n, exact: true }).uncheck();
     // Preview buttons are disabled.
     await expect(vorschau.getByRole("button", { name: "Freigeben" })).toBeDisabled();
     await page.screenshot({ path: ".planning/phases/110-bauherrenzugang/tmp-e2e/110-03-vorschau.png", fullPage: true });
@@ -126,6 +147,18 @@ test("Bauherrenzugang: Auswahl, Sperren und Vorschau durch die Whitelist", async
     await page.getByTestId("bz-freigeben").click();
     await expect(page.getByText("6 Einträge für den Bauherrn freigegeben.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Zurücknehmen" })).toHaveCount(6);
+    // The message to the client names what is new, nothing is sent by the app; a second release without a change adds nothing.
+    const nachricht = page.getByTestId("bz-nachricht");
+    await expect(nachricht.getByRole("textbox", { name: "Text", exact: true })).toHaveValue(new RegExp(`Neues Dokument: ${tag("Baugenehmigung.pdf").replace(/\./g, "\\.")}`));
+    await expect(nachricht.getByRole("link", { name: "Im Mailprogramm öffnen" })).toHaveCount(0);
+    await nachricht.getByLabel(/^An /).fill("a@example.com");
+    await expect(nachricht.getByRole("link", { name: "Im Mailprogramm öffnen" })).toHaveAttribute("href", /^mailto:a@example\.com\?subject=/);
+    await nachricht.getByRole("button", { name: "Erledigt" }).click();
+    await expect(nachricht).toHaveCount(0);
+    await page.getByTestId("bz-freigeben").click();
+    await expect(page.getByText("6 Einträge für den Bauherrn freigegeben.")).toBeVisible();
+    await expect(page.getByTestId("bz-freigeben")).toBeEnabled();
+    await expect(nachricht).toHaveCount(0);
     await page.getByTestId("ansicht-als").selectOption("__bauherr__");
     const portal = page.getByTestId("bauherrportal");
     await expect(portal).toBeVisible();

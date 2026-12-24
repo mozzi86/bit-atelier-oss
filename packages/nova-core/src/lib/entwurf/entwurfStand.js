@@ -198,6 +198,22 @@ export function istSauber(pid) {
 }
 
 /**
+ * Whether the person has unsaved work on a project, on this page or in the browser - for pages that only SAY it (page "Pläne"). Reads
+ * only: unlike `starten` nothing is taken into memory, so the studio later restores the draft exactly as without this question.
+ * @param {string} pid
+ * @returns {Promise<boolean>} true also for a stored draft that waits for a decision; an unreadable entry counts as none (the studio
+ *   then opens the stored model as well)
+ */
+export async function entwurfVorhanden(pid) {
+  await benutzerBereit();
+  const s = staende.get(schluessel(pid));
+  if (s && (!entwurfSauber(s.entwurf) || s.offen)) return true;
+  if (s) return false; // the draft of this page is the newer truth: it was saved or dropped here
+  const { entwurf } = await entwurfLaden(entwurfBrowserSpeicher(), benutzer, pid);
+  return !!entwurf && !entwurfSauber(entwurf);
+}
+
+/**
  * The draft of a project for a source that loads it: from memory (this page) or from the browser (after a reload). An unreadable
  * entry is reported in `fehler` and in the state (`lesefehler`, the bar says it) - never thrown; it stays in place until the next
  * change of the model writes a new draft over it (it holds nothing that could be continued).

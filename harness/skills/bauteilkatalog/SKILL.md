@@ -11,7 +11,7 @@ platforms: []
 
 Der Katalog hält **113 Baustoffe** (λ, Dichte, Wärmekapazität, graue Energie, CO₂, Farbe, Textur,
 DIN-Schraffur) und **42 Bauteiltypen** (Wände, Decken, Beläge, Türen, Fenster, dazu vier Rohlinge),
-plus die **Laufzeit-Typen des aktiven Projekts**. Gebaut wird mit elmonkey-core (Extra `[katalog]`);
+plus die **Bürobibliothek** (eigene Typen für alle Projekte) und die **Laufzeit-Typen des aktiven Projekts**. Gebaut wird mit elmonkey-core (Extra `[katalog]`);
 ohne das Extra antworten alle fünf Werkzeuge mit der Installationszeile.
 
 ## Bauweise in Kürze
@@ -28,7 +28,19 @@ ohne das Extra antworten alle fünf Werkzeuge mit der Installationszeile.
   Klassifizierung nur DIN 276 und bSDD.
 - **Grundbestand ist schreibgeschützt.** Jede Änderung erzeugt einen neuen Laufzeit-Typ
   (`<schluessel>-<6 Zeichen>`, mit `basiert_auf`) bzw. bei einem Laufzeit-Typ eine neue Version.
-  Gespeichert unter `bauteilkatalog/typen/<schluessel>.json` im Projekt.
+  Gespeichert standardmäßig in der **Bürobibliothek** (`~/BIT-Atelier/buero-bibliothek/bauteilkatalog/typen/`,
+  Ordner über `BIT_BUERO_BIBLIOTHEK`), die jedes Projekt mitlädt; mit `ablage: "projekt"` nur im Projekt
+  unter `bauteilkatalog/typen/<schluessel>.json`. Ladereihenfolge: Grundbestand → Büro → Projekt.
+
+## Bibliothek zuerst (verbindlich für den Agenten)
+
+1. Bevor du einen Aufbau, ein Bauteil oder ein Material verwendest: mit `bauteilkatalog_lesen` (`suche`, `klasse`)
+   in der Bibliothek suchen. `herkunft` sagt, ob ein Typ aus Grundbestand, Büro oder Projekt kommt.
+2. Passt ein Typ: ihn per Schlüssel verwenden — nie einen gleichwertigen Aufbau neu beschreiben.
+3. Passt keiner: zuerst mit `bauteilkatalog_bearbeiten` von einem nahen Typ ableiten (landet in der Bürobibliothek),
+   dann den neuen Schlüssel verwenden. Gleicher Aufbau wie ein vorhandener Typ wird erkannt und nicht doppelt angelegt.
+4. Nur wenn das nicht geht: als Platzhalter kennzeichnen und den Grund nennen (mindestens ein Satz), damit der Typ
+   später in der Bibliothek angelegt wird. Nie stillschweigend frei erfinden.
 
 ## Werkzeuge — wann welches
 
@@ -36,7 +48,7 @@ ohne das Extra antworten alle fünf Werkzeuge mit der Installationszeile.
 |---|---|---|
 | `bauteilkatalog_lesen` | Typen/Baustoffe suchen (`suche`, `klasse`, `ebene`, `werkstoffklasse`); mit `schluessel` einen Typ ausführlich: Schichten, Dicken, U-Wert, Versionen | nichts |
 | `bauteilkatalog_bauen` | eine gerade Wand aus einem Wandtyp, Achse `von`/`bis` in m, `hoehe_m`, optional Türen/Fenster und Verstärkungen | neue Datei `model/katalog-<typ>.ifc` |
-| `bauteilkatalog_bearbeiten` | Typ ändern: Schicht hinzufügen/löschen/ändern/verschieben, Ständerwerk, Querriegel, Eigenschaft, Öffnungsmaß, Kurzname | neuer Laufzeit-Typ im Projekt |
+| `bauteilkatalog_bearbeiten` | Typ ändern: Schicht hinzufügen/löschen/ändern/verschieben, Ständerwerk, Querriegel, Eigenschaft, Öffnungsmaß, Kurzname | neuer Laufzeit-Typ in der Bürobibliothek (`ablage: "projekt"`: im Projekt) |
 | `bauteilkatalog_bibliothek` | `material`, `typen` (mit Laufzeit-Typen) oder `muster` als IFC4/IFC4X3 | neue Datei in `bauteilkatalog/ifc/` |
 | `bauteilkatalog_pruefen` | eine IFC-Datei prüfen: WHERE-Regeln, Proxys, Bauteile ohne Typ, Neutralität, benutzte Katalogtypen | nichts |
 

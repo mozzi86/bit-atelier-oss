@@ -12,6 +12,8 @@
 // In:  furnishing, rooms (customZones), type list. Out: resolved items with their storey; bodies through a box callback.
 // Pure module: no three.js, no DOM.
 
+import { masseMit } from "@core/lib/moebelMass.js";
+
 /** Usual heights in m. [ASSUMED] furniture standards (seat 0.45, table 0.75, worktop 0.91, tall unit 2.00), no project data. */
 export const MOEBEL_HOEHEN = Object.freeze({ sitz: 0.45, tisch: 0.75, couchtisch: 0.38, arbeitsplatte: 0.91, hochschrank: 2.0, regal: 1.8, bett: 0.5, kachelofen: 1.3, lowboard: 0.45, wanne: 0.58, wc: 0.42, geraet: 0.85, speicher: 1.8 });
 
@@ -19,7 +21,7 @@ export const MOEBEL_HOEHEN = Object.freeze({ sitz: 0.45, tisch: 0.75, couchtisch
  * What kind of body a furniture type is, from its id and name.
  * @param {{id?: string, name?: string, kategorie?: string}|null|undefined} def
  * @returns {string} "stuhl" | "esstisch" | "couchtisch" | "sofa" | "tv" | "kachelofen" | "kochfeld" | "spuele" | "theke" | "kueche" |
- *   "kuehlschrank" | "regal" | "bett" | "wc" | "waschtisch" | "dusche" | "wanne" | "geraet" | "speicher" | "tisch" | "ohne" | "kasten"
+ *   "kuehlschrank" | "kleiderschrank" | "regal" | "bett" | "wc" | "waschtisch" | "dusche" | "wanne" | "geraet" | "speicher" | "tisch" | "ohne" | "kasten"
  */
 export function moebelArt(def) {
   const s = `${def?.id || ""} ${def?.name || ""}`.toLowerCase();
@@ -35,7 +37,8 @@ export function moebelArt(def) {
   if (/insel-erweitert|theke|tresen/.test(s)) return "theke";
   if (/ablage|arbeitsfl|insel|unterschrank|k(ü|ue)chen/.test(s)) return "kueche";
   if (/k(ü|ue)hlschrank|hochschrank/.test(s)) return "kuehlschrank";
-  if (/regal|schrank/.test(s)) return "regal";
+  if (/schrank/.test(s)) return "kleiderschrank";
+  if (/regal/.test(s)) return "regal";
   if (/bett/.test(s)) return "bett";
   if (/wc/.test(s)) return "wc";
   if (/waschtisch|waschbecken|ausguss/.test(s)) return "waschtisch";
@@ -69,18 +72,22 @@ function imPolygon(x, z, pts) {
 export function moebelAufloesen(moeblierung, zonen, typen) {
   const nachId = new Map((typen || []).filter((t) => t && t.id).map((t) => [t.id, t]));
   const raeume = (zonen || []).filter((z) => Array.isArray(z?.points) && z.points.length >= 3);
-  /** @type {Array<{id: string, typ: string, x: number, z: number, rot: number, level: number, def: any}>} */
+  /** @type {Array<{id: string, typ: string, x: number, z: number, rot: number, level: number, def: any, raum: {name: string, nutzung?: string}|null}>} */
   const aus = [];
   for (const [key, items] of Object.entries(moeblierung || {})) {
     if (!Array.isArray(items)) continue;
     const perKey = raeume.find((z) => (z.guid && key === `guid:${z.guid}`) || key === `id:${z._idx}`) || null;
     for (const it of items) {
-      const def = nachId.get(it?.typ);
-      if (!def || !Number.isFinite(Number(it.x)) || !Number.isFinite(Number(it.y))) continue;
+      const typDef = nachId.get(it?.typ);
+      if (!typDef || !Number.isFinite(Number(it.x)) || !Number.isFinite(Number(it.y))) continue;
+      // Musterhaus item 9: own width / depth of the placed piece replace the catalogue size of its type (bodies, exposé, sheet)
+      const mass = masseMit(it, typDef);
+      const def = mass?.eigen ? { ...typDef, b: mass.b, t: mass.t } : typDef;
       const x = Number(it.x), z = Number(it.y);
       const raum = perKey && imPolygon(x, z, perKey.points) ? perKey
         : raeume.filter((r) => imPolygon(x, z, r.points)).sort((a, b) => (a.level || 0) - (b.level || 0))[0] || perKey;
-      aus.push({ id: String(it.id || ""), typ: String(it.typ), x, z, rot: ((Math.round((Number(it.rot) || 0) / 90) % 4) + 4) % 4 * 90, level: raum ? Number(raum.level) || 0 : 0, def });
+      aus.push({ id: String(it.id || ""), typ: String(it.typ), x, z, rot: ((Math.round((Number(it.rot) || 0) / 90) % 4) + 4) % 4 * 90, level: raum ? Number(raum.level) || 0 : 0, def,
+        raum: raum ? { name: String(raum.name || ""), ...(raum.nutzung ? { nutzung: String(raum.nutzung) } : {}) } : null });
     }
   }
   return aus;
@@ -137,7 +144,7 @@ export function moebelKoerper(def, q, { raumhoehe_m = 2.6 } = {}) {
       return;
     case "couchtisch":
       beine("schwarz", H.couchtisch - 0.04, 0.08, 0.03);
-      q("eiche", -hb, hb, H.couchtisch - 0.04, H.couchtisch, -ht, ht);
+      q("eicheMoebel", -hb, hb, H.couchtisch - 0.04, H.couchtisch, -ht, ht); // furniture oak, darker than the oak floor below
       // what lies on a coffee table in a picture: two books and a tray
       q("polster", -hb * 0.55, -hb * 0.55 + 0.3, H.couchtisch, H.couchtisch + 0.03, -ht * 0.4, -ht * 0.4 + 0.22);
       q("keramik", -hb * 0.55 + 0.03, -hb * 0.55 + 0.27, H.couchtisch + 0.03, H.couchtisch + 0.055, -ht * 0.4 + 0.02, -ht * 0.4 + 0.2);
@@ -213,6 +220,20 @@ export function moebelKoerper(def, q, { raumhoehe_m = 2.6 } = {}) {
       q("sockelleiste", -hb, hb, 1.2, 1.204, ht - 0.021, ht - 0.019); // joint between the two doors
       q("edelstahl", hb - 0.08, hb - 0.06, 0.9, 1.5, ht - 0.02, ht + 0.02);
       return;
+    case "kleiderschrank": {
+      // Musterhaus 22.12.2026 ("man erkennt sie ja kaum"): a wardrobe reads by its plinth, the door joints every ~0.50 m and the handles
+      // on the user side; before, it was one plain box of 1.80 m like a shelf
+      const n = Math.max(1, Math.round(b / 0.5)), tb = b / n, vorn = ht - 0.02;
+      q("sockelleiste", -hb, hb, 0, 0.08, -ht, ht - 0.05);
+      q("front", -hb, hb, 0.08, H.hochschrank, -ht, vorn);
+      for (let k = 1; k < n; k += 1) q("sockelleiste", -hb + k * tb - 0.003, -hb + k * tb + 0.003, 0.08, H.hochschrank, vorn - 0.001, vorn + 0.002);
+      // handles in pairs beside the joint of a double door; the last leaf of an odd number has its own
+      for (let k = 0; k < n; k += 1) {
+        const a = -hb + (k % 2 === 0 && k < n - 1 ? (k + 1) * tb - 0.06 : k * tb + 0.06);
+        q("schwarz", a - 0.008, a + 0.008, 0.95, 1.25, vorn, ht);
+      }
+      return;
+    }
     case "regal":
       q("front", -hb, hb, 0, H.regal, -ht, ht);
       return;
@@ -238,10 +259,18 @@ export function moebelKoerper(def, q, { raumhoehe_m = 2.6 } = {}) {
       q("keramik", -hb, hb, 0, H.wanne, -ht, ht);
       return;
     case "geraet":
-      q("front", -hb, hb, 0, H.geraet, -ht, ht);
+      q("geraet", -hb, hb, 0, H.geraet, -ht, ht);
+      // Musterhaus 06.12.2026: a washing machine or dryer reads by its round door and the control strip at the top of the front
+      if (/waschmaschine|trockner/.test(`${def?.id || ""} ${def?.name || ""}`.toLowerCase())) {
+        const r = Math.min(hb, 0.22) * 0.9;
+        q("feuerglas", -r, r, 0.42 - r, 0.42 + r, ht - 0.01, ht + 0.012, "kugel");
+        q("schwarz", -hb + 0.03, hb - 0.03, H.geraet - 0.1, H.geraet - 0.03, ht, ht + 0.004);
+      }
       return;
     case "speicher":
-      q("front", -hb, hb, 0, H.speicher, -ht, ht);
+      // Musterhaus 06.12.2026 (user): storage tanks are upright cylinders (diameter = the smaller plan side), with a grey insulated top cap
+      q("geraet", -hb, hb, 0, H.speicher - 0.04, -ht, ht, "zylinder");
+      q("topf", -hb * 0.96, hb * 0.96, H.speicher - 0.04, H.speicher, -ht * 0.96, ht * 0.96, "zylinder");
       return;
     default:
       q("front", -hb, hb, 0, 0.75, -ht, ht);

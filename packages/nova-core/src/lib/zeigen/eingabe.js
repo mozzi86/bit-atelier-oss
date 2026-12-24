@@ -22,7 +22,8 @@ const VORSCHLAG_BEFEHLE = ["eigenschaft-setzen", "transformieren", "teilen", "an
 
 /**
  * Result of one sentence. `befehl`: it ran a command (`verstanden` in words, `ergebnis` its answer); `rueckfrage`: a question that waits for "ja"
- * (`frage`, and `beiJa` the command it would run); `abgelehnt`: understood, refused (`text`); `unbekannt`: the grammar does not know it (`text`).
+ * (`frage`, and `beiJa` the command it would run); `abgelehnt`: understood, refused (`text`; `befehl` only when
+ * a command or an answer such as "rückgängig" was refused, not when the grammar misses something in the sentence); `unbekannt`: the grammar does not know it (`text`).
  * @typedef {{ok: boolean, art: "befehl"|"rueckfrage"|"abgelehnt"|"unbekannt", text?: string, frage?: string, beiJa?: {befehl: string, params: Record<string, any>},
  *   befehl?: string, verstanden?: string, ergebnis?: any}} EingabeErgebnis
  */
@@ -47,7 +48,7 @@ export function eingabeAusfuehren(reg, text, ctx = {}, kontext = {}) {
   // a transcript confirms only with an unambiguous word (sprachbefehl.js JA_GESPROCHEN)
   let g = sprachbefehl(text, herkunft === "sprache" ? { ...kontext, gesprochen: true } : kontext);
 
-  if (g?.art === "abgelehnt") return { ok: false, art: "abgelehnt", text: g.grund };
+  if (g?.art === "abgelehnt") return { ok: false, art: "abgelehnt", text: g.grund, ...(g.befehl ? { befehl: g.befehl } : {}) };
 
   // a typed command NAME of "rueckgaengig" ("Schritt zurücknehmen", "undo") takes the same road as the sentence: asked back first
   if (!g && herkunft !== "sprache") {
@@ -59,11 +60,11 @@ export function eingabeAusfuehren(reg, text, ctx = {}, kontext = {}) {
   if (g?.art === "zurueck") {
     // "rückgängig" is asked back first (speech recognition errs, and a step that went back is a change): shown in words, runs only after a "ja"
     const lesen = reg.ausfuehren("vorschlaege", {}, ctx);
-    if (!lesen.ok) return { ok: false, art: "abgelehnt", text: /** @type {{ok: false, error: string}} */ (lesen).error };
+    if (!lesen.ok) return { ok: false, art: "abgelehnt", text: /** @type {{ok: false, error: string}} */ (lesen).error, befehl: "rueckgaengig" };
     const { offen = [], verlauf = [] } = lesen.result || {};
-    if (offen.length) return { ok: false, art: "abgelehnt", text: "Erst den offenen Vorschlag übernehmen oder verwerfen — dann zurücknehmen" };
+    if (offen.length) return { ok: false, art: "abgelehnt", text: "Erst den offenen Vorschlag übernehmen oder verwerfen — dann zurücknehmen", befehl: "rueckgaengig" };
     const frei = verlauf.filter((/** @type {any} */ s) => !s.zurueckgenommen);
-    if (!frei.length) return { ok: false, art: "abgelehnt", text: "Nichts zurückzunehmen" };
+    if (!frei.length) return { ok: false, art: "abgelehnt", text: "Nichts zurückzunehmen", befehl: "rueckgaengig" };
     const letzter = frei[frei.length - 1];
     return { ok: true, art: "rueckfrage", frage: `Schritt zurücknehmen: ${letzter.satz} — „ja“ oder „nein“?`, beiJa: { befehl: "rueckgaengig", params: { vorschlag_id: letzter.vorschlag_id } } };
   }

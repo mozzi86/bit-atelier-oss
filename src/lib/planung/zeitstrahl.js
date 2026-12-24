@@ -4,7 +4,7 @@
 // that number said nothing about WHERE and WHO. The matrix answers both for a date: for every
 // construction section (row) and trade (column) whether the work has not started, is running
 // or is finished, and which trades are on site. Element-level (show/hide elements by GUID)
-// follows after 89-03.
+// bauteil4d.js (Plan 2030 A4).
 //
 // Construction section of a task: `bauabschnitt` (added by 89-05, additive) or the existing
 // `area`; without both it is "ohne Bauabschnitt" — no section is invented (same rule as
@@ -12,7 +12,12 @@
 //
 // In:  ScheduleTask rows ({ name, trade, area?, bauabschnitt?, start_date, end_date, progress? })
 //      and a date (ms since epoch). Out: zeitstrahlMatrix(), standAlsCsv(), helpers.
-// Pure, no imports.
+// Summary tasks of an imported plan are left out when their sub-tasks are in the list (the work would count twice).
+// Pure.
+
+import { sammelvorgaenge, sollAnteil, vorgangEnde } from "@designer/lib/bauteil4d.js";
+
+export { sollAnteil };
 
 /** Row label of tasks without construction section. */
 export const OHNE_ABSCHNITT = "ohne Bauabschnitt";
@@ -26,21 +31,6 @@ export const OHNE_GEWERK = "ohne Gewerk";
  */
 export function abschnittVon(task) {
   return String(task?.bauabschnitt ?? task?.area ?? "").trim() || OHNE_ABSCHNITT;
-}
-
-/**
- * Planned share of a task done at a date, 0…1, linear over its duration [ASSUMED: no S-curve —
- * a task without resource histogram has no better planned course]. Invalid dates → null.
- * @param {{start_date?: string, end_date?: string}} task
- * @param {number} ms date in ms since epoch
- * @returns {number|null}
- */
-export function sollAnteil(task, ms) {
-  const s = Date.parse(task?.start_date ?? ""), e = Date.parse(task?.end_date ?? "");
-  if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return null;
-  if (ms <= s) return 0;
-  if (ms >= e) return 1;
-  return (ms - s) / (e - s);
 }
 
 /**
@@ -68,12 +58,14 @@ export function zeitstrahlMatrix(tasks = [], ms = Date.now()) {
   const aktiv = [];
   let unbewertbar = 0, dauerGesamt = 0, sollGesamt = 0;
 
+  const sammel = sammelvorgaenge(tasks);
   for (const t of tasks || []) {
+    if (sammel.has(t)) continue;
     const soll = sollAnteil(t, ms);
     if (soll == null) { unbewertbar += 1; continue; }
     const ab = abschnittVon(t);
     const gw = String(t?.trade ?? "").trim() || OHNE_GEWERK;
-    const s = Date.parse(t.start_date), e = Date.parse(t.end_date);
+    const s = Date.parse(t.start_date), e = vorgangEnde(t.end_date);
     // Weight in days; a zero-length task (milestone) still counts with a minimal weight.
     const dauer = Math.max((e - s) / 86400000, 1 / 24);
     startAb.set(ab, Math.min(startAb.get(ab) ?? Infinity, s));

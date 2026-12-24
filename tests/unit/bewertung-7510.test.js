@@ -62,8 +62,8 @@ describe("75-10 — variantenBewertung", () => {
   const RECHTECK = [{ x: 0, z: 0 }, { x: 70, z: 0 }, { x: 70, z: 16 }, { x: 0, z: 16 }];
 
   it("Bürostandard: vier Dimensionen gleich, graue Energie 0 (D-P75-10-B/C); keine weichen Kriterien", () => {
-    assert.deepEqual(BUERO_STANDARD, { av: 1, versiegelung: 1, belichtung: 1, effizienz: 1, graueEnergie: 0 });
-    assert.equal(DIMENSIONEN.length, 5);
+    assert.deepEqual(BUERO_STANDARD, { av: 1, versiegelung: 1, belichtung: 1, effizienz: 1, graueEnergie: 0, co2: 0, lcc: 0 }); // Plan 2030 A1/A2 add co2 + lcc at weight 0
+    assert.equal(DIMENSIONEN.length, 7);
     assert.ok(DIMENSIONEN.every((d) => d.quelle && d.einheit));
     assert.deepEqual(wirksameGewichte({ av: 3, unbekannt: 5, belichtung: -1 }), { ...BUERO_STANDARD, av: 3 });
   });

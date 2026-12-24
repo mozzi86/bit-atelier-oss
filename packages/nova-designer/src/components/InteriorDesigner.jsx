@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { leereKomplexHistorie, aufzeichnen, gesteStart, gesteEnde, schrittZurueck, schrittVor, historieNachStand } from "@core/lib/komplexHistorie.js"; // Musterhaus review 15.12.2026: undo of the furniture
 import { geschossName } from "@core/lib/bauteil/ebenen.js";
 // W-1118-02 review R-3: the GUID the studio pins per room _idx (the same evidence the migration in ComplexDesigner uses)
 import { bauteilGuid } from "@core/lib/bauteil/steckbrief.js";
@@ -13,14 +14,14 @@ import {
   SelectValue,
 } from "@core/components/ui/select";
 import {
-  Sofa, Plus, Trash2, AlertTriangle, RotateCw, LayoutGrid,
+  Sofa, Plus, Trash2, AlertTriangle, RotateCw, LayoutGrid, Undo2, Redo2,
   ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
 } from "lucide-react";
 import { useBuildingProgram, polygonAreaM } from "@core/lib/useBuildingProgram";
 import { useProject } from "@core/lib/ProjectContext";
 import { useI18n } from "@core/lib/i18n";
 import {
-  moebelById, moebelChecks, kollisionsWarnungen, verschiebeItem,
+  moebelById, verschiebeItem,
   zoneKey, moebelFuerZone, mitMoebelFuerZone, moebelOhneRaum, ohneRaumZuweisen,
   setzeEigeneTypen, raumKatalog, katalogFuerRaum,
 } from "@designer/lib/moebel";
@@ -29,6 +30,9 @@ import { englischErgaenzen } from "@core/lib/i18n";
 import { EN as EN_RAEUME_11512 } from "@core/lib/i18nTeile/raeume-115-12.js";
 englischErgaenzen(EN_RAEUME_11512);
 import { oeffnungenAmRaum } from "@designer/lib/raumOeffnungen";
+import { bewegungsPruefung, bewegungsRechtecke, bewegungsText, raumTueren, modellTuerFlaechen, innenWaende, BEWEGUNG_TEXTE } from "@designer/lib/moebelBewegung";
+import { raumKontext } from "@core/lib/bewegungsflaeche.js";
+import { raumNutzungFuerProjekt } from "@core/lib/bauaufgaben.js";
 import { usePlanModel } from "@designer/lib/usePlanModel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/components/ui/tabs";
 import MoebelDraufsicht, { MoebelLegende } from "./MoebelDraufsicht";
@@ -93,8 +97,9 @@ function MoebelListe({ items, selectedId, onSelect, kollisionIds = [] }) {
 // --- Möblierungs-Karte je Modell-Raum ------------------------------------------------------
 // plan = usePlanModel-Ergebnis (Hüllwände, Öffnungen, Innenwände) für die Tür-/Fenster-
 // Darstellung (Phase 43, MOEBEL-03); optional — ohne plan nur Umriss + Möbel wie zuvor.
-function RaumKarte({ zone, items, onItemsChange, plan, katalog }) {
+function RaumKarte({ zone, items, onItemsChange, plan, katalog, stufe: stufeRoh = "standard", nutzungVorgabe = "wohnen" }) {
   const { t } = useI18n();
+  const stufe = /** @type {"standard"|"B"|"R"} */ (stufeRoh === "B" || stufeRoh === "R" ? stufeRoh : "standard");
   const [selectedId, setSelectedId] = useState(null);
   const selected = items.find((it) => it.id === selectedId) || null;
   // Türen/Fenster an den Raumgrenzen (Hülle: Regel- und platzierte Öffnungen; Innenwände:
@@ -106,17 +111,18 @@ function RaumKarte({ zone, items, onItemsChange, plan, katalog }) {
     }),
     [zone, plan],
   );
-  // Überlappungen (KD-14) getrennt berechnen: die Ids markieren die Möbel in der
-  // Draufsicht und in der Liste, die Texte laufen in dieselbe amber Warnliste.
-  const kollisionen = useMemo(() => kollisionsWarnungen(items), [items]);
-  const kollisionIds = useMemo(
-    () => [...new Set(kollisionen.flatMap((w) => w.itemIds))],
-    [kollisionen],
-  );
-  const warnungen = useMemo(
-    () => [...moebelChecks(items, zone.points), ...kollisionen],
-    [items, zone.points, kollisionen],
-  );
+  // Musterhaus review item 8: the ONE movement-area check (moebelBewegung.bewegungsPruefung, norm by the room's usage) — the same rows
+  // as the interior plan, one row per pair; overlaps (KD-14) are its "moebel_koerper" rows.
+  const kontext = useMemo(() => raumKontext(zone, nutzungVorgabe === "arbeit" ? "arbeit" : "wohnen"), [zone, nutzungVorgabe]);
+  const pruefung = useMemo(() => {
+    const lvl = zone.level ?? 0;
+    const modellTueren = modellTuerFlaechen({ customWalls: plan?.customWalls, customWindows: plan?.customWindows, level: lvl });
+    const waende = innenWaende(zone, (plan?.customWalls || []).filter((/** @type {any} */ w) => (w?.level || 0) === lvl));
+    return bewegungsPruefung(items, zone, { stufe, kontext, tueren: raumTueren(zone, items, { modellTueren }), waende });
+  }, [items, zone, plan, stufe, kontext]);
+  const kollisionIds = useMemo(() => [...pruefung.kollisionIds], [pruefung]);
+  const kollisionen = useMemo(() => pruefung.warnungen.filter((w) => w.schluessel === BEWEGUNG_TEXTE.moebel_koerper), [pruefung]);
+  const warnungen = useMemo(() => pruefung.warnungen.map((w) => ({ ...w, text: bewegungsText(w, t) })), [pruefung, t]);
 
   // Katalog-Klick: Möbel in die Raummitte (Bounding-Box-Zentrum) setzen.
   const addTyp = (typId) => {
@@ -190,9 +196,10 @@ function RaumKarte({ zone, items, onItemsChange, plan, katalog }) {
               onItemMove={moveTo}
               onItemRotate={rotateId}
               oeffnungen={oeffnungen}
+              bewegungFuer={(it) => bewegungsRechtecke(it, stufe, kontext)}
             />
           </div>
-          <MoebelLegende />
+          <MoebelLegende bewegung={t("Bewegungsfläche je Objekt")} kollision={t("Konflikt (Hinweis)")} />
           {selected && (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1.5">
               <span className="text-xs font-medium text-sky-800 mr-1">
@@ -213,12 +220,13 @@ function RaumKarte({ zone, items, onItemsChange, plan, katalog }) {
           )}
           <MoebelListe items={items} selectedId={selectedId} onSelect={setSelectedId} kollisionIds={kollisionIds} />
           {warnungen.length > 0 && (
-            <div className="space-y-1">
+            <div className="space-y-1" data-testid="rk-warnungen">
               {warnungen.map((w, i) => (
-                <div key={i} className="flex items-start gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
+                <button key={i} type="button" onClick={() => setSelectedId(w.itemId)}
+                  className="flex w-full items-start gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-left text-[11px] text-amber-800 hover:opacity-80">
                   <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0 text-amber-600" />
                   {w.text}
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -254,6 +262,8 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
   // Phase 43: Hülle/Öffnungen/Innenwände des Projekts (read-only) für Tür-/Fenster-Kontext.
   const { project } = useProject();
   const plan = usePlanModel(project?.id);
+  // finding A-8: rooms whose name says nothing follow the building type of the project (office building ⇒ ASR A1.2)
+  const { nutzung: nutzungVorgabe, gesetzt: gebaeudeartGesetzt } = raumNutzungFuerProjekt(project);
   // Phase 43 (MOEBEL-02): Geschossplan als Hauptansicht, Raum-Karten als zweite Ansicht.
   // Aktiver Raum und Geschoss überleben den Ansichtswechsel.
   const [ansicht, setAnsicht] = useState("plan");
@@ -265,7 +275,72 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
     if (z) setLevel(z.level ?? 0);
   };
   const itemsFuer = useCallback((z) => moebelFuerZone(moeblierung, z), [moeblierung]);
-  const schreibe = (z, items) => onMoeblierungChange?.(mitMoebelFuerZone(moeblierung, z, items));
+  // Musterhaus review 15.12.2026 ("Strg+Z tut nichts"): undo / redo of the furniture with the page's history rule (komplexHistorie.js) — a
+  // step is the furniture state before a change, a drag (pointer held down in the furniture area) is ONE step. Ctrl+Z, Ctrl+Y /
+  // Ctrl+Shift+Z and the buttons ↶ ↷; inside a text field the browser keeps its own undo. Every writer of this tab goes through aendern.
+  const verlauf = useRef(leereKomplexHistorie());
+  const [verlaufStand, setVerlaufStand] = useState({ zurueck: 0, vor: 0 });
+  const verlaufSetzen = (/** @type {import("@core/lib/komplexHistorie.js").KomplexHistorie} */ h) => {
+    verlauf.current = h;
+    setVerlaufStand({ zurueck: h.past.length, vor: h.future.length });
+  };
+  const moeblierungRef = useRef(moeblierung);
+  moeblierungRef.current = moeblierung;
+  // finding A-1: furniture this tab did not write (other project, late load, discard, other tab) ends the history. Layout effect: it
+  // runs in the commit itself, before a further pointer move of a drag can write the next own state.
+  const eigenerStand = useRef(/** @type {any} */ (null));
+  const gezeigterStand = useRef(moeblierung);
+  useLayoutEffect(() => {
+    const h = historieNachStand(verlauf.current, gezeigterStand.current, moeblierung, eigenerStand.current);
+    gezeigterStand.current = moeblierung;
+    if (h !== verlauf.current) verlaufSetzen(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moeblierung]);
+  /** @param {any} neu new furniture of the project @param {string} [label] */
+  const aendern = (neu, label = "Möbel") => {
+    verlaufSetzen(aufzeichnen(verlauf.current, moeblierungRef.current, { label }));
+    eigenerStand.current = neu;
+    onMoeblierungChange?.(neu);
+  };
+  /** @param {"zurueck"|"vor"} richtung */
+  const schritt = (richtung) => {
+    const r = richtung === "vor" ? schrittVor(verlauf.current, moeblierungRef.current) : schrittZurueck(verlauf.current, moeblierungRef.current);
+    if (!r) return;
+    verlaufSetzen(r.historie);
+    eigenerStand.current = r.werte;
+    onMoeblierungChange?.(r.werte);
+  };
+  const schrittRef = useRef(schritt);
+  schrittRef.current = schritt;
+  useEffect(() => {
+    const taste = (/** @type {KeyboardEvent} */ e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const ziel = /** @type {any} */ (e.target);
+      if (ziel && typeof ziel.closest === "function" && ziel.closest("input, textarea, select, [contenteditable='true']")) return;
+      const k = String(e.key).toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); schrittRef.current("zurueck"); }
+      else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); schrittRef.current("vor"); }
+    };
+    // the release closes the drag a moment later: the change of the last pointer move arrives after this event
+    /** @type {ReturnType<typeof setTimeout>|null} */
+    let ende = null;
+    const hoch = () => {
+      if (!verlauf.current.ziehe) return;
+      if (ende) clearTimeout(ende);
+      ende = setTimeout(() => { ende = null; verlauf.current = gesteEnde(verlauf.current); }, 80);
+    };
+    window.addEventListener("keydown", taste);
+    window.addEventListener("pointerup", hoch);
+    window.addEventListener("pointercancel", hoch);
+    return () => {
+      if (ende) clearTimeout(ende);
+      window.removeEventListener("keydown", taste);
+      window.removeEventListener("pointerup", hoch);
+      window.removeEventListener("pointercancel", hoch);
+    };
+  }, []);
+  const gesteBeginnt = () => { verlauf.current = gesteStart(verlauf.current); };
+  const schreibe = (z, items) => aendern(mitMoebelFuerZone(moeblierung, z, items));
 
   // W-1118-02: the migration on open (guid:/id:/legacy keys) runs in ComplexDesigner once both records are loaded — not here,
   // so the readers of the other tabs see the moved keys too. This tab shows what is left: "Möbel ohne Raum" — entries no room
@@ -281,17 +356,17 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
   /** @param {Record<string, string>} zuordnung stored key → zoneKey of the target room */
   const zuweisen = (zuordnung) => {
     const neu = ohneRaumZuweisen(moeblierung, zones, zuordnung);
-    if (neu !== moeblierung) onMoeblierungChange?.(neu);
+    if (neu !== moeblierung) aendern(neu, "Zuordnung");
   };
   // Review R-1: "Alle zuweisen" takes the rows whose target is the proposal — the row's OWN room (moebelOhneRaum never proposes a
   // foreign one) — or a room the person picked in that row; a row without either stays.
   const alleZuweisbar = ohneRaum.filter((e) => zielVon(e));
-  /** Review R-3: removing deletes the furniture for good (autosaved, no undo) — only after a confirmation. @param {{key: string, items: any[]}} e */
+  /** Review R-3: removing asks first; since 15.12.2026 it is a step of the furniture history (Ctrl+Z brings it back). @param {{key: string, items: any[]}} e */
   const verwaisteEntfernen = (e) => {
-    if (!window.confirm(t("{{n}} Möbel endgültig entfernen? Das lässt sich nicht rückgängig machen.").replace("{{n}}", String(e.items.length)))) return;
+    if (!window.confirm(t("{{n}} Möbel entfernen? Strg+Z holt sie zurück.").replace("{{n}}", String(e.items.length)))) return;
     const rest = { ...moeblierung };
     delete rest[e.key];
-    onMoeblierungChange?.(rest);
+    aendern(rest, "Entfernen");
   };
   /** "Name (Geschoss)" of a room. @param {any} z */
   const raumText = (z) => `${z?.name || t("Raum")} (${geschossLabel(z)})`;
@@ -329,9 +404,13 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
         <CardTitle className="flex items-center gap-2 text-base">
           <Sofa className="w-4 h-4" /> Innenausbau
         </CardTitle>
-        <Button size="sm" onClick={add}><Plus className="w-4 h-4 mr-1" /> Raumkonzept</Button>
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="outline" onClick={() => schritt("zurueck")} disabled={!verlaufStand.zurueck} aria-label={t("Rückgängig")} title={`${t("Rückgängig")} (Strg+Z)`} data-testid="ia-rueckgaengig"><Undo2 className="w-4 h-4" /></Button>
+          <Button size="sm" variant="outline" onClick={() => schritt("vor")} disabled={!verlaufStand.vor} aria-label={t("Wiederholen")} title={`${t("Wiederholen")} (Strg+Y)`} data-testid="ia-wiederholen"><Redo2 className="w-4 h-4" /></Button>
+          <Button size="sm" onClick={add}><Plus className="w-4 h-4 mr-1" /> Raumkonzept</Button>
+        </div>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-5" onPointerDownCapture={gesteBeginnt}>
         {/* Möblierung: Geschossplan (alle Räume eines Geschosses) oder Raum-Karten (Zonen aus der gemeinsamen Quelle) */}
         {zones.length > 0 ? (
           <Tabs value={ansicht} onValueChange={setAnsicht}>
@@ -374,6 +453,13 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
                 ))}
               </div>
             )}
+            {(nutzungVorgabe === "arbeit" || !gebaeudeartGesetzt) && ansicht !== "katalog" && (
+              <p className="mt-2 text-[11px] text-muted-foreground" data-testid="ia-nutzung-vorgabe">
+                {nutzungVorgabe === "arbeit"
+                  ? t("Bewegungsflächen: Räume ohne eindeutigen Namen gelten nach der Bauaufgabe des Projekts als Arbeitsstätte (ASR A1.2).")
+                  : t("Bewegungsflächen: Räume ohne eindeutigen Namen gelten als Wohnung. Bei Büro- und Gewerbebauten die Bauaufgabe in der Kostenkontrolle eintragen, dann gilt ASR A1.2.")}
+              </p>
+            )}
             <TabsContent value="plan">
               <MoeblierungsPlan
                 plan={plan}
@@ -388,6 +474,7 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
                 onAktivChange={waehleRaum}
                 bewegungStufe={complexData?.bewegung_stufe || "standard"}
                 onBewegungStufeChange={onBewegungStufeChange}
+                nutzungVorgabe={nutzungVorgabe}
               />
             </TabsContent>
             <TabsContent value="raeume">
@@ -396,12 +483,14 @@ export default function InteriorDesigner({ complexData, onInteriorDesignsChange,
                   const key = zoneKey(z);
                   return (
                     <RaumKarte
+                      nutzungVorgabe={nutzungVorgabe}
                       key={key}
                       zone={z}
                       items={itemsFuer(z)}
                       onItemsChange={(items) => schreibe(z, items)}
                       plan={plan}
                       katalog={katalog}
+                      stufe={complexData?.bewegung_stufe === "B" || complexData?.bewegung_stufe === "R" ? complexData.bewegung_stufe : "standard"}
                     />
                   );
                 })}

@@ -5,7 +5,7 @@
 // plans are disabled with a visible reason and the drawings tab shows an empty
 // state with the way to a building; no built-in letterhead subtitle.
 import { seitenWurzel } from "@core/lib/utils";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, Suspense, lazy } from "react";
 import { useTabParam } from "@core/lib/useTabParam";
 
 import { Link } from "react-router-dom";
@@ -24,7 +24,7 @@ import { schreibenLink } from "@/lib/schriftverkehr/deepLink.js";
 import { nachtraegeDesProjekts } from "@core/lib/nachtraege";
 import { toast } from "sonner";
 import {
-  FileText, Download, FileDown, Upload, Trash2, FileUp, Ruler, Loader2, Building2, ArrowRight, ClipboardList,
+  FileText, Download, FileDown, Upload, Trash2, FileUp, Ruler, Loader2, Building2, ArrowRight, BookOpen, ClipboardList,
 } from "lucide-react";
 import ReportDocument from "@/components/reports/ReportDocument";
 // 90-08: stored, numbered minutes with carry-forward of open tasks.
@@ -49,8 +49,10 @@ const REPORT_TYPES = [
 // bitApi.entities is typed as {} for tsc (entities are created at runtime).
 const entities = () => /** @type {any} */ (bitApi.entities);
 
+const BueroWissenReiter = lazy(() => import("../components/reports/BueroWissenReiter"));
+
 /** Tab keys of the page (the TabsTrigger values) — module level, as useTabParam requires. */
-const BERICHTE_REITER = Object.freeze(["report", "drawings", "docs", "protokolle"]);
+const BERICHTE_REITER = Object.freeze(["report", "drawings", "docs", "protokolle", "wissen"]);
 
 export default function Reports() {
   const { projectId, project } = useProject();
@@ -203,6 +205,7 @@ export default function Reports() {
             <TabsTrigger value="drawings"><Ruler className="w-4 h-4 mr-2" /> Zeichnungen</TabsTrigger>
             <TabsTrigger value="docs"><FileUp className="w-4 h-4 mr-2" /> Dokumente</TabsTrigger>
             <TabsTrigger value="protokolle"><ClipboardList className="w-4 h-4 mr-2" /> {t("Protokolle")}</TabsTrigger>
+            <TabsTrigger value="wissen"><BookOpen className="w-4 h-4 mr-2" /> {t("Büro-Wissen")}</TabsTrigger>
           </TabsList>
 
           {/* Report */}
@@ -264,6 +267,7 @@ export default function Reports() {
 
                 <Card className="border-0 shadow-sm rounded-xl"><CardContent className="p-4 space-y-1.5">
                   <div className="text-xs text-slate-500">{t("Briefkopf")}</div>
+                  <img src={import.meta.env.BASE_URL+"icons/icon-192.png"} width="40" height="40" alt="BIT-Atelier" />
                   <div className="text-sm font-medium text-slate-800">{briefkopf.office}</div>
                   {briefkopf.tagline && <div className="text-[11px] text-slate-400">{briefkopf.tagline}</div>}
                   {(briefkopf.address || briefkopf.contact) && (
@@ -328,6 +332,10 @@ export default function Reports() {
           {/* Documents */}
           <TabsContent value="protokolle" className="pt-4">
             <ProtokollBuch />
+          </TabsContent>
+
+          <TabsContent value="wissen" className="pt-4">
+            <Suspense fallback={null}><BueroWissenReiter /></Suspense>
           </TabsContent>
 
           <TabsContent value="docs" className="pt-4">

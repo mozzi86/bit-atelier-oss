@@ -8,7 +8,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { seitenUrl, rechtsRueckweg, PROJEKT_PARAMETER } from '@core/lib/seitenLink.js';
+import { ohneParameter, seitenUrl, rechtsRueckweg, PROJEKT_PARAMETER } from '@core/lib/seitenLink.js';
 
 const DEMO = {
   serverlos: true,
@@ -138,4 +138,13 @@ describe('seitenUrl — Standardumgebung unter node', () => {
     // the base path falls back to "/" and the link is relative.
     assert.equal(seitenUrl('IfcViewer', { sel: 'abc' }), '/IfcViewer?sel=abc');
   });
+});
+
+it("ohneParameter geht von der echten Adresse aus und lässt das aktive Projekt stehen", () => {
+  // the project was switched to B past the router; only the served parameters go
+  assert.equal(ohneParameter(["plan", "format"], { search: "?projekt=B&tab=bim&plan=ansicht&format=pdf", hash: "" }).toString(), "projekt=B&tab=bim");
+  assert.equal(ohneParameter(["dokument"], { search: "?projekt=B&dokument=d1", hash: "#abschnitt" }).toString(), "projekt=B");
+  // HashRouter: the query of the route stands behind the "#", the project before it stays out of the route
+  assert.equal(ohneParameter(["plan"], { search: "?projekt=B", hash: "#/ComplexDesigner?tab=bim&plan=ansicht" }).toString(), "tab=bim");
+  assert.equal(ohneParameter(["plan"], { search: "?projekt=B", hash: "#/ComplexDesigner" }).toString(), "");
 });

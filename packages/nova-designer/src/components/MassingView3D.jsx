@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Camera } from "lucide-react";
 import { useI18n } from "@core/lib/i18n";
+import { hoeheAn } from "@core/lib/massing/gelaende.js";
 import { lichtrichtung } from "@designer/lib/sonnenstand";
 import { mittelklickZaehler } from "@core/lib/mittelklick";
 import { radGestenLeser } from "@core/lib/radGeste.js"; // 115-01: mouse wheel / trackpad pinch / two-finger swipe
@@ -381,7 +382,7 @@ export default function MassingView3D({
   sonne = null, schatten = true, nordwinkel = 0, nachbarn = [],
   massstab = null, info = null, kameraRef = null,
   fokusZonen = null, geschossHoehe = 3, weitereKoerper = null, gelaende = null, pushPull = null, riegel3d = null,
-  flaecheMarke = null, untergeschoss = null, hauptdach = null,
+  flaecheMarke = null, untergeschoss = null, hauptdach = null, karte = null,
 }) {
   const { t, lang } = useI18n();
   const mountRef = useRef(null);
@@ -495,6 +496,8 @@ export default function MassingView3D({
     scene.add(ugGroup);
     const rgGroup = new THREE.Group(); // 98-09: residential bars (unit boxes per storey)
     scene.add(rgGroup);
+    const karteGroup = new THREE.Group(); // Plan 2030 D4: outdoor map
+    scene.add(karteGroup);
     const fmGroup = new THREE.Group(); // 107-06: outline + normal arrow of the face picked for push/pull
     scene.add(fmGroup);
 
@@ -728,7 +731,7 @@ export default function MassingView3D({
       starteZoom(bis, G);
     };
 
-    Object.assign(three.current, { renderer, scene, camera, group, nbGroup, fzGroup, mkGroup, glGroup, ugGroup, rgGroup, fmGroup, dir, requestRender, anwenden, startLoop, starteYaw, starteZoom, starteHome, zoomMitte, tweenBeenden, reduziert });
+    Object.assign(three.current, { renderer, scene, camera, group, nbGroup, fzGroup, mkGroup, glGroup, ugGroup, rgGroup, karteGroup, fmGroup, dir, requestRender, anwenden, startLoop, starteYaw, starteZoom, starteHome, zoomMitte, tweenBeenden, reduziert });
     anwenden();
     // 107-06: read-only hook for headless checks (e2e): where a site point (m; x/y plan, z height) appears on the canvas (CSS px
     // from the canvas' top left), through the real camera — the same way a pointer would hit it. Not part of the UI.
@@ -1514,6 +1517,33 @@ export default function MassingView3D({
     }
     tt.requestRender?.();
   }, [gelaende, siteW, siteD, ugErgebnis]);
+
+  // Plan 2030 D4: outdoor map (noise, sun, wind) as coloured cells on the ground, following the sandbox terrain where there is one.
+  // karte = {zelle: m, zellen: [{x, y site metres, k: colour index}], farben: hex[]} or null
+  useEffect(() => {
+    const tt = three.current;
+    if (wrapperRef.current) wrapperRef.current.dataset.isoKarte = String(karte?.zellen.length ?? 0);
+    if (!tt.karteGroup) return;
+    clearGroup(tt.karteGroup);
+    if (karte?.zellen.length) {
+      const { siteW: sw, siteD: sd } = propsRef.current, r = karte.zelle / 2;
+      /** @type {number[]} */
+      const pos = [];
+      /** @type {number[]} */
+      const col = [];
+      const farben = karte.farben.map((/** @type {string} */ f) => new THREE.Color(f));
+      for (const c of karte.zellen) for (const [i, j] of [[-1, -1], [-1, 1], [1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const p = { x: c.x + i * r, y: c.y + j * r }, f = farben[c.k];
+        pos.push(toX3d(p, sw), (gelaendeOk ? hoeheAn(gelaende, p) : 0) + 0.08, toZ3d(p, sd)); // 8 cm above the ground: no z-fighting
+        col.push(f.r, f.g, f.b);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      tt.karteGroup.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })));
+    }
+    tt.requestRender?.();
+  }, [karte, gelaende, gelaendeOk, siteW, siteD]);
 
   // 98-09: residential bars — one extruded box per unit and storey in the unit-type colour (a 15 cm
   // gap between storeys keeps the floors readable, like the reference video). One material per type.

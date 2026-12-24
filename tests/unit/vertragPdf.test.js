@@ -35,7 +35,7 @@ async function text(bytes) {
 test("HONORAR_BRIEFE: drei Bauer mit Version", () => {
   // 115: version 2 — amount table before closing text and greeting (tests/unit/briefSchluss.test.js).
   // 105-19 follow-up: version 3 — wording of 2, the fixed PDF also carries /Lang (tests/unit/pdfMetadaten-nachgang.test.js).
-  for (const k of ["honorarangebot", "auftragsbestaetigung", "honorarnachtrag"]) assert.equal(HONORAR_BRIEFE[k].version, 3, k);
+  for (const k of ["honorarangebot", "auftragsbestaetigung", "honorarnachtrag"]) assert.equal(HONORAR_BRIEFE[k].version, 4, k);
 });
 
 test("Auftragsbestätigung: Inhalt, § 15, Zahlungsziel mit Quelle, Termine, Haftung; Hash reproduzierbar", async () => {

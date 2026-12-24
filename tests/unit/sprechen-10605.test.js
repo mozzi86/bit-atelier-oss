@@ -8,7 +8,7 @@ import { befehlsRegister } from "@core/lib/befehlsregister.js";
 import { aenderungsBefehleRegistrieren } from "@core/lib/zeigen/aenderungsBefehle.js";
 import { auswahlBefehleRegistrieren } from "@core/lib/zeigen/auswahlBefehle.js";
 import { eingabeAusfuehren, eingabeBefehlRegistrieren } from "@core/lib/zeigen/eingabe.js";
-import { sprechAblauf, antwortSatz } from "@core/lib/zeigen/sprechAblauf.js";
+import { sprechAblauf, antwortSatz, istBemerkung } from "@core/lib/zeigen/sprechAblauf.js";
 import { vorschlagSpeicher } from "@core/lib/zeigen/vorschlagSpeicher.js";
 import { auswahlKontext } from "@core/lib/zeigen/auswahlKontext.js";
 import { modellFragen, agentAuftrag, AUFTRAG_MAX_ZEICHEN, zielGuids } from "@core/lib/zeigen/sprachAgent.js";
@@ -636,4 +636,23 @@ test("Review 106-05: IFC-Standardeigenschaft nur, wo das IFC4-Common-Set sie ken
   const eigen = eigenschaftSetzen(el("IfcWall", { Pset_WallCommon: { loadbearing: false } }), { name: "tragend", wert: "ja" }, { zeit: "2026-10-25T10:00:00.000Z" });
   assert.equal(eigen.journal?.eigenschaft, "loadbearing");
   assert.equal(eigen.journal?.wert, true);
+});
+
+test("nur eine Bemerkung darf Titel eines Befunds werden, kein Befehl und keine Modelländerung (Befund D-7)", async () => {
+  const f = flaeche({ customWalls: [] });
+  const ablauf = sprechAblauf({ register: f.reg, kontext: f.kontext });
+  assert.equal(istBemerkung(await ablauf.verarbeiten("Riss über der Tür", "sprache")), true);
+  assert.equal(istBemerkung(await ablauf.verarbeiten("nein", "sprache")), false);
+  // the grammar refuses these ("Die Türbreite fehlt …"), but nothing ran: they are defects, not commands
+  for (const satz of ["Tür klemmt", "Tür fehlt", "Tür 10 cm zu niedrig"]) {
+    const r = await ablauf.verarbeiten(satz, "sprache");
+    assert.deepEqual([r.art, istBemerkung(r)], ["abgelehnt", true], satz);
+  }
+  // refused answers and refused commands are none
+  for (const satz of ["ja", "ok", "rückgängig", "Tür 1,01"]) {
+    const r = await ablauf.verarbeiten(satz, "sprache");
+    assert.deepEqual([r.art, istBemerkung(r)], ["abgelehnt", false], satz);
+  }
+  assert.equal(istBemerkung({ art: "modell", vorschlaege: 1 }), false);
+  assert.equal(istBemerkung({ art: "modell", vorschlaege: 0 }), true);
 });

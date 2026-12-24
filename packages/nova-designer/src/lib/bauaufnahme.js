@@ -10,6 +10,8 @@
 //
 // In:  stored layer (any shape) or user patches. Out: hardened layer, checks with plain-text warnings.
 
+import { drehungFehlt } from "@core/lib/zeigen/xrPasspunkte.js";
+
 /** Survey methods (German labels for the UI). */
 export const VERFAHREN = Object.freeze({
   tls: "Terrestrisches Laserscanning (TLS)",
@@ -32,6 +34,7 @@ export const GENAUIGKEIT = Object.freeze({
 export const BAUAUFNAHME_DEFAULT = Object.freeze({
   lieferungen: [],
   georeferenz: { crs: "", nullpunkt_e: null, nullpunkt_n: null, okff_eg_nhn: null, drehung_grad: null },
+  passpunkte: [],
 });
 
 const zahl = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -39,8 +42,9 @@ const text = (v) => (typeof v === "string" ? v : "");
 
 /**
  * Normalise a stored layer: unknown keys dropped, numbers as numbers or null, every delivery with an id.
+ * passpunkte (Plan 2030 D1): marks on the ground with grid coordinates e/n and NHN height h, m — AR on site is aligned with them.
  * @param {any} raw
- * @returns {{lieferungen: Array<{id: string, verfahren: string, genauigkeit: string, dienstleister: string, bericht: string, datum: string, bemerkung: string}>, georeferenz: {crs: string, nullpunkt_e: number|null, nullpunkt_n: number|null, okff_eg_nhn: number|null, drehung_grad: number|null}}}
+ * @returns {{passpunkte: Array<{id: string, name: string, e: number|null, n: number|null, h: number|null}>, lieferungen: Array<{id: string, verfahren: string, genauigkeit: string, dienstleister: string, bericht: string, datum: string, bemerkung: string}>, georeferenz: {crs: string, nullpunkt_e: number|null, nullpunkt_n: number|null, okff_eg_nhn: number|null, drehung_grad: number|null}}}
  */
 export function bauaufnahmeHardened(raw) {
   const l = raw && typeof raw === "object" ? raw : {};
@@ -52,6 +56,7 @@ export function bauaufnahmeHardened(raw) {
       genauigkeit: Object.prototype.hasOwnProperty.call(GENAUIGKEIT, x?.genauigkeit) ? x.genauigkeit : "",
       dienstleister: text(x?.dienstleister), bericht: text(x?.bericht), datum: text(x?.datum), bemerkung: text(x?.bemerkung),
     })),
+    passpunkte: (Array.isArray(l.passpunkte) ? l.passpunkte : []).map((/** @type {any} */ p, /** @type {number} */ i) => ({ id: text(p?.id) || `pp-${i + 1}`, name: text(p?.name) || `P${i + 1}`, e: zahl(p?.e), n: zahl(p?.n), h: zahl(p?.h) })),
     georeferenz: {
       crs: text(g.crs), nullpunkt_e: zahl(g.nullpunkt_e), nullpunkt_n: zahl(g.nullpunkt_n),
       okff_eg_nhn: zahl(g.okff_eg_nhn), drehung_grad: zahl(g.drehung_grad),
@@ -96,6 +101,18 @@ export function bauaufnahmeChecks(layer) {
   }
   if (g.okff_eg_nhn == null) out.push({ key: "okff", status: "offen", text: "OKFF EG als NHN-Höhe fehlt — Höhenbezug zu Lageplan und Entwässerung nicht gesichert." });
   else if (g.okff_eg_nhn < -10 || g.okff_eg_nhn > 3000) out.push({ key: "okff_unplausibel", status: "warn", text: `OKFF EG ${g.okff_eg_nhn} m ü. NHN ist für Deutschland unplausibel — Wert prüfen.` });
+  if (drehungFehlt(g)) out.push({ key: "drehung_fehlt", status: "warn", text: "Drehung fehlt: LandXML, Koordinaten in Tickets und AR-Passpunkte nehmen die Planachsen als Gitternord an. Ist der Plan nach Gitternord ausgerichtet, 0 eintragen." });
   if (g.drehung_grad != null && (g.drehung_grad < -360 || g.drehung_grad > 360)) out.push({ key: "drehung", status: "warn", text: "Drehung außerhalb ±360° — Wert prüfen." });
   return out;
+}
+
+/**
+ * North angle of the project as a proposal for a missing rotation. Only a proposal: it refers to geographic north, the georeference to grid
+ * north (they differ by the meridian convergence, in Germany up to about 2.5°).
+ * @param {ReturnType<typeof bauaufnahmeHardened>} layer @param {any} nordwinkel complexData.nordwinkel, degrees (0 = default, says nothing)
+ * @returns {number|null} degrees; null = nothing to propose
+ */
+export function drehungVorschlag(layer, nordwinkel) {
+  const w = Number(nordwinkel);
+  return drehungFehlt(layer.georeferenz) && Number.isFinite(w) && w !== 0 ? w : null;
 }

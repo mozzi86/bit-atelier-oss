@@ -34,7 +34,7 @@ export const ERTRAGSBEIWERTE = Object.freeze({
 
 /** Hydraulic filter efficiency η (DIN 1989-1, 5.3) [ASSUMED 0,9]. */
 export const FILTER_ETA = 0.9;
-/** Fallback annual precipitation, mm/a [ASSUMED 650 — Franconian lowland; real value from the climate lookup]. */
+/** Fallback annual precipitation, mm/a [ASSUMED 650 — regional value; real value from the climate lookup]. */
 export const NIEDERSCHLAG_FALLBACK_MM = 650;
 /** Toilet flushing demand, l per person and day (DIN 1989-1 Tab. 3, household) [ASSUMED 24]. */
 export const WC_L_JE_PERSON_TAG = 24;

@@ -2,7 +2,10 @@
 // texts of PdfStudio.jsx. Format and guard as in every part file (tests/unit/i18nAbdeckung.test.js).
 // "Verwerfen", "Wiederherstellen" and "PDF herunterladen" already exist elsewhere and are not repeated.
 //
-// In:  nothing. Out: EN, merged into DICT.en through ./index.js.
+// LAZY part (index.js, sanctioned exception, 23.12.2026): not in the list of ./index.js. PdfStudio.jsx imports this file and calls
+// englischErgaenzen(EN) at module level, before any of these texts is shown; a NEW consumer of a key must do the same.
+//
+// In:  nothing. Out: EN, added to DICT.en by PdfStudio.jsx.
 
 /** @type {Record<string, string>} */
 export const EN = {

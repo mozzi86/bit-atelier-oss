@@ -61,7 +61,7 @@ export async function schreibenPdf(schreiben, { briefkopf, fixiert = null }) {
   const { schreiben: u, ersetzt } = umschreiben(schreiben);
   // 105-19 follow-up: /Lang only for letters of a layout version that carries it — a letter fixed before is rebuilt
   // byte for byte (its stored SHA-256).
-  const fix = fixiertFuerVersion(fixiert, layoutVersionVon(schreiben) >= LAYOUT_VERSION_MIT_SPRACHE);
+  const fix = fixiertFuerVersion(fixiert, layoutVersionVon(schreiben) >= LAYOUT_VERSION_MIT_SPRACHE, layoutVersionVon(schreiben) >= 3);
   const bytes = await erzeugeBriefPdf(briefLayout(/** @type {any} */ (briefModell(u, { briefkopf, datumText: datumText(u.datum) }))), { fixiert: fix });
   return { bytes, ersetzt, schreiben: u };
 }

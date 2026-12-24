@@ -28,10 +28,15 @@ const AUFRUFER = {
     art: "server", kontext: "projektStamm", grund: "Projektstamm; die Varianten rechnet die Seite (keine Datensätze)",
   },
   "src/components/ai/AgentChat.jsx": { art: "nutzer", grund: "nur die eigene Frage im Chat, keine Dateien" },
-  "src/components/ai/WorkflowBuilder.jsx": { art: "nutzer", grund: "Workflow-Name und feste Agentenliste" },
+  "src/components/ai/WorkflowBuilder.jsx": {
+    art: "server", kontext: "projektAudit", grund: "KI-Rollen am offenen Projekt (Plan 2030 C4); Ergebnisse früherer Rollen als daten-Blöcke",
+  },
   "src/components/ai/DataAnalysis.jsx": { art: "nutzer", grund: "eigener Freitext; Komponente ist nirgends eingebunden" },
   "src/components/feasibility/AIAssistant.jsx": {
     art: "nutzer", grund: "eigene Frage + ungespeicherte Machbarkeitswerte der Seite (Formularstand, kein Datensatz)",
+  },
+  "packages/nova-designer/src/components/SkizzeZuModellKarte.jsx": {
+    art: "nutzer", grund: "Foto der eigenen Handskizze + eigene Antworten auf Rückfragen (Plan 2030 A6); Bild über den geprüften Bild-Weg, kein Datensatz",
   },
 };
 

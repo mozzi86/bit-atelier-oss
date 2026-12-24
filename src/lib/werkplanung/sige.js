@@ -176,5 +176,6 @@ export async function vorankuendigungPdf({ s, projektName = "", jetzt = new Date
   pdf.setFontSize(8); pdf.text("Ort, Datum, Unterschrift Bauherr / verantwortlicher Dritter", L, y + 4);
   pdf.setFontSize(7); pdf.setTextColor(120); pdf.text(`ENTWURF – erstellt ${jetzt.toLocaleDateString("de-DE")}`, L, 289); pdf.setTextColor(0);
   const safe = String(projektName || "Projekt").replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40);
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname: `Vorankuendigung_${safe}_Entwurf.pdf`, offen };
 }

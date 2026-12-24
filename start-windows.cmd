@@ -22,10 +22,12 @@ if errorlevel 1 goto :ohne_node
 node -e "var v=process.versions.node.split('.').map(Number);process.exit(v[0]>22||(v[0]===22&&v[1]>=9)?0:1)"
 if errorlevel 1 goto :node_alt
 
+if /i "%~1"=="--buero" if not exist "node_modules\.bin\vite.cmd" goto :voll_installieren
 if exist "node_modules\" goto :build_pruefen
-if exist "dist\index.html" goto :nur_laufzeit
-echo [BIT-Atelier] First start from source: installing packages and building the app - this takes several minutes ...
-call npm ci --no-audit --no-fund
+if /i not "%~1"=="--buero" if exist "dist\index.html" goto :nur_laufzeit
+:voll_installieren
+echo [BIT-Atelier] Source build: installing packages and building the app - this takes several minutes ...
+call npm ci --include=dev --no-audit --no-fund
 if errorlevel 1 goto :npm_fehler
 goto :build_pruefen
 
@@ -35,9 +37,16 @@ call npm ci --omit=dev --no-audit --no-fund
 if errorlevel 1 goto :npm_fehler
 
 :build_pruefen
+if /i "%~1"=="--buero" goto :buero
 if exist "dist\index.html" goto :starten
 echo [BIT-Atelier] Building the app ...
 call npm run build
+if errorlevel 1 goto :fehler
+
+goto :starten
+
+:buero
+call npm run build -- --mode buero
 if errorlevel 1 goto :fehler
 
 :starten

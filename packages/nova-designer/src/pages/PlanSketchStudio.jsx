@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import SketchStudio from "@sketch/pages/SketchStudio.jsx";
 import { useProject } from "@core/lib/ProjectContext";
+import SkizzeZuModellKarte from "@designer/components/SkizzeZuModellKarte"; // Plan 2030 A6
 import { useSketchLayer } from "@designer/lib/useSketchLayer";
 import { planAusDatensatz, transparenzPausen } from "@designer/lib/skizzePause";
 import { setzeProjektAufbauten } from "@core/lib/bauteil/aufbauten.js";
@@ -33,5 +34,13 @@ export default function PlanSketchStudio() {
       <div className="p-6 text-sm text-slate-500">Sketch des Projekts wird geladen…</div>
     );
   }
-  return <SketchStudio key={geladen.nonce} initialJson={geladen.json} onPersist={speichern} pausen={pausen} />;
+  return (
+    <>
+      {/* Same width and side padding as the sketch page below, so the card lines up with it instead of touching the header. */}
+      <div className="mx-auto max-w-[1500px] px-6 pt-6">
+        <SkizzeZuModellKarte key={`skm-${project.id}`} projekt={project} />
+      </div>
+      <SketchStudio key={geladen.nonce} initialJson={geladen.json} onPersist={speichern} pausen={pausen} />
+    </>
+  );
 }

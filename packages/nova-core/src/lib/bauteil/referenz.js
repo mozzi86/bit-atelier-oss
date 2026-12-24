@@ -286,7 +286,20 @@ export function eckfueller(waende, toleranz_m = 0.3, geschosse = undefined) {
     const g = wandGeometrie(w);
     pts.push({ x: w.a.x, z: w.a.z, w, g }, { x: w.b.x, z: w.b.z, w, g });
   }
-  const benutzt = new Array(pts.length).fill(false);
+  // Musterhaus 06.12.2026: an end that butts against the FACE of another wall of the storey (on its body face, the foot of the perpendicular
+  // inside that wall's length) is a butt joint, not a corner — the other wall closes it. Before, such an end within 0.3 m of a
+  // neighbour's end made a false corner whose pillar (thickest wall) stood out of the thin wall into the room (a 0.40 m low wall
+  // butting against a 0.115 m wall near its end: a pillar 11 cm into the stairwell). [ASSUMED] 2 cm face tolerance, 5 cm from the ends.
+  const stumpf = pts.map((p) => waende.some((w2) => {
+    if (w2 === p.w || w2.level !== p.w.level) return false;
+    const g2 = wandGeometrie(w2), lang = Math.hypot(w2.b.x - w2.a.x, w2.b.z - w2.a.z);
+    if (lang < 1e-6) return false;
+    const m = g2.koerperMitte, t = (p.x - w2.a.x) * g2.richtung.x + (p.z - w2.a.z) * g2.richtung.z;
+    if (t < 0.05 || t > lang - 0.05) return false;
+    const quer = Math.abs((p.x - m.x) * -g2.richtung.z + (p.z - m.z) * g2.richtung.x); // distance from the body centre line, m
+    return Math.abs(quer - g2.dicke_m / 2) <= 0.02;
+  }));
+  const benutzt = pts.map((_, i) => stumpf[i]);
   /** @type {Eckfueller[]} */
   const ergebnis = [];
   for (let i = 0; i < pts.length; i++) {

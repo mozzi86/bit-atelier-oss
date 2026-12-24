@@ -10,6 +10,10 @@
 //   - SEEN when it lies wholly behind the section line (q < 0, [ASSUMED] viewing direction: the side of the back wall whose windows the
 //     section draws in elevation): the outline of its rectangle in view weight;
 //   - left out when it lies wholly in front of the section line (removed with the cut-away part of the building).
+// Musterhaus review 15.12.2026 ("so sieht der Treppenlauf aus?"): a body is no longer a box from its lowest point to its top. A tread with a
+// sloped soffit (unten_ring_m, the flight plate under the steps) is cut along that soffit, a seen body is the outline of its corners
+// (convex hull of the vertical prism), and the pieces of one flight / the landing are merged into ONE silhouette per part
+// (wandZuege.konvexeVereinigen): steps on top, the smooth sloped underside of the plate below — instead of a stack of floating boxes.
 // Railings (bauteil/treppeGelaender.js) are drawn as the handrail line (nosing line + height) where the railing lies on the seen side or
 // crosses the section line. Heights: absolute, from the floor the stair stands on (treppeRegeln.treppenBezug, 124-39).
 //
@@ -20,12 +24,31 @@ import { treppenBezug, r3 } from "../bauteil/treppeRegeln.js";
 import { gelaenderLinien } from "../bauteil/treppeGelaender.js";
 import { treppeErgebnis, treppePrismen } from "./treppePlan.js";
 import { schnittRahmen } from "../bauteil/schnittRahmen.js"; // 115-08: moved / turned-round section
+import { konvexeVereinigen } from "../bauteil/wandZuege.js"; // Musterhaus review 15.12.2026: one silhouette per flight / landing
 
 /**
  * @typedef {{s_m: number, h_m: number}} SchnittPkt
- * @typedef {{treppe: number|string, ring: SchnittPkt[]}} SchnittFlaeche
+ * @typedef {{treppe: number|string, ring: SchnittPkt[], tiefe_m?: number}} SchnittFlaeche  tiefe_m (seen parts): distance of their
+ *   nearest point behind the section line, m — the renderer draws seen parts from the farthest to the nearest (Musterhaus review 15.12.2026)
  * @typedef {{treppe: number|string, punkte: SchnittPkt[]}} SchnittLinie
  */
+
+/**
+ * Convex hull (monotone chain, counter-clockwise) of points in (s, h) as {x, z}.
+ * @param {Array<{x: number, z: number}>} pts
+ * @returns {Array<{x: number, z: number}>}
+ */
+function huelle(pts) {
+  const p = [...pts].sort((a, b) => a.x - b.x || a.z - b.z);
+  const kreuz = (/** @type {any} */ o, /** @type {any} */ a, /** @type {any} */ b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+  /** @type {Array<{x: number, z: number}>} */
+  const unten = [];
+  for (const q of p) { while (unten.length >= 2 && kreuz(unten[unten.length - 2], unten[unten.length - 1], q) <= 1e-12) unten.pop(); unten.push(q); }
+  /** @type {Array<{x: number, z: number}>} */
+  const oben = [];
+  for (const q of [...p].reverse()) { while (oben.length >= 2 && kreuz(oben[oben.length - 2], oben[oben.length - 1], q) <= 1e-12) oben.pop(); oben.push(q); }
+  return [...unten.slice(0, -1), ...oben.slice(0, -1)];
+}
 
 /**
  * Projection of the stairs onto the section (see file head).
@@ -47,22 +70,44 @@ export function treppenImSchnitt(treppen, model, gs, achse) {
     const lvl = Math.round(Number(t.level) || 0);
     const erg = treppeErgebnis(t, geschosshoehe(lvl, gs ?? undefined));
     const boden = treppenBezug(model, lvl, gs ?? undefined).boden_m;
-    const rechteck = (/** @type {number} */ s0, /** @type {number} */ s1, /** @type {number} */ h0, /** @type {number} */ h1) =>
-      [{ s_m: r3(s0), h_m: r3(boden + h0) }, { s_m: r3(s1), h_m: r3(boden + h0) }, { s_m: r3(s1), h_m: r3(boden + h1) }, { s_m: r3(s0), h_m: r3(boden + h1) }];
+    /** @type {Map<string, Array<Array<{x: number, z: number}>>>} pieces per part and kind, in (s, h) as {x, z} */
+    const gruppen = new Map();
+    /** @type {Map<string, number>} nearest distance behind the line per group (seen parts) */
+    const tiefe = new Map();
+    const sammle = (/** @type {string} */ g, /** @type {Array<{x: number, z: number}>} */ poly) => {
+      if (poly.length < 3) return;
+      if (!gruppen.has(g)) gruppen.set(g, []);
+      /** @type {Array<Array<{x: number, z: number}>>} */ (gruppen.get(g)).push(poly);
+    };
     for (const k of treppePrismen(t, erg)) {
       const qs = k.ring.map(qv), ss = k.ring.map(sv);
+      // bottom height per corner: the sloped soffit where the body has one, else its flat bottom
+      const unten = k.ring.map((/** @type {any} */ _, /** @type {number} */ j) => (Array.isArray(k.unten_ring_m) && k.unten_ring_m.length === k.ring.length ? k.unten_ring_m[j] : k.unten_m));
+      const teil = String(k.teil || "lauf1");
       if (Math.min(...qs) < -1e-6 && Math.max(...qs) > 1e-6) {
-        // the cut interval: where the ring's edges cross q = 0 (convex rings: one interval)
-        /** @type {number[]} */
+        // the cut interval: where the ring's edges cross q = 0 (convex rings: one interval), with the soffit height there
+        /** @type {Array<{s: number, u: number}>} */
         const schnitt = [];
         for (let j = 0; j < k.ring.length; j += 1) {
-          const qa = qs[j], qb = qs[(j + 1) % qs.length], sa = ss[j], sb = ss[(j + 1) % ss.length];
-          if (Math.abs(qa) <= 1e-6) schnitt.push(sa);
-          else if (qa * qb < 0) schnitt.push(sa + ((sb - sa) * qa) / (qa - qb));
+          const jb = (j + 1) % qs.length;
+          const qa = qs[j], qb = qs[jb], sa = ss[j], sb = ss[jb];
+          if (Math.abs(qa) <= 1e-6) schnitt.push({ s: sa, u: unten[j] });
+          else if (qa * qb < 0) { const w = qa / (qa - qb); schnitt.push({ s: sa + (sb - sa) * w, u: unten[j] + (unten[jb] - unten[j]) * w }); }
         }
-        if (schnitt.length >= 2 && Math.max(...schnitt) - Math.min(...schnitt) > 1e-4) aus.geschnitten.push({ treppe: id, ring: rechteck(Math.min(...schnitt), Math.max(...schnitt), k.unten_m, k.oben_m) });
+        schnitt.sort((a, b) => a.s - b.s);
+        const a = schnitt[0], b = schnitt[schnitt.length - 1];
+        if (schnitt.length >= 2 && b.s - a.s > 1e-4) sammle(`g|${teil}`, [{ x: a.s, z: a.u }, { x: b.s, z: b.u }, { x: b.s, z: k.oben_m }, { x: a.s, z: k.oben_m }]);
       } else if (Math.max(...qs) <= 1e-6) {
-        aus.ansicht.push({ treppe: id, ring: rechteck(Math.min(...ss), Math.max(...ss), k.unten_m, k.oben_m) });
+        // seen: the outline of the vertical prism = convex hull of its corners at the bottom (soffit) and at the top
+        tiefe.set(`a|${teil}`, Math.min(tiefe.get(`a|${teil}`) ?? Infinity, -Math.max(...qs)));
+        sammle(`a|${teil}`, huelle([...ss.map((x, j) => ({ x, z: unten[j] })), ...ss.map((x) => ({ x, z: k.oben_m }))]));
+      }
+    }
+    for (const [g, teile] of gruppen) {
+      for (const ring of konvexeVereinigen(teile)) {
+        const pts = ring.map((p) => ({ s_m: r3(p.x), h_m: r3(boden + p.z) }));
+        if (g.startsWith("g|")) aus.geschnitten.push({ treppe: id, ring: pts });
+        else aus.ansicht.push({ treppe: id, ring: pts, tiefe_m: r3(Math.max(0, tiefe.get(g) ?? 0)) });
       }
     }
     for (const g of gelaenderLinien(t, erg)) {

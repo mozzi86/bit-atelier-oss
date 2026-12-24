@@ -73,7 +73,7 @@ describe("115-13 treppeUBerechnen — case A (2.80 m, 8 + 8)", () => {
     nah(m.laufFlaeche_m2, 3.92);
     nah(m.laufLaenge_m, 3.92);
     nah(m.podestFlaeche_m2, 2.3);
-    nah(m.podestVolumen_m3, 2.3 * 0.18);
+    nah(m.podestVolumen_m3, 2.3 * 0.22);
   });
   it("bodies: 7 + 7 treads and one landing plate", () => {
     const k = treppeUKoerper(e);
@@ -82,7 +82,7 @@ describe("115-13 treppeUBerechnen — case A (2.80 m, 8 + 8)", () => {
     const p = k.filter((x) => x.teil === "podest");
     assert.equal(p.length, 1);
     nah(p[0].oben_m, 1.4);
-    nah(p[0].unten_m, 1.4 - 0.18);
+    nah(p[0].unten_m, 1.4 - 0.22);
     // top tread of flight 2 (j = 7) at 1.40 + 7 · 0.175 = 2.625, between d = 1.96 − 7 · 0.28 = 0 and 0.28
     const l2 = k.filter((x) => x.teil === "lauf2").at(-1);
     nah(/** @type {any} */ (l2).oben_m, 2.625);
@@ -168,6 +168,15 @@ describe("115-13 treppeULoch", () => {
     const l = treppeULoch(U, e, 4.2);
     assert.ok(l);
     assert.deepEqual(l.points, [{ x: 0, z: -0.8 }, { x: 0.96, z: -0.8 }, { x: 0.96, z: -1.8 }, { x: 0, z: -1.8 }]);
+  });
+  it("Musterhaus 06.12.2026 loch_voll: flight 1 open from its first riser — the rectangle over the whole stair, no headroom warning", () => {
+    const l = treppeULoch({ ...U, loch_voll: true }, e, 2.55);
+    assert.ok(l);
+    assert.equal(l.points.length, 4);
+    const xs = l.points.map((p) => p.x), zs = l.points.map((p) => p.z);
+    assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)], [0, 2.96, -1.8, 0.5]);
+    assert.equal(l.flaeche_m2, 6.808);
+    assert.equal(l.warnung, null);
   });
 });
 
@@ -285,7 +294,7 @@ describe("115-13 geometry import (modellImport) accepts the U stair", () => {
 describe("115-13 quantities (classifiedElements)", () => {
   it("U stair: one stair line (flights) and one landing line; straight stair unchanged", async () => {
     const { classifiedElements } = await import("@core/lib/bimClassification.js");
-    // storey 2.80 m → case A: flights 3.92 m² / 3.92 m, landing 2.30 m², plate 2.30 · 0.18 = 0.414 m³
+    // storey 2.80 m → case A: flights 3.92 m² / 3.92 m, landing 2.30 m², plate 2.30 · 0.22 = 0.506 m³
     const els = classifiedElements({ footprintM: [{ x: -5, z: -5 }, { x: 5, z: -5 }, { x: 5, z: 5 }, { x: -5, z: 5 }], storeys: 2, storeyHeight: 2.8,
       customStairs: [{ ...U, start: { x: -3, z: -3 } }, { _idx: 4, level: 0, art: "gerade", start: { x: 2, z: -3 }, richtung_grad: 90, breite_m: 1 }] });
     const st = (/** @type {string} */ id) => els.find((e) => e.id === id);
@@ -293,7 +302,7 @@ describe("115-13 quantities (classifiedElements)", () => {
     nah(st("stair-3").mengen.length, 3.92);
     assert.equal(st("stair-3").kg, "351");
     nah(st("stair-3-podest").mengen.area, 2.3);
-    nah(st("stair-3-podest").mengen.volume, 0.414);
+    nah(st("stair-3-podest").mengen.volume, 0.506);
     // straight 2.80 m: 16 risers, a = 0.28, run 15 · 0.28 = 4.20 m, area 4.20 m²
     nah(st("stair-4").mengen.length, 4.2);
     assert.equal(st("stair-4-podest"), undefined);

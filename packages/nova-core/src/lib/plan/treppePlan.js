@@ -47,7 +47,8 @@ export function treppeLochFuer(t, erg, uk_m) {
  * the flight) are turned into rings with its direction vectors. For the section and every consumer that wants one body form.
  * @param {any} t stair record
  * @param {any} erg treppeErgebnis
- * @returns {Array<{teil: string, ring: PktXZ[], unten_m: number, oben_m: number}>}
+ * `vorne` = ring edges that are risers (straight flight: edge 3, at the start distance d0 of each box).
+ * @returns {Array<{teil: string, ring: PktXZ[], unten_m: number, oben_m: number, vorne?: number[], unten_ring_m?: number[]}>}
  */
 export function treppePrismen(t, erg) {
   if (istUTreppe(t)) return treppeUKoerper(erg);
@@ -55,7 +56,7 @@ export function treppePrismen(t, erg) {
   const o = erg.lauflinie[0], d = erg.richtung, q = erg.quer;
   const hb = Math.max(0.1, Number(t?.breite_m) || 1) / 2;
   const at = (/** @type {number} */ s, /** @type {number} */ qq) => ({ x: o.x + d.x * s + q.x * qq, z: o.z + d.z * s + q.z * qq });
-  return treppeKoerper(erg).map((k) => ({ teil: "lauf1", ring: [at(k.d0_m, -hb), at(k.d1_m, -hb), at(k.d1_m, hb), at(k.d0_m, hb)], unten_m: k.unten_m, oben_m: k.oben_m }));
+  return treppeKoerper(erg).map((k) => ({ teil: "lauf1", ring: [at(k.d0_m, -hb), at(k.d1_m, -hb), at(k.d1_m, hb), at(k.d0_m, hb)], unten_m: k.unten_m, oben_m: k.oben_m, vorne: [3] }));
 }
 
 /**

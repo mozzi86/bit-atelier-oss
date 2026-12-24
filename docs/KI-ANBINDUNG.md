@@ -221,6 +221,17 @@ Modell. **Bestätigen kann ein Agent nie** — es gibt kein Werkzeug dafür (Ent
 | `papierkorb_lesen` | Papierkorb, neueste zuerst (optional `entity`, `project_id`, `limit`): Eintrags-id, Datensatz, Zeit, Grund, Herkunft | lesen |
 | `wiederherstellen` | Datensatz aus dem Papierkorb zurück, mit derselben id (`id` des Eintrags): ohne `ausfuehren` nur Vorschau; belegte id → „nicht übernommen“ | **nur mit `--schreiben`** |
 | `modell_importieren` | Gebäudemodell eines Projekts aus einem Geometrie-JSON (`projekt_id`, `modell`, Format siehe unten): ohne `ausfuehren` nur **Probelauf** mit Fehlern (Pfad + Satz), Warnungen und Bauteilen je Liste vorher/nachher; mit `ausfuehren: true` und dem `stand` des Probelaufs angewendet, der alte Stand als Sicherung (zurücknehmen nur durch die Person, D-IM-04) | **nur mit `--schreiben`** |
+| `wissen_suchen` | „Wie haben wir das zuletzt gelöst?“ (`frage`, optional `projekt_id`, `limit`): Bürostandards, Schreiben, Protokolle, Bautagebuch, Tickets, Prüfberichte, Durchbrüche, Nachträge und LV-Texte aller Projekte, je Treffer Quelle, Projekt, Datum, Textstelle; ohne NDA-Projekte, Personal und Buchhaltung | lesen |
+| `lv_lesen` | Leistungsverzeichnis eines Projekts (`projekt_id`, optional `gewerk`, `oz_praefix`, `mit_langtext`): Positionen nach OZ mit Menge, Einheit, EP und Gesamt netto, Summen netto/brutto je Gewerk und gesamt, `stand` | lesen |
+| `lv_abgleichen` | LV-Positionen abgleichen (`projekt_id`, `positionen` [{oz, trade, …}]): zugeordnet über OZ + Gewerk, sonst OZ allein, wenn eindeutig; nur gesendete Felder werden geschrieben; ohne `ausfuehren` nur **Vorschau** (neu, ändern mit vorher → nachher, gleich, Probleme); mit `ausfuehren: true` und dem `stand` geschrieben; gelöscht wird nie (`vollstaendig: true` listet Positionen nur in der App) | **nur mit `--schreiben`** |
+| `modell_lesen` | Übersicht des gespeicherten Gebäudemodells (`projekt_id`) ohne offenen Viewer: Geschosse, Grundrissfläche, Bauteile je Liste, Fachlayer mit Größe/Version/schreibbar, `stand` | lesen |
+| `modell_feld_lesen` | ein Feld des Gebäudemodells vollständig (`projekt_id`, `feld`, z. B. `baugrube_layer`) | lesen |
+| `modell_feld_setzen` | **ein Fachlayer** (`*_layer`, z. B. `baugrube_layer`, `gelaende_layer`) setzen (`projekt_id`, `feld`, `wert`, `modus` zusammenfuehren/ersetzen): ohne `ausfuehren` nur **Vorschau** mit vorher/nachher; mit `ausfuehren: true` und `stand` geschrieben; Programmfelder, Bauteillisten und `csg_cache_layer` gesperrt | **nur mit `--schreiben`** |
+| `baugrube_berechnen` | Baugrube mit dem Rechenkern des Reiters „Baugrube“ (`projekt_id`, optional `parameter` als Was-wäre-wenn, nicht gespeichert; `mit_geometrie`): Aushub, Mutterboden, Boden, Fels, Fundamente, Verfüllung, Abfuhr lose (m³), Flächen (m²), Höhen (m), Hinweise nach DIN 4124 | lesen |
+| `projektdatei_lesen` | mit einer Projektdatei (`.bitproj`) verknüpfte Projekte: Pfad, zuletzt gespeichert/geladen | lesen |
+| `projektdatei_verknuepfen` | Projekt mit einer **neuen** `.bitproj`-Datei verknüpfen (`projekt_id`, `pfad`): ohne `ausfuehren` nur **Vorschau**; eine vorhandene Datei wird nie überschrieben | **nur mit `--schreiben`** |
+| `projektdatei_oeffnen` | `.bitproj`-Datei öffnen und verknüpfen (`pfad`): ohne `ausfuehren` nur **Vorschau** (Projekte der Datei, Datensätze, was lokal **ersetzt** würde); die App sichert `db.json` vorher | **nur mit `--schreiben`** |
+| `projektdatei_abgleichen` | sofort einen Abgleich aller verknüpften Projekte mit ihren Dateien starten (die App tut das sonst alle paar Sekunden); ohne `ausfuehren` nur Vorschau der Verknüpfungen | **nur mit `--schreiben`** |
 | `aufrufprotokoll_lesen` (nur mit `--protokoll-lesen`) | letzte Einträge des Aufrufprotokolls (`anzahl`, optional `werkzeug`, `ergebnis`); erscheint nur, wenn der Server mit `--protokoll-lesen` gestartet wurde — das Protokoll enthält die Argumente jedes Aufrufs | lesen |
 
 Ohne `--schreiben` (Alias `--write`) erscheinen die Schreibwerkzeuge nicht in der Werkzeugliste, und ein
@@ -324,6 +335,17 @@ delete_record {"entity": "Notiz", "id": "n1", "grund": "doppelt angelegt"}
 papierkorb_lesen {"entity": "Notiz"}
 wiederherstellen {"id": "pk1"}
 modell_importieren {"projekt_id": "tp-a", "modell": {"format": "bit-modell", "version": 1, "einheit": "m", "achsen": "x-rechts-z-sued", "programm": {"footprintM": [{"x": 0, "z": 0}, {"x": 10, "z": 0}, {"x": 10, "z": 8}, {"x": 0, "z": 8}], "storeys": 1, "storeyHeight": 2.8}}}
+wissen_suchen {"frage": "Abdichtung der Attika im Holzbau", "limit": 5}
+lv_lesen {"projekt_id": "tp-a", "gewerk": "Erdarbeiten"}
+lv_abgleichen {"projekt_id": "tp-a", "positionen": [{"oz": "001.01", "trade": "Erdarbeiten", "quantity": 320, "unit_price": 6.5}]}
+modell_lesen {"projekt_id": "tp-a"}
+modell_feld_lesen {"projekt_id": "tp-a", "feld": "baugrube_layer"}
+modell_feld_setzen {"projekt_id": "tp-a", "feld": "baugrube_layer", "wert": {"boeschung_grad": 45}}
+baugrube_berechnen {"projekt_id": "tp-a", "parameter": {"boeschung_grad": 45}}
+projektdatei_lesen {}
+projektdatei_verknuepfen {"projekt_id": "tp-a", "pfad": "C:/Projekte/Testhaus/Testhaus.bitproj"}
+projektdatei_oeffnen {"pfad": "C:/Projekte/Testhaus/Testhaus.bitproj"}
+projektdatei_abgleichen {}
 ```
 
 **Beispiel-Dialog: zeigen, ändern, bestätigen**
@@ -407,7 +429,9 @@ Die Person hat im BIM-Studio eine Wand angeklickt und sagt zum Agenten: „Diese
   IFC-Änderungsjournal) lehnen `create_record`, `update_record`, `delete_record` und `wiederherstellen` in jeder
   Schreibweise ab. Ein Agent ändert das Modell nur mit `eigenschaft_setzen`, `transformieren` oder `teilen`: die
   Person bestätigt den Vorschlag im Viewer, und der Schritt steht danach im Änderungsprotokoll (Modellfreigabe) und
-  im Änderungsstrom wie jede andere KI-Änderung der App.
+  im Änderungsstrom wie jede andere KI-Änderung der App. Ausnahme seit 07.12.2026: **Fachlayer** (`*_layer`, z. B. die
+  Annahmen der Baugrube oder die Geländehöhen je Ecke) setzt `modell_feld_setzen` mit Vorschau und `stand` — das sind
+  Planungsannahmen, keine Bauteile; Programmfelder und Bauteillisten bleiben dort gesperrt.
 
 **Am einfachsten aus der App (seit 92-07):** Einstellungen → **KI-Verbindungen** → „Mit einem
 KI-Assistenten verbinden“ zeigt beide Einträge unten fertig ausgefüllt — mit dem echten Pfad dieser
@@ -444,6 +468,28 @@ Schreibrecht: `"args": ["…\\tools\\mcp-server.mjs", "--schreiben"]`; anderer P
 `<App-Ordner>/tools/mcp-server.mjs [--schreiben]`, optional Umgebungsvariable `BIT_API_URL`
 (Vorgabe `http://127.0.0.1:3001/api`). Voraussetzung Node.js ≥ 22. Protokollmeldungen gehen nur
 auf stdout, Protokolle des Servers auf stderr.
+
+**Schnellstart für Claude-Sitzungen (07.12.2026).** Für Sitzungen, die im App-Ordner starten,
+gehört der Server in eine `.mcp.json` dort. Die Datei liegt dem öffentlichen Quelltext nicht bei und muss
+angelegt werden, im App-Ordner mit:
+
+```bash
+claude mcp add --scope project bit-atelier -- node tools/mcp-server.mjs --schreiben
+```
+
+Eine Claude-Code-Sitzung, die dort startet, fragt einmal nach der Freigabe und hat dann alle Werkzeuge.
+Damit **jede** Sitzung auf diesem Rechner sie hat, einmal je Rechner für den Benutzer eintragen
+(`<App-Ordner>` = absoluter Pfad auf den App-Ordner dieses Rechners):
+
+```bash
+claude mcp add --scope user bit-atelier -- node "<App-Ordner>/tools/mcp-server.mjs" --schreiben
+```
+
+Voraussetzung: BIT-Atelier läuft (sonst meldet jedes Werkzeug das im Klartext). Typischer Ablauf mit
+einem Bauvorhaben: `list_projects` → `lv_lesen` / `modell_lesen` / `baugrube_berechnen` lesen →
+`lv_abgleichen` oder `modell_feld_setzen` ohne `ausfuehren` (Vorschau der Person zeigen) → mit
+`ausfuehren: true` und dem `stand` der Vorschau schreiben. Das ersetzt eigene Skripte gegen die REST-API:
+gleiche Zuordnung (OZ + Gewerk, sonst OZ allein), aber mit Vorschau, Stand-Prüfung, Aufrufprotokoll und ohne Löschen.
 
 **Kurzprobe ohne Client:**
 

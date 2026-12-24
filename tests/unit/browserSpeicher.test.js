@@ -24,6 +24,9 @@
 //    - an identifier → resolved against `const/let/var NAME = '…'` in the same
 //      file, else through a named import to `export const NAME = '…'` in any
 //      scanned file (DatenschutzBereich.jsx imports RUNDGANG_SCHLUESSEL);
+//    - an identifier declared in the same file as a template literal with a
+//      placeholder (`const key = `a-${id}``), whatever its name, fails as "not
+//      resolvable" too (finding Q-4: a per-project key passed unseen);
 //    - an identifier named `…KEY`/`…SCHLUESSEL` that resolves to nothing, or a
 //      template literal with a placeholder, fails the test as "not
 //      resolvable" — a key the guard cannot see is exactly the drift it exists
@@ -44,8 +47,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   BROWSER_SCHLUESSEL,
+  einstellungenEntfernen,
+  loeschbareSchluessel,
   richtlinienZeilen,
+  vorhandeneSchluessel,
 } from '../../packages/nova-core/src/lib/browserSpeicher.js';
+import { AUSSENRAUM_SCHLUESSEL, angabenLesen, angabenSchreiben } from '@designer/lib/useAussenraumAngaben.js';
 
 const REPO = path.resolve(import.meta.dirname, '../..');
 const CODE_EXT = /\.jsx?$/;
@@ -100,22 +107,24 @@ function alleQuelldateien(root) {
 /**
  * String constants of one file text.
  * @param {string} text
- * @returns {{alle: Map<string, Set<string>>, exportiert: Map<string, Set<string>>}} name → literal values
+ * @returns {{alle: Map<string, Set<string>>, exportiert: Map<string, Set<string>>, vorlagen: Set<string>}} name → literal values;
+ *   vorlagen: names declared as a template literal with a placeholder
  */
 function deklarationen(text) {
   const alle = new Map();
   const exportiert = new Map();
+  const vorlagen = new Set();
   const merke = (karte, name, wert) => {
     if (!karte.has(name)) karte.set(name, new Set());
     karte.get(name).add(wert);
   };
   for (const t of text.matchAll(DEKLARATION_MUSTER)) {
     const [, , istExport, name, quote, wert] = t;
-    if (quote === '`' && wert.includes('${')) continue; // not a constant
+    if (quote === '`' && wert.includes('${')) { vorlagen.add(name); continue; } // not a constant
     merke(alle, name, wert);
     if (istExport) merke(exportiert, name, wert);
   }
-  return { alle, exportiert };
+  return { alle, exportiert, vorlagen };
 }
 
 /**
@@ -181,7 +190,7 @@ function gefundeneLiterale(root) {
       const werte = lokal || importiert;
       if (werte && werte.size) {
         for (const w of werte) merke(w, rel);
-      } else if (SCHLUESSEL_NAME.test(bezeichner)) {
+      } else if (SCHLUESSEL_NAME.test(bezeichner) || dekl.vorlagen.has(bezeichner)) {
         unaufgeloest.push(`${rel}: ${bezeichner}`);
       }
     }
@@ -228,6 +237,11 @@ function mitFixture(dateien, fn) {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** In-memory Storage stub on a Map. @param {Map<string, string>} m */
+function speicherAus(m) {
+  return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
 }
 
 describe('browserSpeicher — Registry und Wächter (EINST-04, 57-06 G-4)', () => {
@@ -313,6 +327,34 @@ describe('browserSpeicher — Registry und Wächter (EINST-04, 57-06 G-4)', () =
       assert.ok(!literale.has('eigene_specs'), 'SPECS_KEY ohne Speicheraufruf darf nicht zählen');
       assert.deepEqual([...literale], []);
     });
+  });
+
+  it('Selbsttest: ein zusammengesetzter Schlüssel in einer Variablen mit beliebigem Namen wird gemeldet (Q-4)', () => {
+    mitFixture({ 'src/demo/je.js': 'export function f(id) {\n  const key = `neu-${id || "ohne"}`;\n  localStorage.setItem(key, "1");\n}\n' }, (root) => {
+      assert.deepEqual(gefundeneLiterale(root).unaufgeloest, ['src/demo/je.js: key']);
+    });
+  });
+
+  it('Außenraum-Angaben: ein fester Schlüssel für alle Projekte, in der Richtlinie genannt und löschbar; alte Einträge je Projekt ziehen um (Q-4)', () => {
+    const m = new Map([['bit-aussenraum-p1', '{"dtv":{"primary":9000}}'], ['bit-aussenraum-p3', '{'], ['lang', 'de']]);
+    const ort = speicherAus(m);
+    angabenSchreiben('p2', { dtv: {}, wind: 90, tag: 172 }, ort);
+    assert.deepEqual(angabenLesen('p1', ort), { dtv: { primary: 9000 }, wind: 240, tag: 80 });
+    assert.equal(angabenLesen('p2', ort).wind, 90);
+    assert.deepEqual([...m.keys()].sort(), ['bit-aussenraum', 'lang']);
+    assert.ok(richtlinienZeilen().some((z) => z.schluessel === AUSSENRAUM_SCHLUESSEL));
+    for (const k of loeschbareSchluessel()) ort.removeItem(k);
+    assert.equal(m.size, 0);
+    assert.deepEqual(angabenLesen('p1', ort), { dtv: {}, wind: 240, tag: 80 });
+  });
+
+  it('Löschen ohne vorheriges Lesen: alte Außenraum-Einträge je Projekt gelten als vorhanden, gehen mit und kommen nicht zurück (Q-4)', () => {
+    const m = new Map([['bit-aussenraum-p1', '{"dtv":{"primary":9000},"wind":90}'], ['bit-aussenraum-p2', '{}'], ['bit-sketch-demo-v1', 'x']]);
+    const ort = speicherAus(m);
+    assert.deepEqual(vorhandeneSchluessel(ort), ['bit-aussenraum', 'bit-sketch-demo-v1']);
+    einstellungenEntfernen(ort);
+    assert.deepEqual([...m.keys()], ['bit-sketch-demo-v1']); // the visitor's own drawing stays
+    assert.deepEqual(angabenLesen('p1', ort), { dtv: {}, wind: 240, tag: 80 });
   });
 
   it('richtlinienZeilen() deckt alle als inRichtlinie markierten Einträge ab, darunter die neuen', () => {

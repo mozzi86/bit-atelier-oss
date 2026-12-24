@@ -4,18 +4,21 @@
 // light; set the ceiling, record a stage (snapshot with date).
 //
 // In:  live values in euros net from CostControl (LV estimate, prognosis, billed +
-//      approved change orders, building-model estimate); project from useProject().
-//      Loads/creates KostenStand records and writes Project.baukostenobergrenze.
+//      approved change orders, building-model estimate), KostenStand records (loaded there once for all
+//      cards since 23.12.2026) and onNeuLaden(); project from useProject().
+//      Creates KostenStand records and writes Project.baukostenobergrenze; then onNeuLaden().
 // Out: the card; data-testids ks-karte, ks-zeile (data-stufe, data-betrag, data-ampel,
 //      data-herkunft), ks-aktuell, ks-obergrenze, ks-obergrenze-speichern, ks-erfassen
 //      (per row), ks-betrag, ks-datum, ks-speichern, ks-fehler.
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/card";
 import { Button } from "@core/components/ui/button";
 import { Input } from "@core/components/ui/input";
 import { bitApi } from "@core/api/bitApi";
 import { useI18n } from "@core/lib/i18n";
 import { useProject } from "@core/lib/ProjectContext";
+import { useEntwurf } from "@core/lib/useEntwurf";
+import { zahlLesen, zahlSchreiben } from "@core/lib/zahlEingabe";
 import {
   kostenstaendeZusammenstellen, aktuellerStand, kostenStandRecord, AMPEL_SCHWELLEN,
 } from "@ava/lib/kostenstaende";
@@ -27,47 +30,31 @@ const AMPEL_TEXT = { gruen: "unter der Obergrenze", gelb: "nahe der Obergrenze",
 
 /**
  * @param {{live: {kostenschaetzung?: number|null, kostenberechnung?: number|null, kostenvoranschlag?: number|null,
- *   kostenanschlag?: number|null, kostenfeststellung?: number|null}}} props live values, euros net
+ *   kostenanschlag?: number|null, kostenfeststellung?: number|null}, quellen?: Record<string, string>, staende: any[], onNeuLaden: () => Promise<void>, entwurfOffen?: boolean}} props live values, euros net;
+ *   entwurfOffen = live values contain unsaved input: they are shown but not recorded; quellen = source texts of live values that differ from the default (Musterhaus 07.12.2026: LV + reserve)
  */
-export default function KostenstaendeKarte({ live }) {
+export default function KostenstaendeKarte({ live, quellen = undefined, staende: records, onNeuLaden, entwurfOffen = false }) {
   const { t } = useI18n();
   const { project } = useProject();
   const projektId = project?.id || null;
-  const [records, setRecords] = useState(/** @type {Array<any>} */ ([]));
-  const [obergrenze, setObergrenze] = useState(/** @type {number|null} */ (null));
-  const [obergrenzeText, setObergrenzeText] = useState("");
+  const o = Number(/** @type {any} */ (project)?.baukostenobergrenze);
+  const obergrenze = Number.isFinite(o) && o > 0 ? o : null;
+  const { entwurf: obergrenzeText, setEntwurf: setObergrenzeText, verwerfen } = useEntwurf(useMemo(() => zahlSchreiben(obergrenze), [obergrenze]), projektId);
   const [erfassen, setErfassen] = useState(/** @type {null | {stufe: string, betrag: string, datum: string}} */ (null));
   const [fehler, setFehler] = useState(/** @type {string|null} */ (null));
 
-  const laden = useCallback(async () => {
-    if (!projektId) return;
-    try {
-      const r = await bitApi.entities.KostenStand.filter({ project_id: projektId });
-      setRecords(Array.isArray(r) ? r : []);
-    } catch (e) {
-      setFehler(`${t("Kostenstände konnten nicht geladen werden")}: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }, [projektId, t]);
-
-  useEffect(() => { laden(); }, [laden]);
-  useEffect(() => {
-    const o = Number(/** @type {any} */ (project)?.baukostenobergrenze);
-    setObergrenze(Number.isFinite(o) && o > 0 ? o : null);
-    setObergrenzeText(Number.isFinite(o) && o > 0 ? String(o) : "");
-  }, [project]);
-
-  const zeilen = kostenstaendeZusammenstellen({ records, obergrenze, live: { ...live, kostenschaetzung: live.kostenschaetzung ?? /** @type {any} */ (project)?.estimated_cost } });
+  const zeilen = kostenstaendeZusammenstellen({ records, obergrenze, quellen, live: { ...live, kostenschaetzung: live.kostenschaetzung ?? /** @type {any} */ (project)?.estimated_cost } });
   const aktuell = aktuellerStand(zeilen);
 
   const obergrenzeSpeichern = async () => {
     if (!projektId) return;
     setFehler(null);
-    const s = obergrenzeText.trim().replace(",", ".");
-    const wert = s === "" ? null : Number(s);
-    if (wert !== null && (!Number.isFinite(wert) || wert <= 0)) { setFehler(t("Obergrenze muss eine positive Zahl sein")); return; }
+    const wert = zahlLesen(obergrenzeText);
+    if (wert !== null && !(wert > 0)) { setFehler(t("Obergrenze muss eine positive Zahl sein")); return; }
     try {
       await bitApi.entities.Project.update(projektId, { baukostenobergrenze: wert });
-      setObergrenze(wert);
+      await onNeuLaden();
+      verwerfen(obergrenzeText);
     } catch (e) {
       setFehler(`${t("Obergrenze konnte nicht gespeichert werden")}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -77,10 +64,10 @@ export default function KostenstaendeKarte({ live }) {
     if (!projektId || !erfassen) return;
     setFehler(null);
     try {
-      const rec = kostenStandRecord({ projectId: projektId, stufe: erfassen.stufe, betrag: erfassen.betrag, datum: erfassen.datum, quelle: "erfasst" });
+      const rec = kostenStandRecord({ projectId: projektId, stufe: erfassen.stufe, betrag: zahlLesen(erfassen.betrag) ?? NaN, datum: erfassen.datum, quelle: "erfasst" });
       await bitApi.entities.KostenStand.create(rec);
       setErfassen(null);
-      await laden();
+      await onNeuLaden();
     } catch (e) {
       setFehler(`${t("Kostenstand konnte nicht gespeichert werden")}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -99,7 +86,7 @@ export default function KostenstaendeKarte({ live }) {
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <label htmlFor="ks-obergrenze" className="text-xs font-medium text-slate-600">{t("Baukostenobergrenze (€ netto)")}</label>
-            <Input id="ks-obergrenze" data-testid="ks-obergrenze" type="number" step="any" className="w-48"
+            <Input id="ks-obergrenze" data-testid="ks-obergrenze" inputMode="decimal" className="w-48"
               value={obergrenzeText} onChange={(e) => setObergrenzeText(e.target.value)} placeholder={t("nicht vereinbart")} />
           </div>
           <Button size="sm" variant="outline" data-testid="ks-obergrenze-speichern" onClick={obergrenzeSpeichern}>{t("Speichern")}</Button>
@@ -141,8 +128,9 @@ export default function KostenstaendeKarte({ live }) {
                     {pct(z.anteilObergrenze)}
                   </td>
                   <td className="py-1.5 px-2 text-right">
-                    <Button size="sm" variant="ghost" data-testid="ks-erfassen"
-                      onClick={() => setErfassen({ stufe: z.key, betrag: z.betrag == null ? "" : String(z.betrag), datum: new Date().toISOString().slice(0, 10) })}>
+                    <Button size="sm" variant="ghost" data-testid="ks-erfassen" disabled={entwurfOffen && z.herkunft === "live"}
+                      title={entwurfOffen && z.herkunft === "live" ? t("Enthält nicht gespeicherte Eingaben – zuerst speichern") : undefined}
+                      onClick={() => setErfassen({ stufe: z.key, betrag: zahlSchreiben(z.betrag), datum: new Date().toISOString().slice(0, 10) })}>
                       {z.herkunft === "live" ? t("Festschreiben") : t("Erfassen")}
                     </Button>
                   </td>
@@ -156,7 +144,7 @@ export default function KostenstaendeKarte({ live }) {
             <p className="w-full text-sm font-medium">{t(zeilen.find((z) => z.key === erfassen.stufe)?.label || "")}</p>
             <div className="space-y-1">
               <label htmlFor="ks-betrag" className="text-xs text-slate-600">{t("Betrag (€ netto)")}</label>
-              <Input id="ks-betrag" data-testid="ks-betrag" type="number" step="any" className="w-48" value={erfassen.betrag}
+              <Input id="ks-betrag" data-testid="ks-betrag" inputMode="decimal" className="w-48" value={erfassen.betrag}
                 onChange={(e) => setErfassen({ ...erfassen, betrag: e.target.value })} />
             </div>
             <div className="space-y-1">

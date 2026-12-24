@@ -379,7 +379,8 @@ def test_generator_schreibt_lf_auch_wenn_ifcopenshell_crlf_schreibt(tmp_path, mo
     def schreibt_crlf(self, path, *args, **kwargs):
         original(self, path, *args, **kwargs)
         p = Path(path)
-        p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
+        # on Windows the writer emits CRLF already: normalise first, else the file would hold CR CR LF, which no writer produces
+        p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 
     monkeypatch.setattr(ifcopenshell.file, "write", schreibt_crlf)
     out = tmp_path / "efh.ifc"

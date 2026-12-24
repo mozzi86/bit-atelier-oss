@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the service worker of the serverless build from the Vite manifest (Phase 65-04,
+// Builds the service worker of the serverless build from the built files (Phase 65-04,
 // mode table since 70-01; the demo mode was removed in 83-02, `lokal` remains).
 //
 // Why not vite-plugin-pwa: a new dependency needs a decision, a licence entry and
@@ -12,13 +12,14 @@
 // (finding BEF-09 / A-04). Offline capability is also the technical redemption of
 // the website's "ohne Cloud-Zwang".
 //
-// In:  <ziel>/.vite/manifest.json (needs build.manifest: true) + the built files,
+// In:  the built files in <ziel>/ (index.html, assets/) and the chunk manifest beside it,
 //      plus the mode as argv[2]: 'lokal' (default, the only mode since 83-02).
 // Out: <ziel>/sw.js with a fixed precache list and a version hash.
 //
 // Runs as part of `npm run build:lokal`.
 //
-// The cache name carries a hash over the precache list, so a changed build means a
+// The cache name carries a hash over the file lists and the content of the files
+// with fixed names (sample project, icons), so a changed build means a
 // changed cache. That matters more than it looks: in the sibling project BIT-Nova PDF
 // a service worker kept a FIXED cache name and served June files to every installed
 // PWA for six releases. Here the name moves with the content, and the entry document
@@ -27,8 +28,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { manifestPfad } from './groessen.mjs';
 import { modusPruefen } from './sw-modi.mjs';
-import { bauePrecache, baueWarmup, versionsHash } from './sw-inhalt.mjs';
+import { bauePrecache, baueWarmup, festeInhalte, versionsHash } from './sw-inhalt.mjs';
 
 const WURZEL = path.resolve(import.meta.dirname, '..');
 
@@ -58,21 +60,23 @@ if (!fs.existsSync(path.join(DIST, 'index.html'))) {
 }
 
 const precache = bauePrecache({ dist: DIST, basis: BASIS, manifest: MANIFEST });
-const warmup = baueWarmup({ dist: DIST, basis: BASIS });
+const warmup = baueWarmup({ dist: DIST, basis: BASIS, bau: JSON.parse(fs.readFileSync(manifestPfad(DIST), 'utf8')) });
 
 // Versions-Hash über BEIDE Listen (69-04): ändert sich eine Datei, ändert sich
-// ihr Name (Vite-Hash) und damit der Cache-Schlüssel. Kein Zeitstempel — sonst
+// ihr Name (Vite-Hash) und damit der Cache-Schlüssel. Musterprojekt und Icons
+// haben feste Namen, von ihnen zählt der Inhalt (BO-3). Kein Zeitstempel — sonst
 // entstünde bei jedem Build ein neuer Cache, auch wenn sich nichts geändert hat.
-const version = versionsHash(precache, warmup);
+const version = versionsHash(precache, warmup, festeInhalte({ dist: DIST, basis: BASIS }, precache));
 
 const sw = `// Service worker der lokalen BIT-Atelier-Fassung — ERZEUGT von scripts/build-sw.mjs.
 // Nicht von Hand ändern; der Inhalt entsteht bei jedem \`npm run build:lokal\` neu.
 const CACHE = '${CACHE_PRAEFIX}-${version}';
 const BASIS = '${BASIS}';
 const PRECACHE = ${JSON.stringify(precache, null, 2)};
-// 69-04: heavy lazily-loaded files — NOT installed eagerly. Fetched on the
-// 'warmup' message (route change to ModelCheck/IfcViewer or requestIdleCallback)
-// or on first real use (the fetch handler caches assets/ cache-first anyway).
+// 69-04: heavy lazily-loaded files and the IFC pages that need them — NOT
+// installed eagerly. Fetched on the 'warmup' message the page sends when idle
+// (src/demo/swWarmlauf.js) or on first real use (the fetch handler caches
+// assets/ cache-first anyway).
 const WARMUP = ${JSON.stringify(warmup, null, 2)};
 
 self.addEventListener('install', (e) => {
@@ -80,7 +84,9 @@ self.addEventListener('install', (e) => {
   // annimmt (Meldung in der App). Ein stiller Wechsel mitten in der Arbeit
   // hieße halb alte, halb neue Chunks.
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(PRECACHE)),
+    // no-cache: files with fixed names (sample project, icons) must not come
+    // from the browser's own HTTP cache, which may still hold the old content.
+    caches.open(CACHE).then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: 'no-cache' })))),
   );
 });
 
@@ -92,13 +98,21 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// One by one: a file that fails must not keep the others out. What the cache
+// already has is not loaded again. Being offline is not an error.
+const nachladen = (urls) => caches.open(CACHE).then((c) => Promise.all(urls.map((u) =>
+  c.match(u).then((da) => da || c.add(u)).catch(() => {}),
+)));
+
 self.addEventListener('message', (e) => {
   if (e.data && e.data.typ === 'skipWaiting') self.skipWaiting();
-  // 69-04: warm-up — fetch the heavy files into the cache on demand. Errors
-  // are swallowed: being offline is not an error, and addAll failing must
-  // never break the page (the runtime cache-first still fills on real use).
-  if (e.data && e.data.typ === 'warmup' && WARMUP.length) {
-    caches.open(CACHE).then((c) => c.addAll(WARMUP)).catch(() => {});
+  // 69-04: warm-up — fetch the heavy files into the cache on demand.
+  // waitUntil: without it the browser may stop the worker half way.
+  if (e.data && e.data.typ === 'warmup') e.waitUntil(nachladen(WARMUP));
+  // Files a first visit loaded before this worker took over (src/demo/swNachmelden.js).
+  if (e.data && e.data.typ === 'besucht' && Array.isArray(e.data.urls)) {
+    const eigene = e.data.urls.filter((u) => typeof u === 'string' && u.startsWith(self.location.origin + BASIS + 'assets/'));
+    e.waitUntil(nachladen(eigene));
   }
 });
 
@@ -111,8 +125,10 @@ self.addEventListener('fetch', (e) => {
   // andere Fremdhosts gehören nicht in unseren Cache.
   if (url.origin !== self.location.origin || !url.pathname.startsWith(BASIS)) return;
 
-  // Gehashte Bau-Artefakte und das Musterprojekt: cache-first. Der Dateiname
-  // ändert sich bei jeder Änderung, ein veralteter Treffer ist unmöglich.
+  // Gehashte Bau-Artefakte, Musterprojekt und Icons: cache-first. Bei den
+  // Bau-Artefakten ändert sich mit dem Inhalt der Dateiname. Musterprojekt und
+  // Icons haben feste Namen; ihr Inhalt steckt im Cache-Namen, eine geänderte
+  // Datei kommt also mit der nächsten angenommenen Fassung.
   const unveraenderlich = url.pathname.startsWith(BASIS + 'assets/') ||
     url.pathname.startsWith(BASIS + 'beispiel/') ||
     url.pathname.startsWith(BASIS + 'icons/');

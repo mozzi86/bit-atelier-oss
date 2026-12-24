@@ -224,6 +224,25 @@
 .dark .border-violet-100, .dark .border-violet-200, .dark .border-violet-300 { border-color: #4c1d95; }
 .dark .text-violet-600 { color: #a78bfa; }
 .dark .text-violet-700, .dark .text-violet-800, .dark .text-violet-900 { color: #c4b5fd; }
+/* 24.12.2026: hues the first pass left out — category chips ("Entwurfsplanung" purple, "Im Bau"/"Auftragnehmer" orange,
+   gray fallback, cyan, lime, yellow) stayed pastel on the dark page. Only the shades in use. */
+.dark .bg-orange-100 { background-color: #4a2409; }
+.dark .border-orange-200 { border-color: #7c2d12; }
+.dark .text-orange-600 { color: #fb923c; }
+.dark .text-orange-700, .dark .text-orange-800 { color: #fdba74; }
+.dark .bg-purple-100 { background-color: #3f1d63; }
+.dark .border-purple-200 { border-color: #581c87; }
+.dark .text-purple-700, .dark .text-purple-800 { color: #d8b4fe; }
+.dark .bg-gray-100 { background-color: #334155; }
+.dark .text-gray-800 { color: #e2e8f0; }
+.dark .bg-cyan-100 { background-color: #0b3b4a; }
+.dark .border-cyan-200 { border-color: #155e75; }
+.dark .text-cyan-600 { color: #22d3ee; }
+.dark .text-cyan-700, .dark .text-cyan-800 { color: #67e8f9; }
+.dark .bg-lime-100 { background-color: #2b3d0b; }
+.dark .text-lime-800 { color: #bef264; }
+.dark .bg-yellow-100 { background-color: #453a06; }
+.dark .text-yellow-800 { color: #fde047; }
 .dark .bg-teal-50, .dark [class*="bg-teal-50/"] { background-color: #05292a; }
 .dark .bg-teal-100, .dark .bg-teal-200, .dark [class*="bg-teal-100/"] { background-color: #0b4240; }
 .dark .border-teal-100, .dark .border-teal-200, .dark .border-teal-300 { border-color: #115e59; }

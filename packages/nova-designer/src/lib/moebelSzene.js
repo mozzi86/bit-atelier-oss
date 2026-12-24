@@ -77,7 +77,7 @@ export function moebelGruppe(quader) {
   gruppe.userData.layer = "moebel";
   // three shared materials (white model): furniture light grey, sanitary white-blue, glass clear
   const mat = {
-    moebel: new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.85 }),
+    moebel: new THREE.MeshStandardMaterial({ color: 0xcdd1d4, roughness: 0.85 }),
     sanitaer: new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.4 }),
     glas: new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.1, transparent: true, opacity: 0.35 }),
   };

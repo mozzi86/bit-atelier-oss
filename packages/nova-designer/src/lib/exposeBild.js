@@ -156,6 +156,19 @@ const verband = (groesse_m, reihen, spalten, rgb, streu, seed) => kachel(groesse
   koernung(g, w, h, R, 8, 0.03);
 });
 
+// large-format tiles in stack bond (no offset rows, thin light joints) — porcelain stoneware look; Musterhaus 06.12.2026 late evening: the
+// stair treads had the running bond of `verband` and read as grey masonry ("große schöne Fliesen")
+const platten = (/** @type {number} */ groesse_m, /** @type {number} */ reihen, /** @type {number} */ spalten, /** @type {number[]} */ rgb, /** @type {number} */ streu, /** @type {number} */ seed) => kachel(groesse_m, (g, w, h) => {
+  const R = zufall(seed), rh = h / reihen, sw = w / spalten;
+  g.fillStyle = "#b9b7b1"; g.fillRect(0, 0, w, h);
+  for (let r = 0; r < reihen; r += 1) for (let s = 0; s < spalten; s += 1) {
+    const k = Math.round((R() - 0.5) * streu);
+    g.fillStyle = `rgb(${rgb[0] + k},${rgb[1] + k},${rgb[2] + k})`;
+    g.fillRect(s * sw + 1, r * rh + 1, sw - 2, rh - 2);
+  }
+  koernung(g, w, h, R, 6, 0.025);
+});
+
 /**
  * The materials of the look, by name. Created per export and disposed afterwards.
  * @returns {{mat: Record<string, THREE.Material>, frei: () => void}}
@@ -232,6 +245,14 @@ function materialien() {
     steinrand: std({ color: "#BDB8AE", roughness: 0.9 }),
     bordstein: std({ color: "#B4B2AC", roughness: 0.9 }),
     untersicht: std({ color: "#EFEDE8", roughness: 0.9 }),
+    // 05.12.2026 (user): stair treads in a different, anti-slip tile than the hall; [ASSUMED] warm grey 30 x 60 cm, matt
+    // Musterhaus 06.12.2026: floor tiles of hall, baths and store rooms (zone `boden: "fliese"`); [ASSUMED] light grey 40 x 60 cm, matt
+    fliese: std({ map: T(verband(1.2, 3, 2, [200, 199, 195], 6, 21)), roughness: 0.6 }),
+    // stair treads and risers: large porcelain stoneware tiles 120 × 60 cm in stack bond, the light grey of the floor tile a shade
+    // darker, matt (anti-slip) [ASSUMED format and tone]
+    fliese_rutsch: std({ map: T(platten(1.2, 2, 1, [192, 190, 185], 4, 4)), roughness: 0.85 }),
+    // satin (frosted) glass: milky, lets light through, no view (opening field glas_art "satiniert", Musterhaus stair windows)
+    satiniert: new THREE.MeshPhysicalMaterial({ color: "#F1F3F2", metalness: 0, roughness: 0.55, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
     dachrand: std({ color: "#2E3033", roughness: 0.5, metalness: 0.35 }),
     zink: std({ color: "#A5A8AA", roughness: 0.42, metalness: 0.45 }),
     rinne: std({ color: "#4A4D51", roughness: 0.4, metalness: 0.5 }),
@@ -263,6 +284,12 @@ function materialien() {
         }
       }
     })), roughness: 0.52 }),
+    // solid oak of furniture tops: a warmer, darker oak with a long grain and no plank joints, so a table reads against the oak
+    // floor (Musterhaus 05.12.2026: the coffee table vanished in the floor) [ASSUMED tone, oiled oak]
+    eicheMoebel: std({ map: T(kachel(1.2, (g, w, h) => {
+      const R = zufall(17); g.fillStyle = "rgb(170,124,78)"; g.fillRect(0, 0, w, h);
+      for (let j = 0; j < 70; j += 1) { g.strokeStyle = `rgba(92,58,28,${0.06 + R() * 0.12})`; g.lineWidth = 0.6 + R() * 1.6; const yy = R() * h; g.beginPath(); g.moveTo(0, yy); g.bezierCurveTo(w * 0.33, yy + (R() - 0.5) * 8, w * 0.66, yy + (R() - 0.5) * 8, w, yy + (R() - 0.5) * 4); g.stroke(); }
+    })), roughness: 0.45 }),
     kachel: std({ map: T(kachel(0.44, (g, w, h) => {
       g.fillStyle = "#CFC8B8"; g.fillRect(0, 0, w, h);
       for (let i = 0; i < 2; i += 1) for (let j = 0; j < 2; j += 1) { const gr = g.createLinearGradient(i * w / 2, j * h / 2, (i + 1) * w / 2, (j + 1) * h / 2); gr.addColorStop(0, "#F1ECE0"); gr.addColorStop(1, "#E2DBCB"); g.fillStyle = gr; g.fillRect(i * w / 2 + 5, j * h / 2 + 5, w / 2 - 10, h / 2 - 10); }
@@ -271,7 +298,10 @@ function materialien() {
     stoff: std({ color: "#C9CBCB", roughness: 1 }),
     stoffHell: std({ color: "#D9DADA", roughness: 1 }),
     polster: std({ color: "#D8D2C5", roughness: 0.95 }),
-    front: std({ color: "#F4F4F1", roughness: 0.62 }),
+    // furniture fronts a light grey, so furniture stands out against the white walls (user 22.12.2026) [ASSUMED tone];
+    // appliances and storage tanks stay white
+    front: std({ color: "#BFC4C7", roughness: 0.62 }),
+    geraet: std({ color: "#F4F4F1", roughness: 0.62 }),
     sockelleiste: std({ color: "#2B2B2B", roughness: 0.7 }),
     arbeitsplatte: std({ map: T(kachel(1.2, (g, w, h) => {
       const R = zufall(13), n = 30, lb = h / n; // glued lamellas 4 cm
@@ -281,7 +311,11 @@ function materialien() {
     schwarz: std({ color: "#1D1E20", roughness: 0.45, metalness: 0.6 }),
     feuerglas: std({ color: "#0b0b0c", roughness: 0.08, metalness: 0.2 }),
     bildschirm: std({ color: "#0B0C0D", roughness: 0.18, metalness: 0.3 }),
-    tuerInnen: std({ color: "#F5F5F3", roughness: 0.45 }),
+    // Musterhaus 06.12.2026 evening ("die Tür kann man kaum erkennen"): leaf a shade off the white wall, frame a light grey [ASSUMED tones]
+    tuerInnen: std({ color: "#E9E8E4", roughness: 0.4 }),
+    zarge: std({ color: "#A3A19C", roughness: 0.45, metalness: 0.1 }),
+    // HPL facade/screen panel (Trespa-like), anthracite like the roof, satin matt (Musterhaus privacy screen) [ASSUMED tone]
+    trespa: std({ color: "#34383D", roughness: 0.5, metalness: 0.05 }),
     apfel: std({ color: "#8FB04A", roughness: 0.55 }),
     topf: std({ color: "#7A7873", roughness: 0.9 }),
     spot: new THREE.MeshStandardMaterial({ color: "#FFF6E0", emissive: "#FFF2D0", emissiveIntensity: 1.6, roughness: 0.4 }),
@@ -297,7 +331,7 @@ function materialien() {
  * Which material of the look a studio mesh gets, from what the studio wrote into `userData` (and, for the parts of an
  * opening, from its own material: a transparent part is the pane, the rest the frame). null = keep the mesh as it is.
  * Pure; exported for the unit test.
- * @param {{kind?: string, layer?: string, level?: number, teil?: string}} ud userData of the mesh
+ * @param {{kind?: string, layer?: string, level?: number, teil?: string, gelMat?: string, glasArt?: string}} ud userData of the mesh (gelMat: look of a railing part; glasArt: "satiniert" pane)
  * @param {{transparent?: boolean, opacity?: number}|null} [eigen] the mesh's own material
  * @param {string} [gaubeMat] material key for dormer front and cheeks (exposeSzene.exposeGaubeMaterial)
  * @returns {string|null} key of materialien().mat
@@ -308,11 +342,20 @@ export function exposeMaterialFuer(ud, eigen = null, gaubeMat = "holz") {
   if (u.kind === "gaube") return u.teil === "fenster" ? "glas" : String(u.teil).startsWith("dach") ? "ziegel" : gaubeMat; // "dach-2": second roof face of a cross gable
   if (u.kind === "globalroof" || u.kind === "croof") return "ziegel";
   if (u.kind === "wallShell" || u.kind === "parapet") return Number(u.level) < 0 ? "sockel" : "putz";
-  // a door without a scope is a door in a drawn (inner) wall: white leaf and frame
-  if (u.layer === "openings" && u.kind === "door" && !/** @type {any} */ (u).scope) return "tuerInnen";
-  if (u.layer === "openings") return eigen && (eigen.transparent || Number(eigen.opacity) < 1) ? "glas" : "rahmen";
+  // a door without a scope is a door in a drawn (inner) wall: white leaf and frame; a glazed leaf stays glass (clear or satin) — review
+  // 06.12.2026, finding 5: before, the pane of a glazed inner door got the opaque leaf colour
+  const glasig = !!eigen && (eigen.transparent || Number(eigen.opacity) < 1);
+  if (u.layer === "openings" && u.kind === "door" && !/** @type {any} */ (u).scope) return glasig ? (u.glasArt === "satiniert" ? "satiniert" : "glas") : "tuerInnen";
+  if (u.layer === "openings") return glasig ? (u.glasArt === "satiniert" ? "satiniert" : "glas") : "rahmen";
   if (u.kind === "wall") return "innenwand";
-  if (u.kind === "slab" || u.kind === "cslab" || u.kind === "stair" || u.kind === "column") return "beton";
+  // Musterhaus 06.12.2026: railing and wall handrail of a stair (BitBimStudio userData.teil "gelaender") are steel, not concrete;
+  // evening: the part's look (userData.gelMat) — stainless steel, wood-look handrail (oiled oak like the furniture tops)
+  if (u.kind === "stair" && u.teil === "gelaender") return u.gelMat === "holz" ? "eicheMoebel" : u.gelMat === "edelstahl" ? "edelstahl" : "stahl";
+  // Musterhaus 06.12.2026 late evening ("die ausgeschnittene Decke … weiße saubere verputzte Wand wie der Rest"): slabs left in the picture —
+  // cut edges at stair openings, ceilings of rooms (KG ceiling, collar-beam ceiling of the DG) — are plastered like the inner walls,
+  // not raw concrete; no exterior view showed slab concrete (checked on Musterhaus, all 10 views)
+  if (u.kind === "slab" || u.kind === "cslab") return "innenwand";
+  if (u.kind === "stair" || u.kind === "column") return "beton";
   if (u.layer === "context") return "nachbar";
   return null;
 }
@@ -379,6 +422,8 @@ function himmelMaterial(sonne, wolken) {
  * @property {Record<string, any>|null} [layer] the model's `expose_layer`
  * @property {any[]} [moebel] furniture with storey and type (exposeMoebel.moebelAufloesen)
  * @property {any[]} [customWalls] drawn walls (a low one gets a timber cap in the picture)
+ * @property {any[]} [customStairs] stairs of the model (their openings are cut into the picture's floors and ceilings)
+ * @property {any[]} [customZones] rooms of the model; `boden` sets their floor in the picture (exposeSzene)
  * @property {Record<string, any>|null} [materialien] 115-06: the model's material_layer (dormer and roof looks, read before expose_layer)
  * @typedef {{name?: string, pos: number[], ziel: number[], fov_grad?: number, shift?: number, augenhoehe_m?: number, innen?: boolean}} ExposeBlick eye-level view, m;
  *   `innen`: a view from inside (clear glass, neutral light from the room, finer occlusion)
@@ -441,7 +486,7 @@ export async function exposeBildRendern(t3, { breite = EXPOSE_BILD.breite, hoehe
     };
 
     // 2. every studio object: hide helpers, lights, terrain meshes and what exposeSzene draws itself; give meshes the look
-    const bau = daten?.model ? exposeSzeneBauen({ model: daten.model, dach: daten.dach, gs: daten.gs, gauben: daten.gauben || [], envOpenings: daten.envOpenings || [], layer: daten.layer || null, moebel: daten.moebel || [], customWalls: daten.customWalls || [], hoehe: hoeheAn, mat, materialien: daten.materialien || null }) : null;
+    const bau = daten?.model ? exposeSzeneBauen({ model: daten.model, dach: daten.dach, gs: daten.gs, gauben: daten.gauben || [], envOpenings: daten.envOpenings || [], layer: daten.layer || null, moebel: daten.moebel || [], customWalls: daten.customWalls || [], customStairs: daten.customStairs || [], customZones: daten.customZones || [], hoehe: hoeheAn, mat, materialien: daten.materialien || null }) : null;
     if (bau) zurueck.push(() => bau.frei());
     const geoFertig = new Set();
     const aus = (/** @type {any} */ o) => { if (o.visible) { o.visible = false; zurueck.push(() => { o.visible = true; }); } };
@@ -464,8 +509,17 @@ export async function exposeBildRendern(t3, { breite = EXPOSE_BILD.breite, hoehe
       const alt = { material: o.material, cast: o.castShadow, receive: o.receiveShadow, ohneAO: ud.ohneAO };
       zurueck.push(() => { o.material = alt.material; o.castShadow = alt.cast; o.receiveShadow = alt.receive; if (alt.ohneAO === undefined) delete o.userData.ohneAO; else o.userData.ohneAO = alt.ohneAO; });
       if (key) o.material = mat[key];
-      if (key === "tuerInnen") innentueren.push(o);
-      const glas = key === "glas" || key === "klarglas";
+      // 05.12.2026: a stair body has two geometry groups (treppenKoerperGeo): walking surface tile, underside/sides plaster.
+      // Review 06.12.2026: read from the geometry, not from an array material — every tread and the landing, the railing (teil
+      // "gelaender", one group) stays steel
+      if (ud.kind === "stair" && ud.teil && ud.teil !== "gelaender" && o.geometry?.groups?.length === 2) o.material = [mat.fliese_rutsch, mat.untersicht];
+      // Musterhaus 06.12.2026 evening: the frame bars of an inner door (boxes of buildGlazing) take the grey frame, the leaf (a plane) stays
+      // a shade off white — a white door in a white wall vanished in the interior views
+      if (key === "tuerInnen" && o.geometry?.type === "BoxGeometry") o.material = mat.zarge;
+      else if (key === "tuerInnen") innentueren.push(o);
+      // a glazed inner door keeps its lever handles (review 06.12.2026, finding 5)
+      else if (ud.layer === "openings" && ud.kind === "door" && !ud.scope && (key === "glas" || key === "satiniert")) innentueren.push(o);
+      const glas = key === "glas" || key === "klarglas" || key === "satiniert";
       o.castShadow = !glas; o.receiveShadow = true;
       if (glas) o.userData.ohneAO = true;
       // texture coordinates in metres (world space), once per geometry; the old attribute comes back afterwards
@@ -511,7 +565,22 @@ export async function exposeBildRendern(t3, { breite = EXPOSE_BILD.breite, hoehe
       const pos = new Float32Array(xs.length * zs.length * 3), uv = new Float32Array(xs.length * zs.length * 2);
       xs.forEach((x, i) => zs.forEach((z, j) => { const k = i * zs.length + j; pos[3 * k] = x; pos[3 * k + 1] = hoeheAn(x, z); pos[3 * k + 2] = z; uv[2 * k] = x; uv[2 * k + 1] = z; }));
       const idx = [];
-      for (let i = 0; i + 1 < xs.length; i += 1) for (let j = 0; j + 1 < zs.length; j += 1) { const a = i * zs.length + j, b = a + zs.length; idx.push(a, a + 1, b + 1, a, b + 1, b); }
+      // no grass inside the house: a cell whose centre lies in the footprint is left out, else a sloping terrain ran through the
+      // basement rooms (Musterhaus 05.12.2026, grass under the ceiling of the laundry). With 0.5 m cells a kept edge cell reaches at most
+      // 0.25 m past the outer face, i.e. stays inside the hull wall (0.36 m in the picture, exposeSzene).
+      const fpH = /** @type {Array<{x: number, z: number}>} */ (Array.isArray(daten?.model?.footprint) ? daten.model.footprint : []);
+      const imHaus = (/** @type {number} */ x, /** @type {number} */ z) => {
+        let drin = false;
+        for (let i = 0, j = fpH.length - 1; i < fpH.length; j = i, i += 1) {
+          const a = fpH[i], b = fpH[j];
+          if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) drin = !drin;
+        }
+        return fpH.length >= 3 && drin;
+      };
+      for (let i = 0; i + 1 < xs.length; i += 1) for (let j = 0; j + 1 < zs.length; j += 1) {
+        if (imHaus((xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2)) continue;
+        const a = i * zs.length + j, b = a + zs.length; idx.push(a, a + 1, b + 1, a, b + 1, b);
+      }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
       const wiese = new THREE.Mesh(geo, mat.rasen); wiese.receiveShadow = true;

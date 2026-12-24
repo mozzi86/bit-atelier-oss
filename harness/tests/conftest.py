@@ -16,6 +16,13 @@ from harness.tools.registry import ToolContext
 EXAMPLE = HARNESS_DIR / "examples" / "efh-satteldach"
 
 
+@pytest.fixture(autouse=True)
+def _buero_bibliothek_isoliert(tmp_path, monkeypatch):
+    """Every test gets its own empty office library: the default folder (~/BIT-Atelier/buero-bibliothek) is the user's real
+    one, which no test may read or write."""
+    monkeypatch.setenv("BIT_BUERO_BIBLIOTHEK", str(tmp_path / "buero-bibliothek"))
+
+
 #: Install line of the reference venv (all extras the offline suite needs).
 INSTALLATION = "Installation: .venv\\Scripts\\python -m pip install -e \".[dev,ifc,katalog]\""
 

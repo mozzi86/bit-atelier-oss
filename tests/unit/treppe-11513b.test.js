@@ -166,20 +166,26 @@ describe("115-13b plan and section", () => {
     assert.ok(dg.teile.every((s) => s.art === "text" || s.strich === "gestrichelt"));
     assert.equal(treppePlan(T, m, -1, EFH_108.geschosse), null);
   });
-  it("section A-A: a straight stair across z = 0 is cut tread by tread on its floor; one behind is seen; one in front is left out", () => {
+  // Musterhaus review 15.12.2026: a flight is ONE silhouette (steps on top, the plate below) instead of a box per tread
+  const sMin = (/** @type {any} */ f) => Math.min(...f.ring.map((/** @type {any} */ p) => p.s_m));
+  const hMin = (/** @type {any} */ f) => Math.min(...f.ring.map((/** @type {any} */ p) => p.h_m));
+  const hMax = (/** @type {any} */ f) => Math.max(...f.ring.map((/** @type {any} */ p) => p.h_m));
+  it("section A-A: a straight stair across z = 0 is cut as one silhouette on its floor; one behind is seen; one in front is left out", () => {
     const quer = { _idx: 1, level: 0, start: { x: -4, z: 0 }, richtung_grad: 0, breite_m: 1, gelaender: "links" };
     const hinten = { _idx: 2, level: 0, start: { x: 1, z: -2 }, richtung_grad: 0, breite_m: 1 };
     const vorne = { _idx: 3, level: 0, start: { x: 1, z: 2 }, richtung_grad: 0, breite_m: 1 };
     const s = treppenImSchnitt([quer, hinten, vorne], m, EFH_108.geschosse, "x");
     const boden = treppenBezug(m, 0, EFH_108.geschosse).boden_m;
     const n = treppeBerechnen(quer, 2.9).n;
-    assert.equal(s.geschnitten.length, n - 1);
-    assert.ok(s.geschnitten.every((f) => f.treppe === 1));
-    nah(s.geschnitten[0].ring[0].s_m, -4, 1e-3);
-    nah(s.geschnitten[0].ring[0].h_m, boden, 1e-3);
-    nah(s.geschnitten.at(-1)?.ring[2].h_m ?? 0, boden + (n - 1) * (2.9 / n), 1e-3);
-    assert.equal(s.ansicht.length, n - 1);
-    assert.ok(s.ansicht.every((f) => f.treppe === 2));
+    assert.equal(s.geschnitten.length, 1);
+    assert.equal(s.geschnitten[0].treppe, 1);
+    nah(sMin(s.geschnitten[0]), -4, 1e-3);
+    nah(hMin(s.geschnitten[0]), boden, 1e-3);
+    nah(hMax(s.geschnitten[0]), boden + (n - 1) * (2.9 / n), 1e-3);
+    // the stepped top: a rise and a going per tread
+    assert.ok(s.geschnitten[0].ring.length >= 2 * (n - 1), `${s.geschnitten[0].ring.length} corners`);
+    assert.equal(s.ansicht.length, 1);
+    assert.equal(s.ansicht[0].treppe, 2);
     // the railing of the cut stair lies at z = −0.45 (behind the line): its handrail 0.90 m above the nosing line
     assert.equal(s.handlauf.length, 1);
     nah(s.handlauf[0].punkte[0].h_m, boden + 2.9 / n + 0.9, 1e-3);
@@ -187,8 +193,18 @@ describe("115-13b plan and section", () => {
   it("section B-B reads s = z, q = −x", () => {
     const laengs = { _idx: 4, level: 0, start: { x: 0, z: -3 }, richtung_grad: 90, breite_m: 1 };
     const s = treppenImSchnitt([laengs], m, EFH_108.geschosse, "z");
-    assert.equal(s.geschnitten.length, treppeBerechnen(laengs, 2.9).n - 1);
-    nah(s.geschnitten[0].ring[0].s_m, -3, 1e-3);
+    assert.equal(s.geschnitten.length, 1);
+    nah(sMin(s.geschnitten[0]), -3, 1e-3);
+  });
+  it("U stair cut along its flight: one silhouette per flight with the sloped smooth underside of the plate (Musterhaus 15.12.2026)", () => {
+    const U = { _idx: 5, level: 0, art: TREPPE_U, start: { x: 0, z: 0 }, richtung_grad: 0, breite_m: 1, steigungen: 16, steigungen_lauf1: 8, auftritt_m: 0.27, auge_m: 0.2, podest_tiefe_m: 1.05, wende: "rechts" };
+    // section A-A at z = 0 runs along flight 1 (its centre line lies on z = 0)
+    const s = treppenImSchnitt([U], m, EFH_108.geschosse, "x");
+    assert.ok(s.geschnitten.length >= 1);
+    const lauf = s.geschnitten[0];
+    // a sloped edge (neither horizontal nor vertical) = the soffit of the flight plate; before, every tread was a box (only right angles)
+    const schraeg = lauf.ring.some((p, i) => { const q = lauf.ring[(i + 1) % lauf.ring.length]; return Math.abs(q.s_m - p.s_m) > 1e-3 && Math.abs(q.h_m - p.h_m) > 1e-3; });
+    assert.ok(schraeg, "sloped soffit");
   });
   it("prisms of the straight flight: rings of the tread boxes", () => {
     const G = { _idx: 1, level: 0, start: { x: 0, z: 0 }, richtung_grad: 0, breite_m: 1 };

@@ -134,6 +134,7 @@ test("115-05d Massing-Studio: Strg+Z nach dem Ziehen des Baufelds nimmt das Bauf
     await expect(baufeld).toHaveCount(1);
     const baufeldVorher = await punkte(baufeld);
     const ecke = page.locator('[data-griff="ecke"]').first();
+    await ecke.evaluate(el => el.scrollIntoView({block:"center"}));
     const box = await ecke.boundingBox();
     if (!box) throw new Error("Eckgriff nicht sichtbar");
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
@@ -313,7 +314,7 @@ test("115-05d Tippen: eine Zahl in ein Feld der Lage ist ein Schritt bis zum Ver
 
     // three keystrokes = three changes of the north angle = one step
     await nord.click();
-    await nord.press("Control+a");
+    await nord.selectText();
     await nord.pressSequentially("123", { delay: 80 });
     await expect(nord).toHaveValue("123");
     await nord.press("Tab"); // the field loses focus: the input group is over
@@ -326,7 +327,7 @@ test("115-05d Tippen: eine Zahl in ein Feld der Lage ist ein Schritt bis zum Ver
     await page.keyboard.press("Control+y");
     await expect(nord).toHaveValue("123");
     await nord.click();
-    await nord.press("Control+a");
+    await nord.selectText();
     await nord.pressSequentially("45", { delay: 80 });
     await nord.press("Tab");
     await undo.click();

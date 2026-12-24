@@ -107,7 +107,7 @@ const ProjectCard = ({ project, onEdit, onReport, onDelete, onActivate, onChroni
         <div className="grid grid-cols-2 gap-4">
           <div>
             <p className="text-xs text-slate-500 mb-1">HOAI-Phase</p>
-            <p className="font-semibold">{project.hoai_phase || 'k. A.'}/9</p>
+            <p className="font-semibold">{project.hoai_phase ? `${project.hoai_phase}/9` : 'k. A.'}</p>
           </div>
           <div>
             <p className="text-xs text-slate-500 mb-1">Fläche</p>
@@ -117,7 +117,8 @@ const ProjectCard = ({ project, onEdit, onReport, onDelete, onActivate, onChroni
 
         {project.sustainability_rating && (
           <div>
-            <div className="flex justify-between text-sm mb-1">
+            {/* Wraps: in a narrow card label and value need their own lines instead of touching. */}
+            <div className="flex flex-wrap justify-between gap-x-3 text-sm mb-1">
               <span className="text-slate-600">Nachhaltigkeit</span>
               <span className="font-semibold">
                 {Number.isFinite(Number(project.sustainability_rating))

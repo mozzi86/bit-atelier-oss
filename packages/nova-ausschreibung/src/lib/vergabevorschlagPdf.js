@@ -105,7 +105,8 @@ async function neuesDokument() {
     st.y += 3;
   };
   // 105-19: /Lang and /Title; the title is the heading of the document (kopfblock) plus the lot.
-  const ausgabe = (dateiname, titel = "", betreff = "") => { fuss(); jsPdfMetadaten(pdf, { titel, betreff }); return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname }; };
+  const { bueroFuss } = await import("@core/lib/bueroDruck.js");
+  const ausgabe = (dateiname, titel = "", betreff = "") => { fuss(); bueroFuss(pdf); jsPdfMetadaten(pdf, { titel, betreff }); return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname }; };
   return { pdf, st, platz, titel, absatz, tabelle, kopfblock, ausgabe, breite };
 }
 

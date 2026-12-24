@@ -47,7 +47,7 @@ export default function BemusterungListe({ projectId, projekt = null }) {
   const laden = useCallback(async () => {
     try {
       const [r, sp] = await Promise.all([
-        bitApi.entities.Bemusterung.filter({ project_id: projectId }),
+        bitApi.entities.Bemusterung.filter({ project_id: projectId }).then((l) => l.filter((/** @type {any} */ b) => b.schritt !== true)), // next steps of the client portal are no samples
         bitApi.entities.SpaceProgram.filter({ project_id: projectId }).catch(() => []),
       ]);
       const l = Array.isArray(r) ? r : [];

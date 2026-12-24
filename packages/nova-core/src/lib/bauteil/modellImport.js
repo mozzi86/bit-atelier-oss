@@ -1,5 +1,5 @@
-// 108-09 (D-EFH-06): model from a geometry JSON — the hand-written validator of the import format "bit-modell" (no schema library,
-// zod stays unused). It checks a JSON a person or an agent wrote, names every fault with its path and a plain German sentence (which
+// 108-09 (D-EFH-06): model from a geometry JSON — the hand-written validator of the import format "bit-modell" (no schema
+// library). It checks a JSON a person or an agent wrote, names every fault with its path and a plain German sentence (which
 // field, which element, why), and returns the fields in the stored form of a BimModel record. Pure: no I/O, no React, no three.js.
 // The server route (server/modellImportRouter.js) and the MCP tool modell_importieren use it; the browser bundle does not load it.
 // Only RELATIVE imports (no Vite alias), so plain Node loads it.
@@ -34,7 +34,7 @@ import { ankerFuerWand, BRUESTUNG_BEZUEGE, oeffnungPasst, oeffnungsMasse, wirtVo
 import { treppeBerechnen } from "./treppe.js";
 import { istUTreppe, treppeUBerechnen, TREPPE_U } from "./treppeU.js"; // 115-13: two-flight stair with landing
 import { istWTreppe, treppeWBerechnen, TREPPE_W } from "./treppeW.js"; // 115-13 part 2: winder stair
-import { GELAENDER_SEITEN, GELAENDER_FUELLUNGEN } from "./treppeGelaender.js"; // 115-13 part 2: railing fields
+import { GELAENDER_SEITEN, GELAENDER_FUELLUNGEN, HANDLAUF_MATERIALIEN, GELAENDER_BEFESTIGUNGEN } from "./treppeGelaender.js"; // 115-13 part 2: railing fields
 import { geschosseAus, geschosshoehe } from "./hoehen.js";
 import { DACHFORMEN, globalesDach } from "./dachGeometrie.js";
 import { mitGiebelProfilen } from "./giebel.js";
@@ -449,7 +449,11 @@ export function modellPruefen(json) {
     }
     if (el.gelaender != null && !GELAENDER_SEITEN.includes(el.gelaender)) f(`${pf}.gelaender`, `${name}: gelaender „${String(el.gelaender)}“ gibt es nicht — erlaubt: ${GELAENDER_SEITEN.join(", ")}.`);
     if (el.gelaender_hoehe_m != null) laenge(`${pf}.gelaender_hoehe_m`, el.gelaender_hoehe_m, `${name}: Geländerhöhe gelaender_hoehe_m`, { minExklusiv: 0 });
+    if (el.loch_voll != null && typeof el.loch_voll !== "boolean") f(`${pf}.loch_voll`, `${name}: loch_voll muss true oder false sein (Deckenöffnung über dem ganzen ersten Lauf).`);
+    if (el.handlauf_wand != null && !GELAENDER_SEITEN.includes(el.handlauf_wand)) f(`${pf}.handlauf_wand`, `${name}: handlauf_wand „${String(el.handlauf_wand)}“ gibt es nicht — erlaubt: ${GELAENDER_SEITEN.join(", ")}.`);
     if (el.gelaender_fuellung != null && !GELAENDER_FUELLUNGEN.includes(el.gelaender_fuellung)) f(`${pf}.gelaender_fuellung`, `${name}: gelaender_fuellung „${String(el.gelaender_fuellung)}“ gibt es nicht — erlaubt: ${GELAENDER_FUELLUNGEN.join(", ")}.`);
+    if (el.gelaender_befestigung != null && !GELAENDER_BEFESTIGUNGEN.includes(el.gelaender_befestigung)) f(`${pf}.gelaender_befestigung`, `${name}: gelaender_befestigung „${String(el.gelaender_befestigung)}“ gibt es nicht — erlaubt: ${GELAENDER_BEFESTIGUNGEN.join(", ")}.`);
+    if (el.handlauf_material != null && !HANDLAUF_MATERIALIEN.includes(el.handlauf_material)) f(`${pf}.handlauf_material`, `${name}: handlauf_material „${String(el.handlauf_material)}“ gibt es nicht — erlaubt: ${HANDLAUF_MATERIALIEN.join(", ")}.`);
     // 115-13 review 20.11. (finding 4): the optional fields of the two-flight stair are checked like the other fields — before, an
     // invalid value was stored silently and the geometry fell back to a default without saying so. Only for art "podest_u": a straight
     // stair never reads them (its import stays as it was).

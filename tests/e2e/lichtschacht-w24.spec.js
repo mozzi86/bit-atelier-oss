@@ -13,6 +13,7 @@ import path from "node:path";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { speichernUndWarten } from "./fixtures/entwurf.js";
 import { EFH_PROJEKT, EFH_SOLL, efhZuruecksetzen } from "./fixtures/efh108.js";
+import { hausFeldOeffnen, geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const ORDNER = path.join(".planning", "phases", "124-befunde-wuensche", "tmp-e2e", "w24");
 const TUER = { ...EFH_SOLL.envOpenings[0], _idx: 1 };
@@ -57,7 +58,7 @@ test.describe("2.5 Kellerfenster mit Lichtschacht, lichte Höhe je Geschoss", ()
 
     // ---- basement plan: the well with its grating ----
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-    await page.getByLabel("Geschoss wählen").selectOption("-1");
+    await geschossWaehlen(page, -1); // 115-09: storey strip
     const plan = page.locator("[data-bim-plan2d]");
     await expect(plan.locator('[data-lichtschacht="-1"]')).toHaveCount(1, { timeout: 20000 });
     await plan.screenshot({ path: path.join(ORDNER, "grundriss-kg.png") });
@@ -96,6 +97,7 @@ test.describe("2.5 Kellerfenster mit Lichtschacht, lichte Höhe je Geschoss", ()
     expect(ifc).toContain("'Pset_BIT_Lichtschacht'");
 
     // ---- W-1118-27: clear height of the ground floor in the storey table; an entry sets the storey height ----
+    await hausFeldOeffnen(page);
     await page.getByTestId("geschosshoehen").locator("summary").click();
     const lh = page.getByTestId("lichte-hoehe-0");
     await expect(lh).toHaveValue(/^2[.,]65$/, { timeout: 15000 });

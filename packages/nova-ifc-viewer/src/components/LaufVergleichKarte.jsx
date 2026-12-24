@@ -12,7 +12,7 @@ import { Button } from "@core/components/ui/button";
 import { GitCompare } from "lucide-react";
 import { bitApi } from "@core/api/bitApi";
 import { useI18n } from "@core/lib/i18n";
-import { laufZusammenfassung, laufVergleich, laufLesen } from "@ifc/lib/laufVergleich";
+import { laufZusammenfassung, laufVergleich, laufLesen, regelNamen } from "@ifc/lib/laufVergleich";
 import { inhaltAblegen, inhaltLaden, blobIdNeu } from "@core/lib/speicherOrt";
 
 const datumText = (iso) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "—");
@@ -41,7 +41,7 @@ export default function LaufVergleichKarte({ ergebnis, kennzahlen, modell = null
       // Storage rule (speicherOrt.js): the findings list grows with the project — in the record while small,
       // in the object store from 256 KB on; the record always keeps the count for the list.
       const ablage = await inhaltAblegen(aktuell.befunde, { blobId: blobIdNeu("prueflauf"), art: "prueflauf" });
-      await bitApi.entities.PruefLauf.create({ project_id: projectId, ...aktuell, befunde: ablage.inline, befunde_blob: ablage.blob, anzahl: aktuell.befunde.length });
+      await bitApi.entities.PruefLauf.create({ project_id: projectId, ...aktuell, befunde: ablage.inline, befunde_blob: ablage.blob, regeln: regelNamen(aktuell.befunde), anzahl: aktuell.befunde.length });
       setMeldung({ text: ablage.hinweis ? `${t("Prüflauf gespeichert.")} ${ablage.hinweis}` : t("Prüflauf gespeichert."), fehler: false });
       await laden();
     } catch (e) { setMeldung({ text: `${t("Speichern fehlgeschlagen")}: ${e?.message || e}`, fehler: true }); }
@@ -71,7 +71,12 @@ export default function LaufVergleichKarte({ ergebnis, kennzahlen, modell = null
             onChange={async (e) => {
               const l = laeufe.find((x) => x.id === e.target.value);
               if (!l) return;
-              try { setBasis(laufLesen({ ...l, befunde: await inhaltLaden(l.befunde, l.befunde_blob) })); setMeldung({ text: "", fehler: false }); } catch (err) { setMeldung({ text: String(err?.message || err), fehler: true }); }
+              try {
+                const befunde = await inhaltLaden(l.befunde, l.befunde_blob);
+                setBasis(laufLesen({ ...l, befunde })); setMeldung({ text: "", fehler: false });
+                // Older large runs get their rule names on opening, so the office knowledge finds them from now on; failing is no error of the comparison.
+                if (l.befunde_blob && !l.regeln) bitApi.entities.PruefLauf.update(l.id, { regeln: regelNamen(befunde) }).then(laden).catch(() => {});
+              } catch (err) { setMeldung({ text: String(err?.message || err), fehler: true }); }
             }}>
             <option value="">{laeufe.length ? t("Vergleich mit Lauf vom …") : t("Noch kein gespeicherter Lauf")}</option>
             {laeufe.map((l) => <option key={l.id} value={l.id}>{`${datumText(l.datum)} · ${l.modell || "—"} · ${l.anzahl ?? (l.befunde || []).length} ${t("Befunde")}`}</option>)}

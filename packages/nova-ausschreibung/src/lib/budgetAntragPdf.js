@@ -55,5 +55,6 @@ export async function budgetAntragPdf({ projekt = null, zeile, budget_neu, begru
   pdf.setFontSize(7); pdf.setTextColor(120);
   pdf.text(`ENTWURF – ohne Unterschrift · erstellt ${jetzt.toLocaleDateString("de-DE")}`, L, 289); pdf.setTextColor(0);
   const safe = String(projekt?.name || "Projekt").replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40);
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   return { bytes: new Uint8Array(pdf.output("arraybuffer")), dateiname: `Budgeterhoehung_KG${zeile.kg}_${safe}_Entwurf.pdf` };
 }

@@ -65,3 +65,8 @@ export function ermittleZugriff({ user = null, serverRolle = null, nutzerListe =
   const zugriff = baueZugriff({ ...basis, rolle, nutzer });
   return { zugriff, nutzerListe: aktive, aktiverNutzerId: nutzer?.id ?? null, kannWechseln: !cloud && aktive.length > 1, kannBauherrVorschau: !cloud };
 }
+
+/** @param {unknown} daten @param {unknown} fehler */
+export function zugriffLaedt(daten, fehler) {
+  return daten === null && fehler === null;
+}

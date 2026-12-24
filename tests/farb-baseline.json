@@ -1,12 +1,12 @@
 {
-  "farben": 8788,
+  "farben": 8744,
   "verlaeufe": 2,
-  "stand": "2026-11-30",
+  "stand": "2026-12-13",
   "hinweis": "Fest eingetragene Farbklassen und Verläufe; dürfen nie steigen (scripts/farb-baseline.mjs). Senken, wenn auf Tokens umgestellt wurde.",
   "je_datei": {
-    "packages/nova-designer/src/components/BitBimStudio.jsx": 218,
     "packages/nova-ifc-viewer/src/pages/ModelCheck.jsx": 189,
-    "packages/nova-designer/src/components/MassingStudio.jsx": 148,
+    "packages/nova-designer/src/components/BitBimStudio.jsx": 165,
+    "packages/nova-designer/src/components/MassingStudio.jsx": 154,
     "packages/nova-designer/src/components/WohnungsWerkstatt.jsx": 122,
     "packages/nova-ifc-viewer/src/pages/IfcViewer.jsx": 118,
     "src/components/accounting/EntnahmenReiter.jsx": 108,
@@ -386,6 +386,7 @@
     "src/components/settings/RechteBereich.jsx": 2,
     "src/components/site/TaskScheduleForm.jsx": 2,
     "packages/bit-sketch/src/components/SketchCanvas.jsx": 2,
+    "packages/nova-ausschreibung/src/components/SkizzeLvKarte.jsx": 2,
     "packages/nova-core/src/components/common/ButtonHelp.jsx": 2,
     "packages/nova-designer/src/components/MoebelDraufsicht.jsx": 2,
     "packages/nova-designer/src/components/SupportPanel.jsx": 2,
@@ -399,6 +400,7 @@
     "packages/nova-designer/src/components/CostCalculator.jsx": 1,
     "packages/nova-designer/src/components/FeuerwehrSymbol.jsx": 1,
     "packages/nova-designer/src/components/StrangSchema.jsx": 1,
+    "packages/nova-designer/src/components/WohnungsTypKarte.jsx": 1,
     "packages/nova-designer/src/pages/PlanSketchStudio.jsx": 1
   }
 }

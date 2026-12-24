@@ -77,6 +77,7 @@ export const ZIELORDNER = {
   "Gutachten": ["01_Grundlagen", "Gutachten"],
   // 73-10: photo of a finding on an existing element (opening, damage …)
   "Bestandsfoto": ["01_Grundlagen", "Bestandsunterlagen"],
+  "Baustellenfoto": ["07_Berichtswesen", "Protokolle"], // Plan 2030 D2: evidence of a progress report
   "Behörde": ["08_Behörden"],
   "Schriftverkehr": ["09_Schriftverkehr"],
   // Phase 82: the mail register (82-05) files scans and letters by direction.

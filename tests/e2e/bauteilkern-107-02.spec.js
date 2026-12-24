@@ -15,6 +15,7 @@ import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { speichernUndWarten } from "./fixtures/entwurf.js";
 import fs from "node:fs";
 import path from "node:path";
+import { hausFeldOeffnen } from "./fixtures/studioLeiste.js";
 
 const NAME = "E2E Bauteilkern 10702";
 const ORDNER = path.join("test-results", "bauteilkern-107-02");
@@ -119,7 +120,9 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       nah(k[2].min[1], 3, 0.01); nah(k[2].max[1], 6, 0.01);
 
       // ---- storey height 3,0 → 3,2: the linked wall grows, the absolute one stays ----
+      await hausFeldOeffnen(page); // 115-09: house settings in the field "Haus"
       await page.getByLabel("Geschosshöhe", { exact: true }).fill("3.2");
+      await page.getByLabel("Geschosshöhe", { exact: true }).blur();
       await expect.poll(async () => { const b = (await waende3d(page))[neu._idx]; return b ? Math.round(b.max[1] * 100) : null; }, { timeout: 20000, message: "3D: verknüpfte Wand 3,2 m" }).toBe(320);
       k = await waende3d(page);
       nah(k[neu._idx].min[1], 0, 0.01); nah(k[neu._idx].max[1], 3.2, 0.01);
@@ -159,6 +162,7 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       // ---- lower-edge offset of the linked wall: 3D and IFC move the lower edge, the top edge stays ----
       expect((await befehl(page, "auswahl-guid", { guid: neuGuid })).ok).toBe(true);
       await page.getByLabel("Versatz Unterkante (m)").fill("0.5");
+      await page.getByLabel("Versatz Unterkante (m)").blur();
       await expect.poll(async () => { const b = (await waende3d(page))[neu._idx]; return b ? Math.round(b.min[1] * 100) : null; }, { timeout: 20000, message: "3D: Unterkante 0,5" }).toBe(50);
       k = await waende3d(page);
       nah(k[neu._idx].max[1], 3.2, 0.01);
@@ -171,10 +175,12 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       expect(fensterWand?.guid, "Wand mit Fenster hat eine GUID").toBeTruthy();
       expect((await befehl(page, "auswahl-guid", { guid: fensterWand.guid })).ok).toBe(true);
       await page.getByLabel("Versatz Unterkante (m)").fill("0.4");
+      await page.getByLabel("Versatz Unterkante (m)").blur();
       await expect.poll(async () => { const b = (await waende3d(page))[2]; return b ? Math.round(b.min[1] * 100) : null; }, { timeout: 20000, message: "3D: Wand mit Fenster, Unterkante 3,2 + 0,4" }).toBe(360);
       nah((await waende3d(page))[2].max[1], 6.4, 0.01);
       // two storeys up: the wall reaches over two storeys (level 1 + 2 = top of the building 9,6)
       await page.getByTestId("wand-oberkante-geschosse").fill("2");
+      await page.getByTestId("wand-oberkante-geschosse").blur();
       await expect.poll(async () => (await modellStand(page)).customWalls.find((w) => w._idx === 2)?.oberkante_geschosse).toBe(2);
       await expect.poll(async () => { const b = (await waende3d(page))[2]; return b ? Math.round(b.max[1] * 100) : null; }, { timeout: 20000, message: "3D: Oberkante 2 Geschosse über Geschoss 1 = 9,6" }).toBe(960);
       expect((await befehl(page, "auswahl-guid", { guid: neuGuid })).ok).toBe(true);
@@ -188,6 +194,7 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       expect((await befehl(page, "auswahl-guid", { guid: slabGuid })).ok).toBe(true);
       await expect(page.getByLabel("Dicke (m)")).toHaveValue("0.22");
       await page.getByLabel("Dicke (m)").fill("0.3");
+      await page.getByLabel("Dicke (m)").blur();
       await page.getByLabel("Bezug der Decke").selectOption("unten");
       await expect.poll(async () => (await modellStand(page)).customSlabs[0]?.dicke_m).toBe(0.3);
       await expect.poll(async () => (await modellStand(page)).customSlabs[0]?.bezug).toBe("unten");
@@ -202,6 +209,7 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       // old roof: 2,5 m ridge over 4 m half span = 32,0° (not "2,5 °" = flat)
       await expect(page.getByLabel("Neigung (°)")).toHaveValue("32");
       await page.getByLabel("Neigung (°)").fill("20");
+      await page.getByLabel("Neigung (°)").blur();
       await expect.poll(async () => (await modellStand(page)).customRoofs[0]?.neigung_grad).toBe(20);
       const r20 = (await modellStand(page)).customRoofs[0];
       nah(r20.firsthoehe_m, Math.round(4 * Math.tan(20 * Math.PI / 180) * 100) / 100, 0.001);
@@ -211,6 +219,7 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       expect(ifc).toMatch(/'Neigung',\$,IFCREAL\(20\.0000\)/);
       nah(dach.punkt[2], 6.4, 0.001); // level 1 → eaves = elevation of storey 2 = 2 × 3,2
       await page.getByLabel("Neigung (°)").fill("5");
+      await page.getByLabel("Neigung (°)").blur();
       await expect.poll(async () => (await modellStand(page)).customRoofs[0]?.neigung_grad).toBe(5);
       ifc = await ifcLaden("dach-5.ifc");
       dach = elemente(ifc, "IFCROOF")[0];
@@ -219,14 +228,17 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       const dachBox = async () => (await daecher3d(page))[4];
       await expect.poll(async () => { const b = await dachBox(); return b ? Math.round((b.max[1] - b.min[1]) * 100) : null; }, { timeout: 20000, message: "3D: Dach 5° ist ein Giebel von 0,35 m" }).toBe(35);
       await page.getByLabel("Neigung (°)").fill("0");
+      await page.getByLabel("Neigung (°)").blur();
       await expect.poll(async () => (await modellStand(page)).customRoofs[0]?.neigung_grad).toBe(0);
       await expect.poll(async () => { const b = await dachBox(); return b ? Math.round((b.max[1] - b.min[1]) * 100) : null; }, { timeout: 20000, message: "3D: Dach 0° ist eine flache Platte von 0,2 m" }).toBe(20);
       ifc = await ifcLaden("dach-0.ifc");
       expect(elemente(ifc, "IFCROOF")[0].args, "0° ist ein Flachdach").toContain(".FLAT_ROOF.");
 
       // ---- storey table: own height of the ground floor → the linked wall (level 0) follows, the programme field is stored ----
+      await hausFeldOeffnen(page);
       await page.locator('[data-testid="geschosshoehen"] summary').click();
       await page.getByTestId("geschosshoehe-0").fill("3.6");
+      await page.getByTestId("geschosshoehe-0").blur();
       await speichernUndWarten(page); // 115-05c (adapted): the change is a draft until "Speichern" (before: autosave)
       await expect.poll(async () => (await gespeichert()).geschosse?.[0]?.hoehe_m, { timeout: 20000, message: "Geschosstabelle wird gespeichert" }).toBe(3.6);
       expect((await gespeichert()).geschosse.map((g) => g.hoehe_m)).toEqual([3.6, 3.2, 3.2]);
@@ -248,6 +260,7 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       // raise the storey count after the table exists: the new storey 3 is no table row yet, its edited height must be kept (it used to snap back)
       await page.getByLabel("Geschosse", { exact: true }).selectOption("4");
       await page.getByTestId("geschosshoehe-3").fill("3.4");
+      await page.getByTestId("geschosshoehe-3").blur();
       await speichernUndWarten(page); // 115-05c (adapted): the change is a draft until "Speichern" (before: autosave)
       await expect.poll(async () => (await gespeichert()).geschosse?.[3]?.hoehe_m, { timeout: 20000, message: "neues Geschoss 3 bekommt eine Zeile mit 3,4" }).toBe(3.4);
       await expect(page.getByTestId("geschosshoehe-3")).toHaveValue("3.4");
@@ -262,6 +275,7 @@ test.describe("107-02 Vertikale Bindung: Geschosshöhe, Oberkante, Decke, Dach",
       expect((await befehl(page, "auswahl-guid", { guid: huellWand.guid })).ok).toBe(true);
       await expect(page.getByTestId("huelle-decke-dicke")).toHaveValue("0.25");
       await page.getByTestId("huelle-decke-dicke").fill("0.3");
+      await page.getByTestId("huelle-decke-dicke").blur();
       await speichernUndWarten(page); // 115-05c (adapted): the change is a draft until "Speichern" (before: autosave)
       await expect.poll(async () => (await gespeichert()).huelle_decke_dicke_m, { timeout: 20000, message: "Hüllplatten-Dicke wird gespeichert" }).toBe(0.3);
       ifc = await ifcLaden("huellplatte-0-3.ifc");

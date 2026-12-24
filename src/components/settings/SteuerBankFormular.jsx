@@ -20,13 +20,16 @@ import { SETTING_KEY } from "@/lib/accounting/datenmodell.js";
 
 const FELD = "h-9 w-full rounded-md border border-border bg-card px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-slate-600 dark:bg-slate-900";
 const LABEL = "text-sm font-medium text-foreground dark:text-slate-200";
+/** Default of the setting while nothing is stored. ONE object: a fresh `{}` per render made `wert` change on every render, and the fill
+ *  effect below set the form again and again ("Maximum update depth exceeded" on settings › office with fresh data, 12.12.2026). */
+const LEER = Object.freeze({});
 
 /**
  * @returns {React.ReactElement}
  */
 export default function SteuerBankFormular() {
   const { t } = useI18n();
-  const [wert, setzen, { laden }] = useEinstellung(SETTING_KEY, {});
+  const [wert, setzen, { laden }] = useEinstellung(SETTING_KEY, LEER);
   const [form, setForm] = React.useState({ steuernr: "", ust_idnr: "", iban: "" });
   const [speichert, setSpeichert] = React.useState(false);
 

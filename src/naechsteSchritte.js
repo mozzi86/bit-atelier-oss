@@ -64,6 +64,12 @@ export const NAECHSTE_SCHRITTE = Object.freeze({
     { text: "Kosten in der AVA", ziel: "/AVA?tab=kostenberechnung" },
     { text: "Bericht erzeugen", ziel: "/Reports" },
   ],
+  // 23.12.2026: from the plans to their status, the model check and the reports.
+  "/Plaene": [
+    { text: "Werkplanung", ziel: "/Werkplanung" },
+    { text: "Modell prüfen", ziel: "/ModelCheck" },
+    { text: "Berichte & Dokumente", ziel: "/Reports" },
+  ],
   "/ModelCheck": [
     { text: "Tickets im BIM-Viewer verfolgen", ziel: "/BimViewer" },
     { text: "Mengen in die AVA", ziel: "/AVA?tab=takeoff" },

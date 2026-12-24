@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union
@@ -124,4 +125,35 @@ def app_export(pfad: Union[str, Path], k: "Optional[Katalog]" = None) -> Path:
         p.unlink()
         raise neutral.NeutralitaetsFehler(f"App-Export {p.name}: {len(treffer)} Treffer der Namensprüfung — "
                                           "Datei nicht geschrieben")
+    return p
+
+
+#: File name of the office library's app form, next to its type files (`<buero>/bauteilkatalog/app-katalog.json`); the app
+#: server serves it (server/bauteilBueroRouter.js), the app adds the types to the base stock with herkunft "buero".
+BUERO_APP_DATEI = "app-katalog.json"
+
+
+def buero_app_export(k: "Optional[Katalog]" = None) -> Path:
+    """Write the office library's types in the app form (names and type GUID made here, the one place that makes them).
+
+    k: a catalogue loaded WITHOUT a project (base stock + office), default `katalog()`. Only office types are written; materials
+    stay in the base stock export. Returns the path; the same name check as the base export (no non-neutral copy stays)."""
+    from . import LAUFZEIT_ORDNER, buero_ordner, katalog
+    k = k or katalog()
+    typen = [_typ(t, k)
+             for s in sorted(k.versionen)
+             for v, t in sorted(k.versionen[s].items())
+             if t.get("ebene") == "laufzeit"]
+    inhalt: dict[str, Any] = {"baustoffe": [], "typen": typen}
+    inhalt["inhalt_sha256"] = inhalt_sha256(inhalt)
+    inhalt["hinweis"] = "ERZEUGT aus der Bürobibliothek des Harness bei jedem Speichern — nicht von Hand ändern."
+    p = buero_ordner() / LAUFZEIT_ORDNER.parent / BUERO_APP_DATEI
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(inhalt, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    treffer = neutral.pruefe_text(tmp)
+    if treffer:
+        tmp.unlink()
+        raise neutral.NeutralitaetsFehler(f"Büro-Export {p.name}: {len(treffer)} Treffer der Namensprüfung — Datei nicht geschrieben")
+    os.replace(tmp, p)
     return p

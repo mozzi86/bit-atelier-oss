@@ -185,3 +185,20 @@ test("baueSchichten: Vertragspreis NUR über gepflegte Zuordnung (kein OZ-Join)"
   const mit = baueSchichten({ ...gemeinsam, vertragspositionen: [{ gewerk_nr: "001", oz: "0100010", oz_lv: "01010010", ep: 77 }] });
   assert.equal(mit.filter((x) => x.art === "vertrag").length, 1);
 });
+
+test("preisCacheAenderungen: nur abweichende Positionen, mit den übergebenen Listen (23.12.2026)", async () => {
+  const { preisCacheAenderungen } = await import("@ava/lib/preisschichten.js");
+  const positionen = [{ id: "p1", unit_price: 100, preis_schicht_id: "m", preis_art: "markt" }, { id: "p2", unit_price: 5 }];
+  const alt = [{ id: "m", position_id: "p1", art: "markt", ep: 100 }];
+  const rf = { rangfolgeKatalog: KATALOG };
+  assert.deepEqual(preisCacheAenderungen({ positionen, schichten: alt, reihen: {}, ...rf }), []);
+  // a new offer (rank 60) above the market price (50): must be found with the lists just read
+  assert.deepEqual(preisCacheAenderungen({ positionen, schichten: [...alt, { id: "a", position_id: "p1", art: "angebot", ep: 120 }], reihen: {}, ...rf }),
+    [{ id: "p1", patch: { unit_price: 120, preis_schicht_id: "a", preis_art: "angebot" } }]);
+  // index layer: base 95 € × 141/95 = 141; new actual value 150 → 95 × 150/95 = 150
+  const index = [{ id: "ka", position_id: "p2", art: "kostenanschlag", ep: 95 }, { id: "ix", position_id: "p2", art: "index", basis: { schicht_id: "ka", reihe_id: "r1", von: "2020-11", bis: "2026-05" } }];
+  const reihe = (/** @type {number} */ wert) => ({ r1: { punkte: [{ periode: "2020-11", wert: 95 }, { periode: "2026-05", wert }] } });
+  assert.equal(preisCacheAenderungen({ positionen, schichten: index, reihen: reihe(141), ...rf })[0].patch.unit_price, 141);
+  assert.equal(preisCacheAenderungen({ positionen: [{ id: "p2", unit_price: 141, preis_schicht_id: "ix" }], schichten: index, reihen: reihe(150), ...rf })[0].patch.unit_price, 150);
+  assert.equal(preisCacheAenderungen({ positionen, schichten: index, reihen: {}, rangfolgeKatalog: [] }), null);
+});

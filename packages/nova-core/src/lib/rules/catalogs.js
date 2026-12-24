@@ -288,7 +288,45 @@ export function validiereKatalogZeile(entity, zeile, kataloge = null) {
     f('scope', 'eine Projekt-Override-Zeile darf nicht als büroweit („scope: buero") geführt werden');
   }
 
+  if (entity === 'Preisindexreihe') pruefeIndexreihe(zeile, f);
+
   return { ok: fehler.length === 0, fehler };
+}
+
+/** Smallest and largest annual rate accepted in a scenario, fractions [ASSUMED]: outside of it a typing error is more likely. */
+export const INDEX_RATE_GRENZEN = Object.freeze({ min: -0.2, max: 0.3 });
+
+/**
+ * A price index series: readable, unique periods, positive values, at least one actual point; every scenario rate with a year, a
+ * plausible size and its origin. A wrong point here would move every escalated price of the office.
+ * @param {any} zeile catalogue row
+ * @param {(feld: string, text: string) => void} f collects a finding
+ */
+function pruefeIndexreihe(zeile, f) {
+  const punkte = Array.isArray(zeile?.punkte) ? zeile.punkte : [];
+  const gesehen = new Set();
+  for (const p of punkte) {
+    const m = /^(\d{4})-(\d{1,2})$/.exec(String(p?.periode ?? '').trim());
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) { f('punkte', `Monat "${p?.periode ?? ''}" ist nicht lesbar (JJJJ-MM)`); continue; }
+    const key = `${m[1]}-${m[2].padStart(2, '0')}`;
+    if (gesehen.has(key)) f('punkte', `Monat ${key} steht doppelt`);
+    gesehen.add(key);
+    if (typeof p.wert !== 'number' || !Number.isFinite(p.wert) || p.wert <= 0) f('punkte', `Wert zu ${key} muss eine Zahl größer 0 sein`);
+  }
+  if (!punkte.some((/** @type {any} */ p) => p && !p.prognose)) f('punkte', 'mindestens ein Ist-Wert ist nötig');
+  for (const s of Array.isArray(zeile?.szenarien) ? zeile.szenarien : []) {
+    const jahre = new Set();
+    for (const r of Array.isArray(s?.raten) ? s.raten : []) {
+      const wo = `Szenario ${s?.name || s?.key}`;
+      if (!Number.isInteger(r?.ab_jahr) || r.ab_jahr < 2000 || r.ab_jahr > 2100) f('szenarien', `${wo}: „ab Jahr“ fehlt oder ist kein Jahr`);
+      else if (jahre.has(r.ab_jahr)) f('szenarien', `${wo}: Jahr ${r.ab_jahr} steht doppelt`);
+      jahre.add(r?.ab_jahr);
+      if (typeof r?.satz !== 'number' || !Number.isFinite(r.satz) || r.satz < INDEX_RATE_GRENZEN.min || r.satz > INDEX_RATE_GRENZEN.max) {
+        f('szenarien', `${wo}: Satz muss zwischen −20 % und +30 % liegen`);
+      }
+      if (!String(r?.herkunft ?? '').trim()) f('szenarien', `${wo}: Herkunft der Rate ab ${r?.ab_jahr ?? '?'} fehlt`);
+    }
+  }
 }
 
 /** Wie `validiereReferenzen`, wirft aber — für die SPEICHER-Kante. */

@@ -18,7 +18,7 @@
  *   unterschriften: ReadonlyArray<string>, stempel: string|null, vermerk: string|null}} Planart
  * @typedef {{planart: string, fachrichtung: string, felder: Record<string, string>}} PlanartEintrag
  * @typedef {{planart: string, fachrichtung: string, titel: string, untertitel: string, lph: string, kuerzel: string,
- *   zeilen: Array<{key: string, label: string, wert: string}>, unterschriften: string[], stempel: string|null, vermerk: string|null}} PlanartKopf
+ *   zeilen: Array<{key: string, label: string, wert: string}>, unterschriften: string[], stempel: string|null, vermerk: string|null, freigabe?: Record<string,string>}} PlanartKopf
  */
 
 /** @param {string} key @param {string} label @returns {PlanartFeld} */
@@ -129,7 +129,7 @@ export function planartKopf(eintrag) {
  */
 export function planartHoehe_mm(kopf) {
   if (!kopf) return 0;
-  return 9 + (kopf.vermerk ? 5 : 0) + Math.ceil(kopf.zeilen.length / 2) * 5 + (kopf.unterschriften.length ? 16 : 0) + (kopf.stempel ? 30 : 0);
+  return signaturZusatz(kopf) + 9 + (kopf.vermerk ? 5 : 0) + Math.ceil(kopf.zeilen.length / 2) * 5 + (kopf.unterschriften.length ? 16 : 0) + (kopf.stempel ? 30 : 0);
 }
 
 /**
@@ -170,4 +170,9 @@ export function planartInLayer(layer, schluessel, eintrag) {
   const alt = layer && typeof layer === "object" ? layer : {};
   const tab = alt.plan_arten && typeof alt.plan_arten === "object" ? alt.plan_arten : {};
   return { ...alt, plan_arten: { ...tab, [schluessel]: planartNormalisieren(eintrag) } };
+}
+
+/** @param {PlanartKopf} kopf */
+export function signaturZusatz(kopf) {
+  return kopf.planart === "eingabe" && (kopf.freigabe?.stempel || kopf.freigabe?.signatur) ? 24 : 0;
 }

@@ -13,6 +13,8 @@ export const EN = {
   "Blickrichtung umkehren": "Turn the view direction round",
   "Schnittlage": "Section position",
   "Schnittlage zurücksetzen": "Reset section position",
+  "Blick umkehren": "Turn view round",
+  "Blickrichtung umkehren: was vor der Schnittlinie liegt, wird weggeschnitten — umgedreht sieht man die andere Seite": "Turn the viewing direction round: what lies in front of the section line is cut away — turned round, you see the other side",
   "Schnittlinie im Grundriss ziehen, Buchstabe anklicken dreht die Blickrichtung": "Drag the section line in the floor plan; click a letter to turn the view direction round",
   "Schnittlinien": "Section lines",
 };

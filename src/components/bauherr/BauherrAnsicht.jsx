@@ -6,20 +6,34 @@
 // the same whitelist). The component never reads entities itself; it gets the
 // grouped rows of portalAufbereiten() and callbacks.
 //
+// Order since 24.12.2026 (user: "viel zu laut"): greeting, the house (pictures,
+// drawings, 3D), the next steps with price and button — and everything else in
+// closed groups below. New kinds belong into a closed group unless they ask the
+// client for a decision.
+//
 // In:  daten (portalAufbereiten), vorschau flag, callbacks for a decision or
 //      question, a file download, the URL of the released 3D model (110-05)
 //      and an upload. Out: the rendered view.
 //      Side effects: only through the callbacks.
 
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { useI18n } from '@core/lib/i18n';
+import { englischErgaenzen, useI18n } from '@core/lib/i18n';
+import { EN as BAUHERR_RUHIG_EN } from '@core/lib/i18nTeile/bauherr-ruhig.js';
 import { BAUHERR_LABELS, rueckmeldungPruefen } from '@core/lib/bauherrProjektion';
+import { istSchrittZeile, schrittLesen } from '@core/lib/bauherrSchritte';
+import { istPhaseZeile } from '@core/lib/bauherrZeitstrahl';
+import HausGalerie from './HausGalerie';
+import NaechsteSchritte from './NaechsteSchritte';
+import Zeitstrahl from './Zeitstrahl';
+import { istPlanDatei } from './planBlaetter';
 import { flaecheAntwort, flaecheFeld, flaecheFehler, flaecheKarte, flaecheKnopf, flaecheKnopfLeise, flaecheLeise, flaecheRuhe, flaecheTitel } from '@core/lib/portalFlaeche';
 
 // 110-05: the viewer (three, GLTFLoader) only loads when the client opens a model.
 const Modell3D = lazy(() => import('./Modell3D'));
 // W-1118-22: the furnishing editor is loaded only for a client who has a furnishing released
 const MoeblierungAnsicht = lazy(() => import('./MoeblierungAnsicht'));
+
+englischErgaenzen(BAUHERR_RUHIG_EN); // lazy dictionary part, see i18nTeile/index.js
 
 const EURO = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const DATUM = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
@@ -276,12 +290,33 @@ function Eintrag({ art, zeile, entscheidung, vorschau, onRueckmeldung, onDatei, 
 }
 
 /**
+ * The office's note split into headline and text: the first line greets. A note
+ * from before 24.12.2026 has one line — then it stays text below the project name.
+ * @param {unknown} hinweis
+ * @returns {{ titel: string, text: string }}
+ */
+export function begruessung(hinweis) {
+  const s = typeof hinweis === 'string' ? hinweis.trim() : '';
+  const i = s.indexOf('\n');
+  if (i < 0) return s.length <= 60 ? { titel: s, text: '' } : { titel: '', text: s };
+  return { titel: s.slice(0, i).trim(), text: s.slice(i + 1).trim() };
+}
+
+/**
+ * Whether a row has a file to show. The local preview releases rows without a file
+ * name; there the source document itself is read (modellVorschau.js).
+ * @param {Record<string, any>} z @param {boolean} vorschau @returns {boolean}
+ */
+const dateiDa = (z, vorschau) => Boolean(z?.datei || (vorschau && z?.quelle_id));
+
+/**
  * The client view of one project.
- * @param {{ daten: ReturnType<typeof import('@core/lib/bauherrProjektion').portalAufbereiten>, vorschau?: boolean } & Aktionen} props
- *   vorschau: office preview — every button is disabled except the read-only 3D view
+ * @param {{ daten: ReturnType<typeof import('@core/lib/bauherrProjektion').portalAufbereiten>, vorschau?: boolean, eingebettet?: boolean } & Aktionen} props
+ *   vorschau: office preview — every button is disabled except the read-only 3D view;
+ *   eingebettet: inside another page that has its own h1 (office page)
  * @returns {React.ReactElement}
  */
-export default function BauherrAnsicht({ daten, vorschau = false, onRueckmeldung, onDatei, onDateiUrl, onHochladen }) {
+export default function BauherrAnsicht({ daten, vorschau = false, eingebettet = false, onRueckmeldung, onDatei, onDateiUrl, onHochladen }) {
   const { t } = useI18n();
   const [frage, setFrage] = useState('');
   const [datei, setDatei] = useState(/** @type {File|null} */ (null));
@@ -318,20 +353,39 @@ export default function BauherrAnsicht({ daten, vorschau = false, onRueckmeldung
   // W-1118-22 stage 2: the furniture can be moved inside the studio's GLB when the building model is released with its file
   const modellMitDatei = /** @type {Record<string, any>[]} */ (daten.abschnitte.BauherrModell || []).find((z) => z?.datei) || null;
 
+  const fotos = (daten.abschnitte.BauherrFoto || []).filter((z) => dateiDa(z, vorschau));
+  const dokumente = daten.abschnitte.BauherrDokument || [];
+  const schritte = (daten.abschnitte.BauherrBemusterung || []).filter(istSchrittZeile);
+  const schrittPlaene = new Set(schritte.map((z) => schrittLesen(z).plan_titel).filter(Boolean));
+  const planDateien = [
+    ...(daten.abschnitte.BauherrPlan || []).filter((z) => z.datei), // its source is a Plan row, not a document: without a file there is nothing to show
+    ...dokumente.filter((z) => istPlanDatei(z) && !schrittPlaene.has(z.titel) && dateiDa(z, vorschau)),
+  ];
+  const modelle = daten.abschnitte.BauherrModell || [];
+  // Rows that ask for a decision stay visible; the rest waits in closed groups.
+  const offen = Object.entries(daten.abschnitte).flatMap(([art, liste]) => liste.filter((z) => z.entscheidung_offen === true && !istSchrittZeile(z) && !istPhaseZeile(z)).map((zeile) => ({ art, zeile })));
+  /** @type {[string, Record<string, any>[]][]} */
+  const gruppen = Object.entries(daten.abschnitte)
+    .map(([art, liste]) => /** @type {[string, Record<string, any>[]]} */ ([art, liste.filter((z) => z.entscheidung_offen !== true && !istSchrittZeile(z) && !istPhaseZeile(z))]))
+    .filter(([art, liste]) => liste.length > 0 && art !== 'BauherrModell' && art !== 'BauherrMoeblierung' && !(art === 'BauherrFoto' && onDateiUrl && fotos.length === liste.length)); // pictures are in the gallery
+  const moeblierung = daten.abschnitte.BauherrMoeblierung || [];
+  const gruss = begruessung(p?.hinweis);
+  const Kopf = eingebettet ? 'h2' : 'h1';
+
+  /** @param {string} art @param {Record<string, any>} z @param {number} i */
+  const eintrag = (art, z, i) => (
+    <Eintrag key={z.id || i} art={art} zeile={z} entscheidung={z.id ? daten.entscheidungen.get(z.id) : undefined}
+      vorschau={vorschau} onRueckmeldung={onRueckmeldung} onDatei={onDatei} onDateiUrl={onDateiUrl} modell={modellMitDatei} />
+  );
+
   return (
-    <div className="space-y-4" data-testid="bauherr-ansicht">
+    <div className="space-y-10" data-testid="bauherr-ansicht">
       {p && (
-        <section className={karte} aria-labelledby="bh-projekt">
-          <h2 id="bh-projekt" className={`text-lg font-semibold ${flaecheTitel}`}>{p.name || t('Ihr Projekt')}</h2>
-          <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-            {p.adresse && <div><dt className={`inline ${flaecheLeise}`}>{t('Adresse')}: </dt><dd className="inline">{p.adresse}</dd></div>}
-            {p.status && <div><dt className={`inline ${flaecheLeise}`}>{t('Stand')}: </dt><dd className="inline">{t(p.status)}</dd></div>}
-            {p.phase && <div><dt className={`inline ${flaecheLeise}`}>{t('Phase')}: </dt><dd className="inline">{p.phase}</dd></div>}
-            {p.baubeginn && <div><dt className={`inline ${flaecheLeise}`}>{t('Baubeginn')}: </dt><dd className="inline">{datum(p.baubeginn)}</dd></div>}
-            {p.fertigstellung && <div><dt className={`inline ${flaecheLeise}`}>{t('Fertigstellung')}: </dt><dd className="inline">{datum(p.fertigstellung)}</dd></div>}
-          </dl>
-          {p.hinweis && <p className="mt-2 text-sm">{p.hinweis}</p>}
-        </section>
+        <header>
+          <p className={`text-sm ${flaecheLeise}`}>{gruss.titel ? p.name || t('Ihr Projekt') : p.adresse || ''}</p>
+          <Kopf className={`mt-1 text-3xl font-semibold tracking-tight sm:text-4xl ${flaecheTitel}`}>{gruss.titel || p.name || t('Ihr Projekt')}</Kopf>
+          {gruss.text && <p className={`mt-3 max-w-2xl whitespace-pre-line text-base ${flaecheLeise}`}>{gruss.text}</p>}
+        </header>
       )}
 
       {leer && (
@@ -340,20 +394,38 @@ export default function BauherrAnsicht({ daten, vorschau = false, onRueckmeldung
         </p>
       )}
 
-      {Object.entries(daten.abschnitte).filter(([, liste]) => liste.length > 0).map(([art, liste]) => (
-        <section key={art} className={karte} aria-labelledby={`bh-${art}`} data-testid={`bauherr-abschnitt-${art}`}>
-          <h2 id={`bh-${art}`} className={`text-base font-semibold ${flaecheTitel}`}>{t(BAUHERR_LABELS[/** @type {keyof typeof BAUHERR_LABELS} */ (art)] || art)}</h2>
-          <ul className="mt-1 divide-y divide-border">
-            {liste.map((z, i) => (
-              <Eintrag key={z.id || i} art={art} zeile={z} entscheidung={z.id ? daten.entscheidungen.get(z.id) : undefined}
-                vorschau={vorschau} onRueckmeldung={onRueckmeldung} onDatei={onDatei} onDateiUrl={onDateiUrl} modell={modellMitDatei} />
-            ))}
-          </ul>
+      <HausGalerie fotos={fotos} plaene={planDateien} onDateiUrl={onDateiUrl}
+        modell={modelle.length ? <ul data-testid="bauherr-abschnitt-BauherrModell">{modelle.map((z, i) => eintrag('BauherrModell', z, i))}</ul> : null} />
+
+      <Zeitstrahl zeilen={(daten.abschnitte.BauherrBemusterung || []).filter(istPhaseZeile)} />
+
+      <NaechsteSchritte schritte={schritte} entscheidungen={daten.entscheidungen} dokumente={dokumente} vorschau={vorschau} onDateiUrl={onDateiUrl} onRueckmeldung={onRueckmeldung} />
+
+      {offen.length > 0 && (
+        <section className={karte} aria-labelledby="bh-offen">
+          <h2 id="bh-offen" className={`text-base font-semibold ${flaecheTitel}`}>{t('Bitte entscheiden')}</h2>
+          <ul className="mt-1 divide-y divide-border">{offen.map(({ art, zeile }, i) => eintrag(art, zeile, i))}</ul>
         </section>
+      )}
+
+      {moeblierung.length > 0 && (
+        <section className={karte} aria-labelledby="bh-moebel" data-testid="bauherr-abschnitt-BauherrMoeblierung">
+          <h2 id="bh-moebel" className={`text-base font-semibold ${flaecheTitel}`}>{t(BAUHERR_LABELS.BauherrMoeblierung)}</h2>
+          <ul className="mt-1 divide-y divide-border">{moeblierung.map((z, i) => eintrag('BauherrMoeblierung', z, i))}</ul>
+        </section>
+      )}
+
+      <section aria-labelledby="bh-mehr" className="space-y-2">
+        <h2 id="bh-mehr" className={`text-xl font-semibold ${flaecheTitel}`}>{t('Unterlagen und Fragen')}</h2>
+      {gruppen.map(([art, liste]) => (
+        <details key={art} className={karte} data-testid={`bauherr-abschnitt-${art}`}>
+          <summary className={`cursor-pointer text-base font-medium ${flaecheTitel}`}>{t(BAUHERR_LABELS[/** @type {keyof typeof BAUHERR_LABELS} */ (art)] || art)} <span className={`text-sm font-normal ${flaecheLeise}`}>({liste.length})</span></summary>
+          <ul className="mt-1 divide-y divide-border">{liste.map((z, i) => eintrag(art, z, i))}</ul>
+        </details>
       ))}
 
-      <section className={karte} aria-labelledby="bh-fragen">
-        <h2 id="bh-fragen" className={`text-base font-semibold ${flaecheTitel}`}>{t('Fragen an das Büro')}</h2>
+      <details className={karte} data-testid="bauherr-fragen">
+        <summary className={`cursor-pointer text-base font-medium ${flaecheTitel}`}>{t('Fragen an das Büro')}{fragenListe.length > 0 && <span className={`text-sm font-normal ${flaecheLeise}`}> ({fragenListe.length})</span>}</summary>
         {fragenListe.length === 0 && <p className={`mt-1 text-xs ${flaecheLeise}`}>{t('Noch keine Fragen.')}</p>}
         <ul className="mt-1 space-y-2 text-sm">
           {fragenListe.map((r) => (
@@ -369,10 +441,10 @@ export default function BauherrAnsicht({ daten, vorschau = false, onRueckmeldung
             className={`flex-1 rounded-md ${flaecheFeld} px-2 py-1 text-sm`} disabled={vorschau || busy} />
           <button type="button" className={knopfLeise} disabled={vorschau || busy || !frage.trim()} onClick={fragen}>{t('Senden')}</button>
         </div>
-      </section>
+      </details>
 
-      <section className={karte} aria-labelledby="bh-upload">
-        <h2 id="bh-upload" className={`text-base font-semibold ${flaecheTitel}`}>{t('Eigene Unterlagen')}</h2>
+      <details className={karte}>
+        <summary className={`cursor-pointer text-base font-medium ${flaecheTitel}`}>{t('Eigene Unterlagen')}{daten.uploads.length > 0 && <span className={`text-sm font-normal ${flaecheLeise}`}> ({daten.uploads.length})</span>}</summary>
         <ul className="mt-1 space-y-1 text-sm">
           {daten.uploads.map((u) => <li key={u.id}>{u.titel} <span className={`text-xs ${flaecheLeise}`}>· {datum(u.zeitpunkt || u.created_date)}</span></li>)}
         </ul>
@@ -384,8 +456,9 @@ export default function BauherrAnsicht({ daten, vorschau = false, onRueckmeldung
             className={`min-w-[10rem] flex-1 rounded-md ${flaecheFeld} px-2 py-1 text-sm`} disabled={vorschau || busy} />
           <button type="button" className={knopfLeise} disabled={vorschau || busy || !datei} onClick={hochladen}>{t('Hochladen')}</button>
         </div>
-      </section>
+      </details>
 
+      </section>
       {fehler && <p role="alert" className={`rounded-md ${flaecheFehler} px-3 py-2 text-sm`}>{fehler}</p>}
     </div>
   );

@@ -26,6 +26,9 @@ const sitzungLaden = () => {
  */
 export default function XrKnopf({ quelle, t = (s) => s, hook = "xr", className = "", bereit = true }) {
   const [verfuegbar, setVerfuegbar] = useState(/** @type {{ok: boolean, grund: string|null}|null} */ (null));
+  // Plan 2030 D1: AR on site; its button appears only on a device that offers it
+  const [arDa, setArDa] = useState(false);
+  const [art, setArt] = useState(/** @type {"vr"|"ar"} */ ("vr"));
   const [modus, setModus] = useState(/** @type {"1:1"|"tisch"} */ ("1:1"));
   const [laeuft, setLaeuft] = useState(false);
   const [startet, setStartet] = useState(false);
@@ -37,7 +40,8 @@ export default function XrKnopf({ quelle, t = (s) => s, hook = "xr", className =
   // availability, again when a device comes or goes (navigator.xr "devicechange")
   useEffect(() => {
     let aktiv = true;
-    const pruefen = () => { void xrVerfuegbarkeit(/** @type {any} */ (window)).then((v) => { if (aktiv) setVerfuegbar(v); }); };
+    const pruefen = () => { void xrVerfuegbarkeit(/** @type {any} */ (window)).then((v) => { if (aktiv) setVerfuegbar(v); });
+      void xrVerfuegbarkeit(/** @type {any} */ (window), "immersive-ar").then((v) => { if (aktiv) setArDa(v.ok); }); };
     pruefen();
     const xr = /** @type {any} */ (navigator).xr;
     xr?.addEventListener?.("devicechange", pruefen);
@@ -52,10 +56,12 @@ export default function XrKnopf({ quelle, t = (s) => s, hook = "xr", className =
   }, []);
 
   // preload the session code once a device is there (a failed preload is retried on the click and said in words there)
-  useEffect(() => { if (verfuegbar?.ok) sitzungLaden().catch(() => {}); }, [verfuegbar?.ok]);
+  const da = !!verfuegbar?.ok || arDa;
+  useEffect(() => { if (da) sitzungLaden().catch(() => {}); }, [da]);
 
-  const starten = async () => {
+  const starten = async (/** @type {"vr"|"ar"} */ wie) => {
     setFehler(null);
+    setArt(wie);
     setStartet(true);
     try {
       const q = quelle();
@@ -66,7 +72,7 @@ export default function XrKnopf({ quelle, t = (s) => s, hook = "xr", className =
         throw new Error(t("VR-Teil konnte nicht geladen werden — Seite neu laden"));
       }
       const s = await xrSitzung({
-        ...q, modus, t,
+        ...q, modus: wie === "ar" ? "1:1" : modus, art: wie, t,
         onEnde: () => { if (sitzungRef.current === s) sitzungRef.current = null; if (!abgebaut.current) setLaeuft(false); },
       });
       // the viewer went away while the headset asked for permission: end the session at once, nobody could end it later
@@ -90,6 +96,7 @@ export default function XrKnopf({ quelle, t = (s) => s, hook = "xr", className =
       modus: () => sitzungRef.current?.modus() ?? stand.current.modus,
       referenzraum: () => sitzungRef.current?.referenzraum ?? null,
       rig: () => sitzungRef.current?.steuerung.zustand().rig ?? null,
+      ausrichtung: () => sitzungRef.current?.steuerung.ausrichtung() ?? null,
       letzte: () => sitzungRef.current?.steuerung.zustand().letzte ?? null,
       tafel: () => {
         const l = sitzungRef.current?.tafel();
@@ -104,24 +111,27 @@ export default function XrKnopf({ quelle, t = (s) => s, hook = "xr", className =
     return () => { if (w.__bitZeigen?.[hook] === api) delete w.__bitZeigen[hook]; };
   }, [hook]);
 
-  if (!verfuegbar?.ok && !laeuft) return null; // no device, no button
+  if (!da && !laeuft) return null; // no device, no button
   return (
     <div data-testid="xr-knopf" className={`rounded border border-border bg-card p-1.5 text-xs text-foreground shadow ${className}`}>
       {laeuft ? (
         <div className="flex items-center gap-1.5">
-          <span data-testid="xr-laeuft" className="font-medium"><span aria-hidden="true">● </span>{t("VR läuft — Brille aufsetzen")}</span>
+          <span data-testid="xr-laeuft" className="font-medium"><span aria-hidden="true">● </span>{art === "ar" ? t("AR läuft") : t("VR läuft — Brille aufsetzen")}</span>
           <button type="button" data-testid="xr-beenden" onClick={() => { void sitzungRef.current?.beenden(); }}
-            className="rounded border border-foreground px-1.5 py-0.5 hover:bg-muted">{t("VR beenden")}</button>
+            className="rounded border border-foreground px-1.5 py-0.5 hover:bg-muted">{art === "ar" ? t("AR beenden") : t("VR beenden")}</button>
         </div>
       ) : (
         <div className="flex items-center gap-1.5">
-          <button type="button" data-testid="xr-start" disabled={startet || !bereit} onClick={() => { void starten(); }}
+          {arDa ? <button type="button" data-testid="xr-start-ar" disabled={startet || !bereit} onClick={() => { void starten("ar"); }}
+            title={bereit ? t("Modell im Kamerabild auf die Baustelle stellen, mit Passpunkten ausgerichtet") : t("Erst ein Modell laden — dann in VR ansehen")}
+            className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground disabled:opacity-60">{t("Vor Ort in AR")}</button> : null}
+          {verfuegbar?.ok ? <button type="button" data-testid="xr-start" disabled={startet || !bereit} onClick={() => { void starten("vr"); }}
             title={bereit ? undefined : t("Erst ein Modell laden — dann in VR ansehen")}
-            className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground disabled:opacity-60">{startet ? t("VR startet …") : t("In VR ansehen")}</button>
+            className="rounded bg-primary px-2 py-1 font-medium text-primary-foreground disabled:opacity-60">{startet ? t("VR startet …") : t("In VR ansehen")}</button> : null}
           {!bereit ? <span data-testid="xr-nicht-bereit" className="text-muted-foreground">{t("Erst ein Modell laden — dann in VR ansehen")}</span> : null}
-          <span className="text-muted-foreground">{t("Maßstab")}:</span>
+          {verfuegbar?.ok ? <span className="text-muted-foreground">{t("Maßstab")}:</span> : null}
           {/** both choices with words and a pressed state (solid outline vs. dotted), not only colour */}
-          {[["1:1", "xr-modus-11", "1:1"], ["tisch", "xr-modus-tisch", t("Tisch")]].map(([m, id, label]) => (
+          {verfuegbar?.ok && [["1:1", "xr-modus-11", "1:1"], ["tisch", "xr-modus-tisch", t("Tisch")]].map(([m, id, label]) => (
             <button key={m} type="button" data-testid={id} aria-pressed={modus === m} onClick={() => setModus(/** @type {"1:1"|"tisch"} */ (m))}
               className={`rounded border px-1.5 py-0.5 ${modus === m ? "border-solid border-foreground bg-muted font-semibold" : "border-dotted border-border hover:bg-muted"}`}>{label}</button>
           ))}

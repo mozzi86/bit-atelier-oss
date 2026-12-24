@@ -5,13 +5,18 @@ import { Badge } from "@core/components/ui/badge";
 import { Button } from "@core/components/ui/button";
 import { NumberField } from "@core/components/Field";
 import { STATUS_STYLE } from "@designer/lib/compliance";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_PLAN_2030_D } from "@core/lib/i18nTeile/plan-2030-d.js"; // lazy part
 // 91-05: hand-over of the quantity list to the AVA (LV CSV import).
 import AvaCsvKnopf from "./AvaCsvKnopf";
 import { zeilenAusTabelle } from "@designer/lib/avaUebergabe";
 import { WT_MARKER } from "@designer/lib/tesselierung";
 import { zonenBBox } from "@designer/lib/keller";
 import BimPlan2D from "./BimPlan2D";
+// Plan 2030 A5: above-ground parking test fit with live counts.
+import { oberirdischeStellplaetze } from "@designer/lib/oberirdischeStellplaetze";
+
+englischErgaenzen(EN_PLAN_2030_D);
 
 const de1 = (n) => (Number(n) || 0).toLocaleString("de-DE", { maximumFractionDigits: 1 });
 const TG_STATUS = {
@@ -66,6 +71,11 @@ export default function TiefgaragenPlaner({
   const geig = ergebnis?.geig || {};
   const ohneMarker = (name) => String(name || "").replace(WT_MARKER, "");
   const pct = Math.round((optionen.rampeNeigung || 0.15) * 100);
+  // Plan 2030 A5: field of the above-ground test fit (local; only the resulting count is stored as oberirdisch_stk).
+  const [feld, setFeld] = React.useState({ laenge_m: 30, breite_m: 16, sperr_m: 0 });
+  const oben = React.useMemo(() => oberirdischeStellplaetze({ ...feld, kfzSchluessel: optionen.kfzSchluessel }), [feld, optionen.kfzSchluessel]);
+  const bedarf = Number(nachweis.erforderlich) || 0;
+  const tgStk = Number(nachweis.tg_stk) || 0;
 
   const mengenZeilen = [
     { key: "stellplaetze_stk", label: t("Stellplätze"), einheit: "Stk", wert: mengen.stellplaetze_stk, ganz: true },
@@ -145,6 +155,26 @@ export default function TiefgaragenPlaner({
                   onChange={(v) => setOptionen({ kfzSchluessel: Math.max(0, v) })} />
                 <NumberField label={t("oberirdisch vorhanden")} suffix="Stk" min={0} step="1" value={optionen.oberirdisch_stk}
                   onChange={(v) => setOptionen({ oberirdisch_stk: Math.max(0, Math.round(v)) })} />
+              </div>
+              <div className="space-y-1.5 rounded border border-border bg-muted/40 p-2 text-xs" data-testid="tg-oberirdisch">
+                <div className="font-medium">{t("Oberirdische Stellplätze erzeugen")}</div>
+                <div className="grid grid-cols-3 gap-2">
+                  <NumberField label={t("Feldlänge")} suffix="m" min={0} step="0.5" value={feld.laenge_m}
+                    onChange={(v) => setFeld((f) => ({ ...f, laenge_m: Math.max(0, Number(v) || 0) }))} />
+                  <NumberField label={t("Feldbreite")} suffix="m" min={0} step="0.5" value={feld.breite_m}
+                    onChange={(v) => setFeld((f) => ({ ...f, breite_m: Math.max(0, Number(v) || 0) }))} />
+                  <NumberField label={t("Sperrstreifen")} suffix="m" min={0} step="0.5" value={feld.sperr_m}
+                    onChange={(v) => setFeld((f) => ({ ...f, sperr_m: Math.max(0, Number(v) || 0) }))} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2" data-testid="tg-oberirdisch-zaehler" data-stk={oben.stellplaetze}>
+                  <span>{t("{n} Stellplätze, {b} Bäume, {r} Reihen").replace("{n}", String(oben.stellplaetze)).replace("{b}", String(oben.baeume)).replace("{r}", String(oben.reihen.length))}</span>
+                  <span className={tgStk + oben.stellplaetze >= bedarf ? "text-erfolg" : "text-warnung"}>
+                    {t("mit Tiefgarage {v} von {e} erforderlich").replace("{v}", String(tgStk + oben.stellplaetze)).replace("{e}", String(bedarf))}
+                  </span>
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-xs" data-testid="tg-oberirdisch-uebernehmen"
+                    onClick={() => setOptionen({ oberirdisch_stk: oben.stellplaetze })}>{t("übernehmen")}</Button>
+                </div>
+                {oben.hinweise.map((h) => <div key={h.text} className="text-muted-foreground">{t(h.text).replace(/\{(\w+)\}/g, (m, k) => h.werte[k] ?? m)}</div>)}
               </div>
               <label className="flex items-center gap-2 text-xs text-slate-600">
                 <input type="checkbox" checked={!!optionen.rampeZweispurig}

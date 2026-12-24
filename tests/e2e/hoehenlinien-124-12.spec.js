@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { EFH_PROJEKT, EFH_SOLL, efhZuruecksetzen } from "./fixtures/efh108.js";
+import { geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const ORDNER = path.join(".planning", "phases", "124-befunde-wuensche", "tmp-e2e", "124-12");
 const RAUM = { _idx: 1, name: "Zimmer DG", level: 1, points: [{ x: 0, z: -5.1 }, { x: 4, z: -5.1 }, { x: 4, z: -1.1 }, { x: 0, z: -1.1 }] };
@@ -42,12 +43,12 @@ test.describe("124-12 Linien lichter Höhe und Wohnfläche nach WoFlV", () => {
 
       // ---- EG plan: no lines ----
       await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-      await page.getByTestId("bim-geschoss").selectOption("0");
+      await geschossWaehlen(page, 0); // 115-09: storey strip
       await expect(page.locator("[data-bim-plan2d] svg").first()).toBeVisible();
       await expect(page.locator("[data-lichte-hoehe]")).toHaveCount(0);
 
       // ---- DG plan: both lines, two pieces each, labelled after D-115-23 ----
-      await page.getByTestId("bim-geschoss").selectOption("1");
+      await geschossWaehlen(page, 1);
       await expect(page.locator('[data-lichte-hoehe="1"]')).toHaveAttribute("data-segmente", "2", { timeout: 15000 });
       await expect(page.locator('[data-lichte-hoehe="2"]')).toHaveAttribute("data-segmente", "2");
       await expect(page.locator('[data-lichte-hoehe="1"]')).toContainText("1.00 m L.H.");

@@ -41,6 +41,11 @@ import { elevationOf, geschosseAus } from '@core/lib/bauteil/hoehen.js';
 import { moeblierungUebernehmen } from '../lib/bauherr/moeblierungUebernehmen';
 import { ROLLEN as BETEILIGTEN_ROLLEN } from '@/lib/people/beteiligte';
 import BauherrAnsicht from '../components/bauherr/BauherrAnsicht';
+import SchritteBearbeiten from '../components/bauherr/SchritteBearbeiten';
+import ZeitstrahlBearbeiten from '../components/bauherr/ZeitstrahlBearbeiten';
+import NachrichtKarte from '../components/bauherr/NachrichtKarte';
+import { istPhase } from '@core/lib/bauherrZeitstrahl';
+import { neuigkeit, neuigkeitenSammeln } from '@core/lib/bauherrNeuigkeiten';
 
 const CLOUD = DATENQUELLE === 'supabase';
 
@@ -123,6 +128,8 @@ export default function Bauherrenzugang() {
   const [fehler, setFehler] = useState('');
   const [busy, setBusy] = useState(false);
   const projektId = project?.id || null;
+  // released differences the client has not been told about yet (NachrichtKarte); kept per project until "Erledigt"
+  const [neues, setNeues] = useState(/** @type {{ projekt: string|null, liste: import('@core/lib/bauherrNeuigkeiten').Neuigkeit[] }} */ ({ projekt: null, liste: [] }));
 
   const laden = useCallback(async () => {
     if (!projektId) { setQuellen(null); return; }
@@ -167,6 +174,12 @@ export default function Bauherrenzugang() {
     }
   }, [projektId]);
   useEffect(() => { laden(); }, [laden]);
+
+  // Only the steps: a full reload would drop ticks and a greeting that are not released yet.
+  const schritteLaden = async () => {
+    const bem = await bitApi.entities.Bemusterung.filter({ project_id: projektId });
+    setQuellen((q) => ({ ...q, Bemusterung: bem }));
+  };
 
   const kandidaten = useMemo(() => (project && quellen ? kandidatenBilden(project, quellen) : []), [project, quellen]);
 
@@ -235,6 +248,17 @@ export default function Bauherrenzugang() {
     return portalAufbereiten(zeilen);
   }, [gewaehlt, projektion]);
 
+  /**
+   * File of a preview row, from the office document itself (nothing is uploaded for the preview).
+   * @param {Record<string, any>} zeile row of `vorschau` @returns {Promise<string>} blob URL
+   */
+  const vorschauDatei = async (zeile) => {
+    const k = kandidaten.find((x) => `vorschau-${x.schluessel}` === zeile.id);
+    const blob = k?.dateiQuelle ? await dokumentBlob(k.dateiQuelle) : null;
+    if (!blob) throw new Error(t('Datei nicht verfügbar — bitte später erneut versuchen.'));
+    return URL.createObjectURL(blob);
+  };
+
   /** @param {string} schluessel @param {Partial<{ an: boolean, entscheidung: boolean }>} w */
   const setzen = (schluessel, w) => setAuswahl((s) => ({ ...s, [schluessel]: { an: false, entscheidung: false, ...s[schluessel], ...w } }));
 
@@ -256,6 +280,8 @@ export default function Bauherrenzugang() {
 
   const freigeben = () => ausfuehren(async () => {
     let n = 0;
+    /** @type {import('@core/lib/bauherrNeuigkeiten').Neuigkeit[]} */
+    const dazu = [];
     for (const k of gewaehlt) {
       const p = projektion(k);
       if (!p) continue;
@@ -273,7 +299,10 @@ export default function Bauherrenzugang() {
       }
       await bauherrFreigeben(k.art, k.quelle.id, p, datei, projektId);
       n += 1;
+      const e = neuigkeit(k.art, k.quelle.id, (bestand[k.art] || []).find((z) => z.quelle_id === k.quelle.id && z.freigegeben === true), p);
+      if (e) dazu.push(e);
     }
+    if (dazu.length) setNeues((a) => ({ projekt: projektId, liste: neuigkeitenSammeln(a.projekt === projektId ? a.liste : [], dazu) }));
     return `${n} ${t('Einträge für den Bauherrn freigegeben.')}`;
   });
 
@@ -337,9 +366,14 @@ export default function Bauherrenzugang() {
             <section aria-labelledby="bz-auswahl" className="space-y-4">
               <h2 id="bz-auswahl" className="text-lg font-semibold">{t('Was der Bauherr sieht')}</h2>
               <label className="block text-sm">
-                <span className="mb-1 block text-xs text-muted-foreground">{t('Hinweis an den Bauherrn (erscheint in der Projektübersicht)')}</span>
-                <input value={hinweis} onChange={(e) => setHinweis(e.target.value)} className={`w-full rounded-md ${flaecheFeld} px-2 py-1`} />
+                <span className="mb-1 block text-xs text-muted-foreground">{t('Begrüßung (die erste Zeile ist die Überschrift)')}</span>
+                <textarea rows={4} value={hinweis} onChange={(e) => setHinweis(e.target.value)} className={`w-full rounded-md ${flaecheFeld} px-2 py-1`} />
               </label>
+              {quellen && projektId && (
+                <SchritteBearbeiten projektId={projektId} schritte={(quellen.Bemusterung || []).filter((b) => b.schritt === true && b.phase !== true)}
+                  dokumente={(quellen.Document || []).map((d) => String(d.name || '')).filter((n) => /\.pdf$/i.test(n))} onGeaendert={schritteLaden} />
+              )}
+              {quellen && projektId && <ZeitstrahlBearbeiten projektId={projektId} phasen={(quellen.Bemusterung || []).filter(istPhase)} onGeaendert={schritteLaden} />}
               {!quellen && <p className="text-sm text-muted-foreground">{t('Wird geladen …')}</p>}
               {BAUHERR_ARTEN.map((art) => {
                 const liste = kandidaten.filter((k) => k.art === art);
@@ -379,6 +413,10 @@ export default function Bauherrenzugang() {
                   disabled={busy || gewaehlt.length === 0} onClick={freigeben}>
                   {t('Auswahl für den Bauherrn freigeben')} ({gewaehlt.length})
                 </button>
+              )}
+
+              {neues.projekt === projektId && neues.liste.length > 0 && (
+                <NachrichtKarte key={JSON.stringify(neues.liste)} neuigkeiten={neues.liste} hinweis={hinweis} projekt={project} onFertig={() => setNeues({ projekt: null, liste: [] })} />
               )}
 
               {CLOUD && (
@@ -486,7 +524,7 @@ export default function Bauherrenzugang() {
             <section aria-labelledby="bz-vorschau" className="space-y-2">
               <h2 id="bz-vorschau" className="text-lg font-semibold">{t('So sieht es der Bauherr')}</h2>
               <div className={`rounded-xl ${flaecheRuhe} p-3`} data-testid="bz-vorschau">
-                <BauherrAnsicht daten={vorschau} vorschau />
+                <BauherrAnsicht daten={vorschau} vorschau eingebettet onDateiUrl={vorschauDatei} />
               </div>
             </section>
           </div>

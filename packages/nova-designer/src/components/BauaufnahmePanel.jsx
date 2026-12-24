@@ -5,7 +5,7 @@
 // programme ("Bestand übernehmen"). project.scan_3d_url is shown, not copied. No point-cloud rendering
 // (reason in bauaufnahme.js).
 //
-// In:  nothing (active project). Writes ONLY bauaufnahme_layer (useFachlayer, KD-17); the findings card
+// In:  the active project and its north angle. Writes ONLY bauaufnahme_layer (useFachlayer, KD-17); the findings card
 //      (73-10) writes befunde_layer.bestand.
 // Out: rendered panel; data-testids ba-panel, ba-lieferung-<id>, ba-neu, ba-georef-*, ba-check-<key>,
 //      ba-kachel-umriss, ba-kachel-raeume (data-raeume).
@@ -14,7 +14,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@core/components/ui/ca
 import { Button } from "@core/components/ui/button";
 import { ScanLine, Plus, Trash2, Ruler, ClipboardList } from "lucide-react";
 import { bitApi } from "@core/api/bitApi";
-import { useI18n } from "@core/lib/i18n";
+import { englischErgaenzen, useI18n } from "@core/lib/i18n";
+import { EN as EN_PLAN_2030_D } from "@core/lib/i18nTeile/plan-2030-d.js"; // lazy part
 import { useProject } from "@core/lib/ProjectContext";
 import { useBuildingProgram, programMetrics } from "@core/lib/useBuildingProgram";
 import { footprintQuelleText } from "@core/lib/footprintQuelle";
@@ -23,16 +24,20 @@ import { herkunftZeile } from "@core/lib/bauart";
 import { useFachlayer } from "@designer/lib/useFachlayer";
 import BestandsBefundKarte from "@designer/components/BestandsBefundKarte";
 import { programmAusBestand } from "@designer/lib/bestandsProgramm";
-import { VERFAHREN, GENAUIGKEIT, BAUAUFNAHME_DEFAULT, bauaufnahmeHardened, lieferungHinzu, bauaufnahmeChecks } from "@designer/lib/bauaufnahme";
+import { VERFAHREN, GENAUIGKEIT, BAUAUFNAHME_DEFAULT, bauaufnahmeHardened, lieferungHinzu, bauaufnahmeChecks, drehungVorschlag } from "@designer/lib/bauaufnahme";
+
+englischErgaenzen(EN_PLAN_2030_D);
 
 const inCls = "h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs";
 
-export default function BauaufnahmePanel() {
+/** @param {{nordwinkel?: number|null}} props nordwinkel = north angle of the project, degrees (offered where the rotation is missing) */
+export default function BauaufnahmePanel({ nordwinkel = null }) {
   const { t } = useI18n();
   const { project } = useProject();
   const [roh, setRoh] = useFachlayer(project?.id, "bauaufnahme_layer", BAUAUFNAHME_DEFAULT);
   const layer = useMemo(() => bauaufnahmeHardened(roh), [roh]);
   const checks = useMemo(() => bauaufnahmeChecks(layer), [layer]);
+  const vorschlag = drehungVorschlag(layer, nordwinkel);
   const store = /** @type {any} */ (useBuildingProgram());
   const pm = programMetrics(store);
   const fq = store.footprintQuelle;
@@ -54,6 +59,7 @@ export default function BauaufnahmePanel() {
 
   const setze = (patch) => setRoh({ ...layer, ...patch });
   const setLief = (id, patch) => setze({ lieferungen: layer.lieferungen.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
+  const setPunkt = (/** @type {number} */ i, /** @type {any} */ patch) => setze({ passpunkte: layer.passpunkte.map((p, k) => (k === i ? { ...p, ...patch } : p)) });
   const setGeo = (patch) => setze({ georeferenz: { ...layer.georeferenz, ...patch } });
   const zahlFeld = (key, label, einheit) => (
     <label className="space-y-1 text-xs text-slate-500">
@@ -106,13 +112,33 @@ export default function BauaufnahmePanel() {
             {zahlFeld("okff_eg_nhn", "OKFF EG", "m ü. NHN")}
             {zahlFeld("drehung_grad", "Drehung", "°")}
           </div>
+          <div className="space-y-2" data-testid="ba-passpunkte">
+            <p className="text-xs text-muted-foreground">{t("Passpunkte am Boden richten das Modell vor Ort in AR aus (BIM-Studio, mindestens zwei, mit Projektnullpunkt).")}</p>
+            {layer.passpunkte.map((p, i) => (
+              <div key={p.id} className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] items-center gap-2">
+                <input className={inCls} aria-label={t("Name")} value={p.name} onChange={(e) => setPunkt(i, { name: e.target.value })} />
+                {/** @type {const} */ ([["e", "Ost (m)"], ["n", "Nord (m)"], ["h", "Höhe (m ü. NHN)"]]).map(([k, label]) => (
+                  <input key={k} type="number" step="any" className={inCls} data-testid={`ba-pp-${i}-${k}`} aria-label={`${p.name} ${t(label)}`} placeholder={t(label)} value={p[k] ?? ""}
+                    onChange={(e) => setPunkt(i, { [k]: e.target.value === "" ? null : Number(e.target.value) })} />
+                ))}
+                <Button size="sm" variant="ghost" aria-label={`${t("Passpunkt entfernen")}: ${p.name}`} onClick={() => setze({ passpunkte: layer.passpunkte.filter((x) => x.id !== p.id) })}><Trash2 className="h-4 w-4" /></Button>
+              </div>
+            ))}
+            <Button size="sm" variant="outline" data-testid="ba-pp-neu" onClick={() => setze({ passpunkte: [...layer.passpunkte, { id: crypto.randomUUID(), name: `P${layer.passpunkte.length + 1}`, e: null, n: null, h: null }] })}><Plus className="mr-1 h-4 w-4" />{t("Passpunkt")}</Button>
+          </div>
           {checks.length > 0 && (
             <ul className="space-y-1">
               {checks.map((c) => (
-                <li key={c.key} data-testid={`ba-check-${c.key}`} className={`rounded border px-2 py-1 text-xs ${c.status === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{c.text}</li>
+                <li key={c.key} data-testid={`ba-check-${c.key}`} className={`rounded border px-2 py-1 text-xs ${c.status === "warn" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{t(c.text)}</li>
               ))}
             </ul>
           )}
+          {vorschlag !== null ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Button size="sm" variant="outline" data-testid="ba-drehung-vorschlag" onClick={() => setGeo({ drehung_grad: vorschlag })}>{t("Nordwinkel des Projekts als Drehung eintragen")} ({vorschlag.toLocaleString("de-DE")}°)</Button>
+              <span>{t("Der Nordwinkel gilt gegen geografisch Nord. Gitternord weicht je nach Lage um bis zu etwa 2,5° ab.")}</span>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

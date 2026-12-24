@@ -87,7 +87,8 @@ test.describe("107-04 Öffnungskette: Wirt, Maße, Höhenanker, fülllose Öffnu
       id = (await (await request.post("/api/entities/Project", { data: { name: NAME, build_kind: "neubau", status: "concept" } })).json()).id;
       const RECHT = (x0, x1, z0, z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
       await request.post("/api/entities/BimModel", { data: {
-        project_id: id, storeys: 2, storeyHeight: 3, envComposite: "cavity",
+        // Keep the new cut independent of automatic windows that disappear with the first manual opening.
+        project_id: id, storeys: 2, storeyHeight: 3, envComposite: "cavity", autoFenster: { aus: true },
         customWalls: [
           { a: { x: -9, z: -5 }, b: { x: -4, z: -5 }, level: 0, thickness: 0.3, height: 3, guid: WAND1, _idx: 1 },
           { a: { x: 2, z: -5 }, b: { x: 8, z: -5 }, level: 0, thickness: 0.24, height: 3, guid: WAND3, _idx: 3 },
@@ -207,8 +208,11 @@ test.describe("107-04 Öffnungskette: Wirt, Maße, Höhenanker, fülllose Öffnu
       await expect(page.getByTestId("oeffnung-width")).toHaveAttribute("placeholder", "1.8");
       await expect(page.getByTestId("oeffnung-sturz")).toHaveText("2.30");
       await page.getByTestId("oeffnung-width").fill("1.2");
+      await page.getByTestId("oeffnung-width").blur();
       await page.getByTestId("oeffnung-height").fill("1");
+      await page.getByTestId("oeffnung-height").blur();
       await page.getByTestId("oeffnung-sill").fill("0.5");
+      await page.getByTestId("oeffnung-sill").blur();
       await page.getByTestId("oeffnung-sill").press("Enter"); // a number field commits once, on blur or Enter (ZahlFeld, one undo step per edit)
       await expect.poll(async () => (await modellStand(page)).customWindows.find((o) => o._idx === fenster._idx)?.height).toBe(1);
       await expect(page.getByTestId("oeffnung-sturz")).toHaveText("1.50");
@@ -224,6 +228,7 @@ test.describe("107-04 Öffnungskette: Wirt, Maße, Höhenanker, fülllose Öffnu
       expect(ifc).toMatch(/'Bruestung_Bezug',\$,IFCLABEL\('OKFF'\)/);
       // a too tight opening: named in the hint (3D clamps it, the IFC leaves it out), no silent clamp
       await page.getByTestId("oeffnung-width").fill("9");
+      await page.getByTestId("oeffnung-width").blur();
       await page.getByTestId("oeffnung-width").press("Enter");
       await expect(page.locator("body")).toContainText("passt nicht in die Wand", { timeout: 10000 });
       await expect(page.locator("body")).toContainText("im 3D auf die Wand begrenzt");
@@ -231,6 +236,7 @@ test.describe("107-04 Öffnungskette: Wirt, Maße, Höhenanker, fülllose Öffnu
       expect(fensterAnWand1(meldIfc).length, "der Export lässt sie aus").toBe(0);
       await expect(page.locator("body")).toContainText("NICHT enthalten");
       await page.getByTestId("oeffnung-width").fill("1.2");
+      await page.getByTestId("oeffnung-width").blur();
       await page.getByTestId("oeffnung-width").press("Enter");
       await expect(page.locator("body")).not.toContainText("im 3D auf die Wand begrenzt", { timeout: 10000 });
 
@@ -251,6 +257,7 @@ test.describe("107-04 Öffnungskette: Wirt, Maße, Höhenanker, fülllose Öffnu
       await page.locator("[data-huell-oeffnung]").first().click();
       await expect(page.getByTestId("oeffnung-width")).toBeVisible({ timeout: 10000 });
       await page.getByTestId("oeffnung-width").fill("1.1");
+      await page.getByTestId("oeffnung-width").blur();
       await page.getByTestId("oeffnung-width").press("Enter");
       await expect.poll(async () => (await modellStand(page)).envOpenings[0]?.width, { timeout: 15000 }).toBe(1.1);
       await page.getByRole("button", { name: /Auswahl löschen/ }).click();

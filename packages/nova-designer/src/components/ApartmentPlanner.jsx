@@ -14,6 +14,7 @@ import {
 } from "@designer/lib/apartments";
 import { useBuildingProgram, programMetrics, polygonAreaM } from "@core/lib/useBuildingProgram";
 import { useI18n } from "@core/lib/i18n";
+import WohnungsTypKarte from "./WohnungsTypKarte"; // PLAN-10X V3: parametric apartment type
 
 const de = (n) => Math.round(Number(n) || 0).toLocaleString("de-DE");
 
@@ -308,6 +309,7 @@ export default function ApartmentPlanner() {
           </Card>
         </div>
       </div>
+      <div className="mt-4"><WohnungsTypKarte /></div>
     </div>
   );
 }

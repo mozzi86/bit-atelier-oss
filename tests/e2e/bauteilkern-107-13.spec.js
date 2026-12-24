@@ -13,6 +13,7 @@ import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { speichernUndWarten } from "./fixtures/entwurf.js";
 import fs from "node:fs";
 import path from "node:path";
+import { hausFeldOeffnen, geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const NAME = "E2E Bauteilkern 10713";
 const ORDNER = path.join("test-results", "bauteilkern-107-13");
@@ -75,6 +76,7 @@ test.describe("107-13 Keller im Grundriss: Untergeschoss als Modellgeschoss", ()
       await page.waitForFunction(() => !!(/** @type {any} */ (window).__bitBefehle), null, { timeout: 60000 });
       await expect(page.locator("canvas:visible").first()).toBeVisible({ timeout: 60000 });
       await expect(page.getByTestId("untergeschosse")).toHaveValue("1");
+      await hausFeldOeffnen(page); // 115-09: house settings in the field "Haus"
       await page.getByTestId("untergeschosse").selectOption("0");
       await speichernUndWarten(page); // 115-05c (adapted): the change is a draft until "Speichern" (before: autosave)
       await expect.poll(async () => (await gespeichert()).untergeschosse, { timeout: 20000, message: "0 gespeichert" }).toBe(0);
@@ -90,9 +92,9 @@ test.describe("107-13 Keller im Grundriss: Untergeschoss als Modellgeschoss", ()
 
       // ---- floor plan of the basement: "1. UG" in the storey choice, the hull walls of level −1 ----
       await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-      const wahl = page.getByLabel("Geschoss wählen");
-      await expect(wahl.locator("option", { hasText: "1. UG" })).toHaveCount(1);
-      await wahl.selectOption("-1");
+      // 115-09: the storey strip at the drawing shows "1. UG"
+      await expect(page.getByTestId("bim-geschoss").getByRole("button", { name: "1. UG", exact: true })).toHaveCount(1);
+      await geschossWaehlen(page, -1);
       await expect(page.locator('[data-huellwand="-1:0"]').first()).toBeVisible({ timeout: 15000 });
       await expect(page.locator('[data-huellwand="0:0"]')).toHaveCount(0);
 

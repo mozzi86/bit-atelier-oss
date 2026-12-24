@@ -25,6 +25,8 @@ import { useI18n } from "@core/lib/i18n";
 import TgaNetzEditor from "./TgaNetzEditor";
 // Phase 63-03: drainage sub-tab (ENTW-01…05) — its own layer, its own cards.
 import EntwaesserungPlanner from "./EntwaesserungPlanner";
+// PLAN-10X V8: tick list of the clash check structure ↔ building services (kollision_layer)
+import KollisionsListeKarte from "./KollisionsListeKarte";
 import { schmutzwasser } from "@designer/lib/entwaesserung";
 import { useProject } from "@core/lib/ProjectContext";
 import { usePlanModel } from "@designer/lib/usePlanModel";
@@ -184,9 +186,13 @@ export default function HaustechnikPlanner({ complexData = null } = {}) {
           <TabsTrigger value="konzept" data-testid="ht-tab-konzept">{t("Konzept")}</TabsTrigger>
           <TabsTrigger value="netz" data-testid="ht-tab-netz">{t("Netz")}</TabsTrigger>
           <TabsTrigger value="entwaesserung" data-testid="ht-tab-entwaesserung">{t("Entwässerung")}</TabsTrigger>
+          <TabsTrigger value="kollisionen" data-testid="ht-tab-kollisionen">{t("Kollisionen")}</TabsTrigger>
         </TabsList>
         <TabsContent value="netz">
           <TgaNetzEditor />
+        </TabsContent>
+        <TabsContent value="kollisionen">
+          <KollisionsListeKarte />
         </TabsContent>
         <TabsContent value="entwaesserung">
           <EntwaesserungPlanner complexData={complexData} />

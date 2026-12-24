@@ -55,7 +55,8 @@ function stationen(us) {
  * Chains of one storey.
  * @param {object} e
  * @param {any[]} e.huellWaende   hull walls of the storey ({a, b, level, edge, …}, wandGeometrie records)
- * @param {Map<string, Array<{mitte_u: number, breite: number}>>} [e.oeffnungen]  openings DRAWN per wall key, m along a → b
+ * @param {Map<string, Array<{mitte_u: number, breite: number, pfosten?: number[]}>>} [e.oeffnungen]  openings DRAWN per wall key, m along a → b;
+ *   pfosten (Musterhaus 15.12.2026): casement posts, m from the opening start — stations of the opening row (1,70 | 1,70)
  * @param {any[]} [e.waende]      drawn walls of the storey ({a, b, …})
  * @param {Array<{name?: string, points: Pkt[]}>} [e.raeume]  room outlines of the storey
  * @param {Pkt|null} [e.zentrum]  a point inside the building (footprint centroid); default: mean of the hull wall middles
@@ -103,7 +104,7 @@ export function planKetten({ huellWaende, oeffnungen = new Map(), waende = [], r
     const k = `env:${w.level}:${w.edge}`;
     const innerhalb = (/** @type {number} */ u) => u > u0 + 0.011 && u < u1 - 0.011;
     // row 0: openings as drawn (jambs along the facade)
-    const offen = (oeffnungen.get(k) || []).flatMap((x) => { const m = U({ x: w.a.x + d.x * x.mitte_u, z: w.a.z + d.z * x.mitte_u }); return [m - x.breite / 2, m + x.breite / 2]; });
+    const offen = (oeffnungen.get(k) || []).flatMap((x) => { const m = U({ x: w.a.x + d.x * x.mitte_u, z: w.a.z + d.z * x.mitte_u }); return [m - x.breite / 2, m + x.breite / 2, ...(x.pfosten || []).map((p) => m - x.breite / 2 + p)]; });
     // row 1: faces of the drawn walls that end at this facade and run across it
     /** @type {number[]} */
     const quer = [...innen];

@@ -56,6 +56,8 @@ const AVA = React.lazy(() => import('@ava/pages/AVA'));
 const Reports = React.lazy(() => import('./pages/Reports'));
 // Phase 88: detailed design & site (plan list, openings, sampling, H&S).
 const Werkplanung = React.lazy(() => import('./pages/Werkplanung'));
+// 23.12.2026: all plans of the project with their formats.
+const Plaene = React.lazy(() => import('./pages/Plaene'));
 // NAV-PLAN 2026-10-13: site diary page split off Werkplanung (station 8).
 const Baustelle = React.lazy(() => import('./pages/Baustelle'));
 const ModelVersions = React.lazy(() => import('@ifc/pages/ModelVersions'));
@@ -175,6 +177,7 @@ const HauptApp = () => {
     <Route path="/SiteControl" element={<SiteControl />} />
     <Route path="/AVA" element={<AVA />} />
     <Route path="/Reports" element={<Reports />} />
+    <Route path="/Plaene" element={<Plaene />} />
     <Route path="/Werkplanung" element={<Werkplanung />} />
     <Route path="/Baustelle" element={<Baustelle />} />
     <Route path="/ModelVersions" element={<ModelVersions />} />
@@ -325,6 +328,10 @@ const AuthenticatedApp = () => {
   // 110-03 "Ansicht als … Bauherr (Vorschau)" (local data paths only): the office
   // sees the active project as its client will — the same portal, the released
   // projections only (fuerBauherrSichtbar), no office shell, no office module.
+  // Initial local rights load can finish after the projects. Do not mount a
+  // protected page under the temporary owner fallback while restoring a role.
+  if (zugriff.laedt) return <Ladeanzeige />;
+
   if (DATENQUELLE !== 'supabase' && zugriff.bauherrVorschau === true) {
     return (
       <ModulFehlergrenze key="bauherrvorschau" pfad={location.pathname}>
@@ -344,7 +351,9 @@ function App() {
   // wrapped this tree until 83-02. Feedback now lives in the Layout header of
   // every build (FeedbackDialog).
   const inhalt = (
-    <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    // React Router 7: navigations inside startTransition and relative splat paths are the
+    // default now; the v6 `future` switches for both are gone (useTabParam.js relies on the first).
+    <Router>
       <AuthenticatedApp />
     </Router>
   );

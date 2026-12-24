@@ -66,7 +66,7 @@ export const SCHLUESSEL_DATEI = '.oeffnen-schluessel';
 export const QUELLE_DATEI = 'dateiquelle.json';
 
 /** Error with an HTTP status for the route handlers. */
-class DateiFehler extends Error {
+export class DateiFehler extends Error {
   /** @param {number} status @param {string} meldung */
   constructor(status, meldung) {
     super(meldung);

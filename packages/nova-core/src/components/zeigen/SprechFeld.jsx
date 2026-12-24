@@ -29,7 +29,7 @@ import { HelpCircle } from "lucide-react";
 import SprechKnopf from "@core/components/SprechKnopf.jsx";
 import { aufnahmeStarten } from "@core/lib/zeigen/aufnahme.js";
 import { modellFragen } from "@core/lib/zeigen/sprachAgent.js";
-import { antwortSatz, sprechAblauf } from "@core/lib/zeigen/sprechAblauf.js";
+import { antwortSatz, istBemerkung, sprechAblauf } from "@core/lib/zeigen/sprechAblauf.js";
 import { sprechDienst } from "@core/lib/zeigen/sprechDienst.js";
 import { sprechTastenAnbinden } from "@core/lib/zeigen/sprechTasten.js";
 import { sprechSteuerung } from "@core/lib/zeigen/sprechStart.js";
@@ -43,6 +43,9 @@ export const BESTAETIGUNG_FRIST_MS = 1500;
 
 /** Field sentence when the harness does not answer (same text as harnessClient SPRECH_OHNE_HARNESS; a key of the dictionary). */
 const OHNE_HARNESS = "Spracheingabe braucht den KI-Harness (Einstellungen › KI)";
+
+/** Running number of the spoken remarks; for the page, so a re-mounted field never hands out a number twice. */
+let satzNummer = 0;
 
 /**
  * Form of an answer, so colour is never the only carrier (guard rail 5): a refusal is a SOLID border with "✕", an open question a dotted border
@@ -79,6 +82,8 @@ export default function SprechFeld({ register, kontext, ansicht, zeigepunkt, pun
   const [bereit, setBereit] = useState(/** @type {any} */ (null));
   const bereitRef = useRef(/** @type {any} */ (null));
   const [gehoert, setGehoert] = useState("");
+  /** Last spoken remark with a running number (VR panel: title of a finding by gaze, used once); null after a command. */
+  const letzterSatz = useRef(/** @type {{nr: number, text: string}|null} */ (null));
   const [antwort, setAntwort] = useState(/** @type {{text: string, art: string, ok: boolean, stufe: keyof typeof ANTWORT_FORM}|null} */ (null));
   const [rueckfrage, setRueckfrage] = useState(/** @type {string|null} */ (null));
   const [cloud, setCloud] = useState(/** @type {{text: string, herkunft: "text"|"sprache", anbieter: string}|null} */ (null));
@@ -156,11 +161,13 @@ export default function SprechFeld({ register, kontext, ansicht, zeigepunkt, pun
     setCloud(null);
     setBildFrage(null);
     setLaeuft(true);
+    const nr = herkunft === "sprache" ? letzterSatz.current?.nr : undefined;
     try {
       // 106-06 review fix: with "mit Bild" the target line is re-read before every sentence, so the button shows the target the check uses
       // (the harness profile may have changed since the field opened; modellFragen reads it fresh as well)
       if (neu.current.bild) await bereitLesen();
       const r = await ablauf.verarbeiten(satz, herkunft, { cloudOk });
+      if (nr !== undefined && letzterSatz.current?.nr === nr && !istBemerkung(r)) letzterSatz.current = null;
       setRueckfrage(ablauf.rueckfrage()?.frage ?? null);
       if (r.art === "modell-freigabe") setCloud({ text: satz, herkunft, anbieter: r.anbieter ?? "" });
       if (r.art === "bild-zustimmung") setBildFrage({ text: satz, herkunft });
@@ -236,6 +243,7 @@ export default function SprechFeld({ register, kontext, ansicht, zeigepunkt, pun
       setGehoert(text);
       if (text.length < 2) { setAntwort({ text: t("Nichts verstanden"), art: "aus", ok: false, stufe: "fehler" }); return; }
       const was = bestaetigungZiel(text);
+      letzterSatz.current = was == null ? { nr: (satzNummer += 1), text } : null; // a spoken "ja" is no remark
       if (was != null) {
         // shown first, applied after the delay unless cancelled (the timer runs after the render, so the transcript is on screen before the change)
         setAntwort(null);
@@ -284,7 +292,7 @@ export default function SprechFeld({ register, kontext, ansicht, zeigepunkt, pun
       starten: () => { void neuHandler.current.starten(); },
       stoppen: () => { void neuHandler.current.stoppen(); },
       verwerfen: () => { steuerung.verwerfen(); setZustand("bereit"); },
-      stand: () => fernStand.current,
+      stand: () => ({ ...fernStand.current, satz: letzterSatz.current }),
       aktion: (/** @type {string} */ id) => neuHandler.current.fernAktion(id),
       bildSperren: (/** @type {boolean} */ an) => { bildGesperrt.current = !!an; },
     };
@@ -342,7 +350,7 @@ export default function SprechFeld({ register, kontext, ansicht, zeigepunkt, pun
         {knopf}
         <input data-testid="sprech-eingabe" value={eingabe} disabled={laeuft} aria-label={t("Befehl sagen oder tippen")} placeholder={t("Befehl sagen oder tippen")}
           onChange={(e) => setEingabe(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && eingabe.trim()) { e.preventDefault(); const text = eingabe; setEingabe(""); setGehoert(""); haltAbbrechen(); void senden(text, "text"); } }}
+          onKeyDown={(e) => { if (e.key === "Enter" && eingabe.trim()) { e.preventDefault(); const text = eingabe; setEingabe(""); setGehoert(""); letzterSatz.current = null; haltAbbrechen(); void senden(text, "text"); } }}
           className={`min-w-0 flex-1 rounded border border-border bg-background px-1.5 text-foreground disabled:opacity-60 ${grob ? "py-2.5 text-sm" : "py-1"}`} />
         {bild ? (
           <button type="button" data-testid="sprech-bild" aria-pressed={mitBild && !nda} data-ziel={bildZielArt} disabled={nda}

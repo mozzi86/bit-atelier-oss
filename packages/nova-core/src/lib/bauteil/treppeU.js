@@ -81,6 +81,8 @@ export function istUTreppe(t) {
  * @property {number} [auge_m]          width of the stairwell eye, m (default STANDARD_AUGE_M)
  * @property {number} [podest_tiefe_m]  landing depth along the ascent, m (default = breite_m)
  * @property {"links"|"rechts"} [wende] turn of a person walking up: "links" = flight 2 on their left, counter-clockwise from above (default)
+ * @property {boolean} [loch_voll] Musterhaus 06.12.2026: the slab opening covers flight 1 from its first riser (no slab over the first steps even
+ *   where the headroom would allow it) — the opening the plans draw and the living-area deduction counts; default false (treppeULoch)
  * @property {string} [guid]
  * @typedef {object} TreppeULauf
  * @property {number} n                 risers of this flight
@@ -250,7 +252,8 @@ export function treppeULoch(t, erg, uk_m, opt = {}) {
   let kopfIst;
   if (uk - h1 < kopf - 1e-9) {
     // the slab edge lies over flight 1 (the nosing line reaches the landing top h1 at d = L1, so d_v < L1 here)
-    const dv = Math.min(k1.d_m, L1);
+    // Musterhaus 06.12.2026: `loch_voll` opens the whole of flight 1 (plan opening = model opening); the headroom only gets larger
+    const dv = t?.loch_voll === true ? 0 : Math.min(k1.d_m, L1);
     dq = [[dv, -hb], [L1 + P, -hb], [L1 + P, qMax], [dE, qMax], [dE, hb], [dv, hb]];
     kopfIst = k1.kopfhoehe_m;
   } else {
@@ -273,24 +276,42 @@ export function treppeULoch(t, erg, uk_m, opt = {}) {
  * like treppe.js treppeKoerper: top at the tread, bottom LAUFPLATTE_M under the sloped flight plate [ASSUMED], flight 1 at least down
  * to the floor, flight 2 at least down to the underside of the landing) and the landing plate (top h1, LAUFPLATTE_M thick [ASSUMED
  * same plate as the flights]). Heights in m above the floor of the storey the stair starts on, rings in absolute plan m.
+ * 05.12.2026 (user: "die Unterkante der Treppe muss glatt sein"): each tread also carries `unten_ring_m`, the bottom height at each
+ * ring corner on the smooth underside of the flight plate (LAUFPLATTE_M square to the slope below the line through the inner corners
+ * of the steps), so a consumer that reads it draws one continuous sloped soffit instead of a saw-tooth. `unten_m` stays the lowest of
+ * them (a consumer that only knows flat prisms draws what it drew before).
+ * 06.12.2026 (Musterhaus: "Setzstufen aus den gleichen Fliesen wie die Auftritte"): `vorne` lists the ring edges (edge i = ring[i] → ring[i + 1])
+ * whose vertical face is a riser — flight 1 its edge at d0, flight 2 its edge at d1 (it rises towards smaller d), the landing its edge
+ * on the line d = L1 where flight 1 arrives. A consumer may finish these faces like the walking surface.
  * @param {TreppeUErgebnis} erg
- * @returns {Array<{teil: "lauf1"|"lauf2"|"podest", ring: PktXZ[], unten_m: number, oben_m: number}>}
+ * @returns {Array<{teil: "lauf1"|"lauf2"|"podest", ring: PktXZ[], unten_m: number, oben_m: number, unten_ring_m?: number[], vorne: number[]}>}
  */
 export function treppeUKoerper(erg) {
   const { s_m: s, a_m: a, n1, n2, breite_m: b, auge_m: auge } = erg;
   const hb = b / 2, c2 = b + auge, L1 = erg.laeufe[0].laenge_m, h1 = n1 * s;
-  const platte = LAUFPLATTE_M / (a / Math.hypot(a, s) || 1);
+  const platte = LAUFPLATTE_M / (a / Math.hypot(a, s) || 1); // vertical thickness of the plate, m
+  // soffit of flight 1 at distance d: the inner corners lie on y = d · s / a; at least the floor
+  const unten1 = (/** @type {number} */ d) => r3(Math.max(0, (d * s) / a - platte));
+  // soffit of flight 2 (rising towards smaller d): inner corners on y = h1 + (L1 − d) · s / a; at least the underside of the landing
+  const unten2 = (/** @type {number} */ d) => r3(Math.max(h1 - LAUFPLATTE_M, h1 + ((L1 - d) * s) / a - platte));
   /** @type {ReturnType<typeof treppeUKoerper>} */
   const out = [];
   for (let k = 1; k <= n1 - 1; k += 1) {
-    const oben = k * s;
-    out.push({ teil: "lauf1", ring: [erg.punkt((k - 1) * a, -hb), erg.punkt(k * a, -hb), erg.punkt(k * a, hb), erg.punkt((k - 1) * a, hb)], unten_m: Math.max(0, oben - s - platte), oben_m: oben });
+    const oben = k * s, d0 = (k - 1) * a, d1 = k * a;
+    const ur = [unten1(d0), unten1(d1), unten1(d1), unten1(d0)];
+    out.push({ teil: "lauf1", ring: [erg.punkt(d0, -hb), erg.punkt(d1, -hb), erg.punkt(d1, hb), erg.punkt(d0, hb)], unten_m: Math.min(...ur), oben_m: oben, unten_ring_m: ur, vorne: [3] });
   }
   for (let j = 1; j <= n2 - 1; j += 1) {
     const oben = h1 + j * s, d0 = L1 - j * a, d1 = L1 - (j - 1) * a;
-    out.push({ teil: "lauf2", ring: [erg.punkt(d0, c2 - hb), erg.punkt(d1, c2 - hb), erg.punkt(d1, c2 + hb), erg.punkt(d0, c2 + hb)], unten_m: Math.max(h1 - LAUFPLATTE_M, oben - s - platte), oben_m: oben });
+    const ur = [unten2(d0), unten2(d1), unten2(d1), unten2(d0)];
+    out.push({ teil: "lauf2", ring: [erg.punkt(d0, c2 - hb), erg.punkt(d1, c2 - hb), erg.punkt(d1, c2 + hb), erg.punkt(d0, c2 + hb)], unten_m: Math.min(...ur), oben_m: oben, unten_ring_m: ur, vorne: [1] });
   }
-  out.push({ teil: "podest", ring: erg.podest.umriss, unten_m: Math.max(0, h1 - LAUFPLATTE_M), oben_m: h1 });
+  // landing riser: the outline edges lying on the line d = L1 (1 mm tolerance on the plan distance to that line)
+  const A = erg.punkt(L1, 0), B = erg.punkt(L1, 1), lb = Math.hypot(B.x - A.x, B.z - A.z) || 1;
+  const aufLinie = (/** @type {PktXZ} */ p) => Math.abs((p.x - A.x) * (B.z - A.z) - (p.z - A.z) * (B.x - A.x)) / lb < 1e-3;
+  const pu = erg.podest.umriss;
+  const vorneP = pu.map((_, i) => i).filter((i) => aufLinie(pu[i]) && aufLinie(pu[(i + 1) % pu.length]));
+  out.push({ teil: "podest", ring: pu, unten_m: Math.max(0, h1 - LAUFPLATTE_M), oben_m: h1, vorne: vorneP });
   return out;
 }
 

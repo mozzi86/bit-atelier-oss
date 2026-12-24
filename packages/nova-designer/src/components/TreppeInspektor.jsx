@@ -18,7 +18,7 @@ import { treppeBerechnen, treppenText, treppenLoch } from "@core/lib/bauteil/tre
 import { treppenBezug } from "@core/lib/bauteil/treppeRegeln.js";
 import { istUTreppe, treppeUBerechnen, treppeULoch, treppeUText, TREPPE_U } from "@core/lib/bauteil/treppeU.js";
 import { istWTreppe, treppeWBerechnen, treppeWLoch, treppeWText, TREPPE_W } from "@core/lib/bauteil/treppeW.js";
-import { GELAENDER_HOEHE_M } from "@core/lib/bauteil/treppeGelaender.js";
+import { GELAENDER_HOEHE_M, handlaufMaterial } from "@core/lib/bauteil/treppeGelaender.js";
 import { treppeSymbol } from "@core/lib/plan/treppeSymbol.js";
 import { treppeUSymbol } from "@core/lib/plan/treppeUSymbol.js";
 import { treppeWSymbol } from "@core/lib/plan/treppeWSymbol.js";
@@ -130,9 +130,18 @@ export default function TreppeInspektor({ st, model, gs, field, numCls, selCls, 
         <>
           {field(tz("Geländerhöhe (m)"), <input type="number" className={numCls} step="0.05" min="0.5" max="1.5" value={st.gelaender_hoehe_m ?? ""} placeholder={GELAENDER_HOEHE_M.toFixed(2)} data-testid="treppe-gelaender-hoehe" aria-label={tz("Geländerhöhe (m)")} onChange={(ev) => patch({ gelaender_hoehe_m: zahl(ev.target.value) })} />)}
           {field(tz("Füllung"), <select className={selCls} value={st.gelaender_fuellung ?? "staebe"} data-testid="treppe-fuellung" aria-label={tz("Füllung")} onChange={(ev) => patch({ gelaender_fuellung: ev.target.value })}>
-            <option value="staebe">{tz("Stäbe")}</option><option value="glas">{tz("Glas")}</option><option value="keine">{tz("keine (nur Handlauf)")}</option></select>)}
+            <option value="staebe">{tz("Stäbe")}</option><option value="glas">{tz("Glas")}</option><option value="keine">{tz("keine (nur Handlauf)")}</option><option value="flachstahl">{tz("Flachstahl (filigran)")}</option><option value="rundstab">{tz("Rundstab Edelstahl")}</option></select>)}
+          {/* Musterhaus 08.12.2026: side-mounted on the concrete flight — flat steel posts with one plate each, ≤ 1.20 m apart (treppeGelaender) */}
+          {field(tz("Befestigung"), <select className={selCls} value={st.gelaender_befestigung === "seitlich" ? "seitlich" : "aufgesetzt"} data-testid="treppe-befestigung" aria-label={tz("Befestigung")} onChange={(ev) => patch({ gelaender_befestigung: ev.target.value === "seitlich" ? "seitlich" : undefined })}>
+            <option value="aufgesetzt">{tz("aufgesetzt (auf den Stufen)")}</option><option value="seitlich">{tz("seitlich am Lauf (Pfosten mit Platte, höchstens 1,20 m)")}</option></select>)}
         </>
       )}
+      {/* Musterhaus 06.12.2026: handrail fixed to the wall on brackets (treppeGelaender.wandHandlaufLinien), independent of the railing */}
+      {field(tz("Wandhandlauf"), <select className={selCls} value={st.handlauf_wand ?? ""} data-testid="treppe-wandhandlauf" aria-label={tz("Wandhandlauf")} onChange={(ev) => patch({ handlauf_wand: ev.target.value || undefined })}>
+        <option value="">{tz("nicht festgelegt")}</option><option value="links">{tz("links")}</option><option value="rechts">{tz("rechts")}</option><option value="beide">{tz("beidseitig")}</option><option value="keins">{tz("keines")}</option></select>)}
+      {/* Musterhaus 06.12.2026 evening: look of the handrails (railing and wall handrail), treppeGelaender.handlaufMaterial */}
+      {((st.gelaender && st.gelaender !== "keins") || (st.handlauf_wand && st.handlauf_wand !== "keins")) && field(tz("Handlauf"), <select className={selCls} value={handlaufMaterial(st)} data-testid="treppe-handlauf-material" aria-label={tz("Handlauf")} onChange={(ev) => patch({ handlauf_material: ev.target.value })}>
+        <option value="stahl">{tz("Stahl")}</option><option value="edelstahl">{tz("Edelstahl")}</option><option value="holz">{tz("Holzoptik")}</option></select>)}
       {field(tz("Ergebnis"), <span data-testid="treppe-ergebnis">{ue ? treppeUText(ue) : we ? treppeWText(we) : treppenText(/** @type {any} */ (erg))} · {tz("Schrittmaß")} {cm(e.schrittmass_m)} cm · {tz("Lauflänge")} {m2(e.laufLaenge_m)} m</span>)}
       {we && field(tz("Auftritt innen"), <span data-testid="treppe-innen">{cm(we.auftrittInnen_m)} cm · {tz("verzogene Stufen")} {we.verzogen}</span>)}
       {ue && field(tz("Läufe"), <span data-testid="treppe-laeufe">{ue.n1} + {ue.n2} · {tz("Podestfläche")} {m2(ue.podest.flaeche_m2)} m²</span>)}

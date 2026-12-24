@@ -49,7 +49,7 @@ test.describe("Erscheinung aus dem Katalog", () => {
     await page.mouse.click(wandPunkt.x, wandPunkt.y);
     await waehle(page, "wand-erscheinung", "kalkzementputz-370");
     await expect(wand).toHaveAttribute("data-erscheinung", "kalkzementputz-370");
-    await page.getByTestId("bim-undo").click({ force: true });
+    await page.getByTestId("bim-undo").click({ timeout: 10000 });
     await expect(wand).not.toHaveAttribute("data-erscheinung", "kalkzementputz-370");
     await expect(page.getByTestId("bim-redo")).toHaveAttribute("data-future", "1");
     await page.getByTestId("bim-undo").focus();
@@ -62,7 +62,7 @@ test.describe("Erscheinung aus dem Katalog", () => {
     await waehle(page, "oeffnung-glas", "normalglas-530");
     await expect(fenster).toHaveAttribute("data-rahmen", "aluminium-760");
     await expect(fenster).toHaveAttribute("data-glas", "normalglas-530");
-    await page.getByTestId("bim-undo").click({ force: true });
+    await page.getByTestId("bim-undo").click({ timeout: 10000 });
     await expect(fenster).not.toHaveAttribute("data-glas", "normalglas-530");
     await page.getByTestId("bim-undo").focus();
     await page.keyboard.press("Control+y");

@@ -13,10 +13,10 @@ import * as THREE from "three";
 import { xrVerfuegbarkeit, xrStartFehlerText, XR_GRUENDE } from "@core/lib/zeigen/xrVerfuegbar.js";
 import {
   rigFuerModus, userZuWelt, weltZuUser, rigMatrix, rigGleiten, rigDrehen, rigTeleport, controllerStrahl, tastenAus, flanken,
-  teleportZiel, xrSteuerung, xrSitzung, TISCH_GROESSE_M, TISCH_HOEHE_M, ABSTAND_1_1_M, DREH_SCHRITT_RAD, GLEIT_M_S,
+  teleportZiel, xrSteuerung, xrSitzung, kulisseAusblenden, TISCH_GROESSE_M, TISCH_HOEHE_M, ABSTAND_1_1_M, DREH_SCHRITT_RAD, GLEIT_M_S,
 } from "@core/lib/zeigen/xrSitzung.js";
 import { tafelInhalt, tafelLayout, tafelKnopfBei, tafelZeichnen, umbrechen, TAFEL_FARBEN } from "@core/lib/zeigen/xrTafel.js";
-import { strahlPick, identitaetAus, weltNormale } from "@core/lib/zeigen/strahlPick.js";
+import { strahlPick, sichtbareZiele, identitaetAus, weltNormale } from "@core/lib/zeigen/strahlPick.js";
 import { befehlsRegister } from "@core/lib/befehlsregister.js";
 import { aenderungsBefehleRegistrieren, KEIN_AENDERUNGSRECHT_TEXT } from "@core/lib/zeigen/aenderungsBefehle.js";
 import { vorschlagSpeicher } from "@core/lib/zeigen/vorschlagSpeicher.js";
@@ -729,5 +729,64 @@ describe("106-08 Review: Bestätigen nur für den gezeigten Vorschlag, Schleife 
     assert.equal(szene.getObjectByName("xr-marke"), undefined);
     assert.equal(kamera.parent, null);
     assert.equal(a.renderer.schleife, null);
+  });
+});
+
+describe("Plan 2030 D1: AR blendet Gelände, Umgebung und Raster des Viewers aus (Befund D-4)", () => {
+  const aufbau = (/** @type {any} */ quelle = {}, /** @type {() => any[]} */ dazu = () => []) => {
+    const v = viewer(), a = attrappe(), szene = new THREE.Scene(), kamera = new THREE.PerspectiveCamera();
+    const gelaende = new THREE.Group(), umgebung = new THREE.Group(), raster = new THREE.GridHelper(200, 20);
+    const boden = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial());
+    gelaende.add(boden); raster.visible = false; // off before: must stay off afterwards
+    szene.add(v.mesh, gelaende, umgebung, raster);
+    const start = (/** @type {"vr"|"ar"} */ art) => xrSitzung({ renderer: a.renderer, szene, kamera, xr: a.xr, art, quelle: { ...v.quelle, ...quelle }, kulisse: () => [gelaende, umgebung, null, raster, ...dazu()],
+      sprechen: () => v.sprechen, befehle: v.befehle, darfAendern: () => true, leinwand: a.leinwand, jetztMs: () => 0 });
+    return { v, a, boden, start, gelaende, sicht: () => [gelaende.visible, umgebung.visible, raster.visible] };
+  };
+
+  it("sichtbar vorher, aus während der Sitzung (auch wenn der Viewer wieder einschaltet), danach wie vorher; das Modell bleibt", async () => {
+    const s = aufbau();
+    await s.start("ar");
+    assert.deepEqual([...s.sicht(), s.v.mesh.visible, s.boden.visible], [false, false, false, true, true]);
+    s.gelaende.visible = true;
+    s.a.frame();
+    assert.equal(s.gelaende.visible, false);
+    await s.a.session.end();
+    assert.deepEqual(s.sicht(), [true, true, false]);
+  });
+
+  it("Stadtfiguren, die erst während der Sitzung entstehen oder neu angelegt werden, bleiben aus und sind danach sichtbar", async () => {
+    /** @type {THREE.Group|null} */
+    let stadt = null;
+    const s = aufbau({}, () => [stadt]);
+    await s.start("ar");
+    for (let i = 0; i < 2; i++) { // the viewer builds the group anew when the mode or the street data change
+      stadt = new THREE.Group();
+      s.a.frame();
+      assert.equal(stadt.visible, false);
+    }
+    await s.a.session.end();
+    assert.equal(stadt?.visible, true);
+  });
+
+  it("VR bleibt unverändert; ein Abbruch im Aufbau stellt die Kulisse zurück", async () => {
+    const vr = aufbau();
+    await vr.start("vr");
+    assert.deepEqual(vr.sicht(), [true, true, false]);
+    const kaputt = aufbau({ box: () => { throw new Error("Box kaputt"); } });
+    await assert.rejects(kaputt.start("ar"), /Box kaputt/);
+    assert.deepEqual(kaputt.sicht(), [true, true, false]);
+  });
+
+  it("ein Strahl trifft keine ausgeblendete Gruppe: unsichtbare Nachbarn blockieren weder Auswahl noch Teleport", () => {
+    const nachbar = new THREE.Group();
+    nachbar.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial()));
+    nachbar.updateMatrixWorld(true);
+    const strahl = { ursprung: [0, 0, 5], richtung: [0, 0, -1] };
+    assert.ok(strahlPick(sichtbareZiele([nachbar, null]), strahl));
+    const k = kulisseAusblenden(() => [nachbar]);
+    assert.equal(strahlPick(sichtbareZiele([nachbar]), strahl), null);
+    k.zurueck();
+    assert.ok(strahlPick(sichtbareZiele([nachbar]), strahl));
   });
 });

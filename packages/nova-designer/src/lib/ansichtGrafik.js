@@ -55,6 +55,7 @@ const STRICH = "#18181b";
  * @property {number} oben_m           head, m relative to ±0,00
  * @property {string} [art]            "window" | "door" | …
  * @property {number|null} [riegel_m]  108-04 / 124-10: transom of a fixed lower glazing, m relative to ±0,00; absent = none
+ * @property {number[]} [pfosten_m]    Musterhaus 15.12.2026: casement posts, m from the opening start (the end nearer to a); absent = none
  */
 
 /**
@@ -156,6 +157,12 @@ export function ansichtGrafik({ model, dach = null, richtung, gelaende = null, o
       poly([sh(s1, o.unten_m), sh(s2, o.unten_m), sh(s2, o.oben_m), sh(s1, o.oben_m)], { fill: sw ? WEISS : OEFFNUNG_FARBE, ebene: "oeffnung" });
       // 108-04 / 124-10: the transom of the fall-protecting fixed lower glazing, in view weight like the frame
       if (o.riegel_m != null && Number.isFinite(o.riegel_m)) linie([sh(s1, o.riegel_m), sh(s2, o.riegel_m)], lg.ansicht, "oeffnung");
+      // Musterhaus 15.12.2026: casement posts over the full height, in view weight like the frame
+      for (const p of Array.isArray(o.pfosten_m) ? o.pfosten_m : []) {
+        if (!(p > 0 && p < o.breite_m)) continue;
+        const sp = R.s({ x: o.a.x + ex * (o.u - o.breite_m / 2 + p), z: o.a.z + ez * (o.u - o.breite_m / 2 + p) });
+        linie([sh(sp, o.unten_m), sh(sp, o.oben_m)], lg.ansicht, "oeffnung");
+      }
     }
   }
 

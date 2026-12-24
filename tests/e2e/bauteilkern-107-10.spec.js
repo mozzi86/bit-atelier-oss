@@ -15,6 +15,7 @@ import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { speichernUndWarten } from "./fixtures/entwurf.js";
 import fs from "node:fs";
 import path from "node:path";
+import { hausFeldOeffnen, geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const NAME_A = "E2E Bauteilkern 10710 A";
 const NAME_B = "E2E Bauteilkern 10710 B";
@@ -130,14 +131,16 @@ test.describe("107-10 Bauteil-Operationen, Dach-Lib, Untergeschoss", () => {
       expect((await befehl(page, "auswahl-guid", { guid: dachGuid })).ok).toBe(true);
       await expect(page.getByTestId("dach-form")).toHaveValue("sattel");
       await page.getByTestId("dach-neigung").fill("30");
+      await page.getByTestId("dach-neigung").blur();
       await expect.poll(async () => Math.round(((await huellwaende3d(page))["1:1"]?.max?.[1] ?? 0) * 1000) / 1000, { timeout: 60000 }).toBe(3.866);
 
       // ---- review 107-10: the floor plan comes from the same solid. Slope 60°: apex 3 + 1.5 · tan 60° = 5.598 m; the plan cut of the
       // upper storey (3 + 1.1 = 4.1 m) keeps only |z| ≤ 1.5 − 1.1 / tan 60° = 0.865 m of the 3 m gable wall (1.73 m), drawn from the solid
       await page.getByTestId("dach-neigung").fill("60");
+      await page.getByTestId("dach-neigung").blur();
       await expect.poll(async () => Math.round(((await huellwaende3d(page))["1:1"]?.max?.[1] ?? 0) * 1000) / 1000, { timeout: 60000 }).toBe(5.598);
       await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-      await page.getByLabel("Geschoss wählen").selectOption({ label: "1. OG" });
+      await geschossWaehlen(page, "1. OG", { name: true }); // 115-09: storey strip
       const planWand = page.locator('[data-huellwand="1:1"]');
       await expect(planWand).toHaveAttribute("data-verschneidung", "solid", { timeout: 30000 });
       const verhaeltnis = await page.evaluate(() => {
@@ -150,6 +153,7 @@ test.describe("107-10 Bauteil-Operationen, Dach-Lib, Untergeschoss", () => {
       await page.screenshot({ path: path.join(ORDNER, "giebel-grundriss.png") });
 
       // ---- review 107-10: the global roof form goes into the IFC only with the switch (field dachform_ifc, stored once used) ----
+      await hausFeldOeffnen(page);
       await page.locator('select[aria-label="Dachform"]:not([data-testid])').selectOption("sattel");
       await page.getByTestId("dach-ifc").check();
       await speichernUndWarten(page); // 115-05c (adapted)

@@ -16,7 +16,7 @@
 // model (floor plan / section / 3D, `?tab=bim&ansicht=…`) and the tabs per kind of project (reiterFuerProjektart).
 //
 // In:  nothing (static data + lucide icon components).
-// Out: DESIGNER_BEREICHE (5 areas), DESIGNER_REITER (31 tabs), TAB_ALIAS,
+// Out: DESIGNER_BEREICHE (5 areas), DESIGNER_REITER (33 tabs; 07.12.2026: + excavation; 15.12.2026: + bauteilzeichnungen), TAB_ALIAS,
 //      BESTAND_LESART (73-02), BIM_ANSICHTEN + AUSGEBLENDET_JE_PROJEKTART (115-03) and the lookups the page needs.
 
 import {
@@ -24,7 +24,7 @@ import {
   Thermometer, Flame, ClipboardCheck, Accessibility, Volume2,
   ThermometerSnowflake, Layers, ThermometerSun, HandCoins, LayoutTemplate,
   Puzzle, Sofa, Sun, Sparkles, CheckSquare, Calculator, Plug, CalendarRange,
-  Droplets, LifeBuoy, ScanLine, Grid2x2, Scissors, Box,
+  Droplets, LifeBuoy, ScanLine, Grid2x2, Scissors, Box, Shovel, DraftingCompass,
 } from "lucide-react";
 
 /**
@@ -64,6 +64,10 @@ export const DESIGNER_REITER = Object.freeze([
     braucht: [], liefert: ["Koordinaten", "Parzelle"], stand: "modell" },
   { key: "terrain", label: "Gelände 3D", icon: Mountain, bereich: "standort",
     braucht: ["Koordinaten"], liefert: ["Geländemodell"], stand: "richtwert" },
+  // Musterhaus 07.12.2026 (user): the building pit between terrain and landscape — excavation with working space and slopes, topsoil
+  // stockpile, soil layers, footings below the slab, backfill and haulage (@core/lib/massing/baugrube.js, field baugrube_layer)
+  { key: "excavation", label: "Baugrube", icon: Shovel, bereich: "standort",
+    braucht: ["Geländemodell", "Baukörper"], liefert: ["Erdmassen"], stand: "richtwert" },
   { key: "landscape", label: "Landschaft / Außenanlagen", icon: Trees, bereich: "standort",
     braucht: ["Parzelle"], liefert: ["Außenanlagen", "Stellplätze"], stand: "richtwert" },
   { key: "flood_risk", label: "Hochwasser", icon: Droplets, bereich: "standort",
@@ -100,6 +104,11 @@ export const DESIGNER_REITER = Object.freeze([
     braucht: ["Wohnungstypen"], liefert: ["Grundrisse", "WoFlV"], stand: "richtwert" },
   { key: "interiors", label: "Innenausbau", icon: Sofa, bereich: "gebaeude",
     braucht: ["Räume"], liefert: ["Möblierung"], stand: "richtwert" },
+  // 15.12.2026: one dimensioned sheet with price per component — carport, cupboard,
+  // stove, fence (BauteilZeichnungen.jsx, @core/lib/bauteil/bauteilZeichnung.js); next to the fit-out because cupboards come
+  // from its furniture. Field bauteilblatt_layer.
+  { key: "bauteilzeichnungen", label: "Bauteilzeichnungen", icon: DraftingCompass, bereich: "gebaeude",
+    braucht: ["Möblierung", "Parzelle"], liefert: ["Bauteilblätter", "Preise"], stand: "richtwert" },
 
   // --- 4 Nachweise --------------------------------------------------------
   { key: "statics", label: "Statik", icon: Frame, bereich: "nachweise",
@@ -165,10 +174,19 @@ export const BESTAND_LESART = Object.freeze({
 /**
  * German deep-link aliases → internal tab keys (moved here from
  * ComplexDesigner.jsx:89 in 72-02 — one source). `/EnergyAnalysis` redirects to
- * `?tab=energie` since 72-01 A-13.
+ * `?tab=energie` since 72-01 A-13. Musterhaus review 16.12.2026: `?tab=innenausbau` opened the site tab — every tab whose key is
+ * English can now also be opened by its German name (lower case, umlauts as ae/oe/ue, no spaces).
  * @type {Readonly<Record<string, string>>}
  */
-export const TAB_ALIAS = Object.freeze({ energie: "energy" });
+export const TAB_ALIAS = Object.freeze({
+  energie: "energy",
+  standort: "site", gelaende: "terrain", baugrube: "excavation", landschaft: "landscape", aussenanlagen: "landscape",
+  hochwasser: "flood_risk", klima: "analysis", klimaanalyse: "analysis",
+  baufeld: "massing", baufeldplanung: "massing", gebaeude: "buildings", nutzung: "buildings",
+  gebaeudemodell: "bim", raumprogramm: "program", wohnungen: "compliance", wohnungsplaner: "apartments",
+  innenausbau: "interiors", statik: "statics", schallschutz: "acoustics", kosten: "costs", foerderungen: "funding",
+  generativ: "generative", integrationen: "integrations", planer: "planner", hilfe: "support",
+});
 
 /** Lookup key → entry, built once. @type {Map<string, object>} */
 const NACH_KEY = new Map(DESIGNER_REITER.map((r) => [r.key, r]));

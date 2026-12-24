@@ -6,13 +6,6 @@
 /** @type {Record<string, string>} */
 export const EN = {
   "Planvorschau": "Plan preview",
-  "Blatt wird erstellt …": "Building the sheet …",
-  "Blatt wie gedruckt": "Sheet as printed",
-  "Vorheriges Blatt": "Previous sheet",
-  "Nächstes Blatt": "Next sheet",
-  "Vorschau konnte nicht gezeichnet werden": "The preview could not be drawn",
-  "Die DXF enthält die Zeichnung in Metern und den Plankopf als Text, ohne Blattrahmen.": "The DXF holds the drawing in metres and the title block as text, without the sheet frame.",
-  "Format: kleinstes DIN-Blatt, auf das die Zeichnung passt.": "Format: the smallest DIN sheet the drawing fits on.",
   "Planart": "Plan type",
   "Unterschriftsfelder": "Signature boxes",
   "Ebenen in dieser Ausgabe": "Layers in this output",

@@ -14,16 +14,16 @@
 // always computes with the office rate (rule zeit_honorar.buerosatz) and says so
 // — no person's rate appears anywhere; the tab "Kostensätze" is hidden and
 // ?tab=rates falls back to the overview. With access the switch "persönliche
-// Sätze | Bürosatz" is visible; until roles & rights (phase 82) everybody with
-// personnel access sees personal rates.
+// Sätze | Bürosatz" is visible; access = personnel access AND the right
+// "kostensatz" (82-02).
 //
 // In:  ?tab=<key> (German aliases normalised), ?projekt=<id> (project tab).
 // Out: the page.
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, lazy, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
-import { CalendarRange, Coins, FolderKanban, Gauge, LayoutGrid } from "lucide-react";
+import { CalendarRange, ChartNoAxesColumn, Coins, FolderKanban, Gauge, LayoutGrid } from "lucide-react";
 import { ModulFehlergrenze } from "@core/components/ModulFehlergrenze";
 import { useI18n } from "@core/lib/i18n";
 import { useProject } from "@core/lib/ProjectContext";
@@ -42,13 +42,15 @@ import MonatsAnsicht from "@/components/controlling/MonatsAnsicht.jsx";
 import KostensatzReiter from "@/components/controlling/KostensatzReiter.jsx";
 import { euroText } from "@/components/controlling/zahlen.js";
 
+const BueroStatistikReiter = lazy(() => import("@/components/controlling/BueroStatistikReiter.jsx"));
+
 const Tabs = TabsPrimitive.Root;
 const TabsList = TabsPrimitive.List;
 const TabsTrigger = TabsPrimitive.Trigger;
 const TabsContent = TabsPrimitive.Content;
 
 /** lucide icon per registry name (reiter.js stays import-free). */
-const ICONS = { LayoutGrid, FolderKanban, CalendarRange, Coins };
+const ICONS = { LayoutGrid, FolderKanban, CalendarRange, Coins, ChartNoAxesColumn };
 
 /** Tab keys without "rates" (no personnel access) — module constant for useTabParam. */
 const SCHLUESSEL_OHNE_SAETZE = Object.freeze(CONTROLLING_REITER_SCHLUESSEL.filter((k) => k !== "rates"));
@@ -155,7 +157,7 @@ export default function Controlling() {
                   ? (buero ? fuellen(t("kalkuliert mit Bürosatz {satz}/h"), { satz: euroText(buero.satz, lang) }) : t("Kein Bürosatz: in den Regelwerken „Bürosatz“ eintragen."))
                   : t("kalkuliert mit persönlichen Kostensätzen")}
                 {" · "}
-                {zugang ? t("Bis Rollen & Rechte (Phase 82) für alle mit Personal-Zugang sichtbar") : t("Persönliche Kostensätze nur mit Personal-Zugang")}
+                {zugang ? t("Sichtbar nur mit dem Recht „Kostensätze“") : t("Persönliche Kostensätze nur mit Personal-Zugang")}
               </p>
             </div>
             <Tabs value={tab} onValueChange={setTab} activationMode="manual">
@@ -192,6 +194,11 @@ export default function Controlling() {
                   </ModulFehlergrenze>
                 </TabsContent>
               )}
+              <TabsContent value="statistics" className={TAB_INHALT}>
+                <ModulFehlergrenze key={tab} pfad={"/Controlling?tab=" + tab}>
+                  <Suspense fallback={null}><BueroStatistikReiter projekte={projekte} /></Suspense>
+                </ModulFehlergrenze>
+              </TabsContent>
             </Tabs>
           </>
         )}

@@ -53,6 +53,9 @@ function hexNachRgb(hex) {
 // 106-01: one ray pick and one highlighter for every viewer (hover, click, later VR controllers).
 import { identitaetAus, pickDrossel, zeigerPick, zeigerArt, TIPP_TOLERANZ_PX, strahlPick, weltNormale } from "@core/lib/zeigen/strahlPick.js";
 // 106-08: "In VR ansehen" (only with a WebXR device; the session code loads on demand)
+import { achsPunkte } from "@core/lib/plan/achsgeometrie.js";
+import { achseInSzene } from "@ifc/lib/ifcTrasse.js";
+import { blickTicket } from "@ifc/lib/ticketBcf.js";
 import XrKnopf from "@core/components/zeigen/XrKnopf.jsx";
 // 261110-mzj: pointer-anchored orbit / pan / zoom and the walk mode (W A S D), shared by every viewer with OrbitControls
 import { kameraSteuerung } from "@core/lib/zeigen/kameraSteuerung.js";
@@ -91,6 +94,7 @@ import { abgleichStand, abgleichTesthaken, abgleichZeigen } from "@core/lib/abgl
 import { vorschlaegeNeuPruefen } from "@core/lib/abgleich/modellAbgleich";
 import { journalFremdAnwenden, entscheidungsEintrag, journalLuecke } from "@ifc/lib/journalAbgleich";
 /** 106-09: notes and conflicts of the sync between devices - loaded only when there is something to show. */
+const InfrastrukturKarte = React.lazy(() => import("@ifc/components/InfrastrukturKarte.jsx")); // Plan 2030 D3
 const AbgleichHinweise = React.lazy(() => import("@core/components/abgleich/AbgleichHinweise.jsx"));
 /** 106-09 review: sources of the conflict cards the IFC viewer shows in its view (journal conflicts and the save path). */
 const IFC_QUELLEN = Object.freeze(["ifc", "modell"]);
@@ -409,6 +413,7 @@ export default function IfcViewer({ embedded = false }) {
     }
     if (meshRef.current) {
       t.scene.remove(meshRef.current);
+      for (const l of meshRef.current.children) { l.geometry?.dispose(); l.material?.dispose(); }
       meshRef.current.geometry.dispose();
       meshRef.current.material.dispose();
     }
@@ -422,6 +427,12 @@ export default function IfcViewer({ embedded = false }) {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide,
       clippingPlanes: [clipPlaneRef.current] });
     const mesh = new THREE.Mesh(geo, mat);
+    // Plan 2030 D3: the route axes as lines, children of the mesh so they leave the scene with it
+    for (const a of model.infra?.achsen || []) {
+      const linie = new THREE.Line(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(achseInSzene(achsPunkte(a), model.infra.nachWelt), 3)), new THREE.LineBasicMaterial({ color: 0xc2410c }));
+      linie.raycast = () => {}; // a line is no element to pick
+      mesh.add(linie);
+    }
     t.scene.add(mesh);
     meshRef.current = mesh;
     sichtbarkeitNachStatus();
@@ -1772,6 +1783,7 @@ export default function IfcViewer({ embedded = false }) {
     const xz = () => threeRef.current?.xrZeigen ?? null;
     return {
       renderer: th.renderer, szene: th.scene, kamera: th.camera,
+      kulisse: () => [th.grid], // off in AR
       quelle: {
         treffen: (/** @type {any} */ s) => xz()?.treffen(s) ?? null,
         rohTreffen: (/** @type {any} */ s) => xz()?.rohTreffen(s) ?? null,
@@ -1790,6 +1802,8 @@ export default function IfcViewer({ embedded = false }) {
       sprechen: () => sprechFernRef.current,
       befehle,
       darfAendern: () => aenderung.current.darfAendern(), // 106-07 rights: the same gate as the button on the screen
+      // Plan 2030 D1: finding by gaze -> ticket. No camera and no point: the reader may have moved the file to the origin, its axes are not the file's.
+      ...(projectId ? { befund: (/** @type {any} */ b) => bitApi.entities.Issue.create(blickTicket(b, { projektId: projectId, titel: t("Befund"), achsenBekannt: false })) } : {}),
     };
   };
 
@@ -1847,7 +1861,7 @@ export default function IfcViewer({ embedded = false }) {
         {ifcFiles.length > 1 && (
           <select onChange={(e) => { if (e.target.value) loadServerFile(e.target.value); e.target.value = ""; }}
             disabled={busy} defaultValue=""
-            className="rounded border border-slate-300 px-1.5 py-1 text-xs disabled:opacity-50"
+            className="rounded border border-input bg-background text-foreground px-1.5 py-1 text-xs disabled:opacity-50"
             title="Ältere Datei aus demselben Ordner laden">
             <option value="">ältere Version…</option>
             {ifcFiles.slice(1).map((f) => (
@@ -1875,7 +1889,7 @@ export default function IfcViewer({ embedded = false }) {
         {novaFilters.length > 0 && (
           <>
             <select value={novaFilterKey} onChange={(e) => setNovaFilterKey(e.target.value)}
-              className="min-w-[220px] flex-1 rounded border border-slate-300 px-1.5 py-1">
+              className="min-w-[220px] flex-1 rounded border border-input bg-background text-foreground px-1.5 py-1">
               <option value="">Bauteilfilter ({novaFilters.length}) …</option>
               {gefilterteNovaFilters.map((f) => (
                 <option key={f.key} value={f.key}>{f.gruppe} · {f.titel}</option>
@@ -1883,7 +1897,7 @@ export default function IfcViewer({ embedded = false }) {
             </select>
             <input value={novaSuche} onChange={(e) => setNovaSuche(e.target.value)}
               placeholder="suchen: Filter, Gruppe" title="Bauteilfilter durchsuchen"
-              className="w-36 rounded border border-slate-300 px-1.5 py-1" />
+              className="w-36 rounded border border-input bg-background text-foreground px-1.5 py-1" />
             {novaSucheQ && (
               <span className="text-xs text-slate-500">{gefilterteNovaFilters.length}/{novaFilters.length}</span>
             )}
@@ -1893,7 +1907,7 @@ export default function IfcViewer({ embedded = false }) {
           </>
         )}
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded border border-slate-300 px-1.5 py-1">
+          className="rounded border border-input bg-background text-foreground px-1.5 py-1">
           <option value="">Status: alle</option>
           <option value="abbruch">Abbruch</option>
           <option value="neubau">Neubau</option>
@@ -1901,11 +1915,11 @@ export default function IfcViewer({ embedded = false }) {
           <option value="ohne">{t(STATUS_OHNE_LABEL)}</option>
         </select>
         <input value={kgFilter} onChange={(e) => setKgFilter(e.target.value)} placeholder="KG"
-          title="Kostengruppe, z. B. 33" className="w-16 rounded border border-slate-300 px-1.5 py-1" />
+          title="Kostengruppe, z. B. 33" className="w-16 rounded border border-input bg-background text-foreground px-1.5 py-1" />
         <button onClick={highlightFilter} disabled={!statusFilter && !kgFilter}
           className="rounded bg-amber-500 px-2.5 py-1 text-white disabled:opacity-40">markieren</button>
         <span className="mx-1 h-5 w-px bg-slate-200" />
-        <button onClick={resetColors} className="rounded bg-slate-200 px-2.5 py-1 text-slate-700">zurücksetzen</button>
+        <button onClick={resetColors} className="rounded bg-secondary px-2.5 py-1 text-secondary-foreground">zurücksetzen</button>
         <label className="flex items-center gap-1 text-xs text-muted-foreground" title={t("Regeln im BIM-Studio bearbeiten")}>
           <input type="checkbox" data-testid="ifc-grafische-regeln" checked={grafischeRegelnAn}
             aria-label={t("Grafische Regeln")}
@@ -1936,7 +1950,7 @@ export default function IfcViewer({ embedded = false }) {
           <div>
             <select value={lvFilter} onChange={(e) => { setLvFilter(e.target.value); setZielId(""); }}
               title="Leistungsverzeichnis vorauswählen"
-              className="min-w-[190px] rounded border border-slate-300 px-1.5 py-1">
+              className="min-w-[190px] rounded border border-input bg-background text-foreground px-1.5 py-1">
               <option value="">alle LVs ({positionen.length})</option>
               {lvListe.map((t) => (
                 <option key={t} value={t}>{t} ({positionen.filter((p) => p.trade === t).length})</option>
@@ -1945,11 +1959,11 @@ export default function IfcViewer({ embedded = false }) {
           </div>
           <input value={posSuche} onChange={(e) => posSucheSetzen(e.target.value)}
             placeholder="suchen: OZ, Titel, LB, KG" title="Positionen durchsuchen"
-            className="w-44 rounded border border-slate-300 px-1.5 py-1" />
+            className="w-44 rounded border border-input bg-background text-foreground px-1.5 py-1" />
           <div>
             <select value={zielId} onChange={(e) => setZielId(e.target.value)} size={1}
               title="Zielposition für die Mengenübernahme"
-              className="min-w-[300px] rounded border border-slate-300 px-1.5 py-1">
+              className="min-w-[300px] rounded border border-input bg-background text-foreground px-1.5 py-1">
               <option value="">
                 Position wählen ({gefiltertePositionen.length}{gefiltertePositionen.length > 400 ? ", erste 400" : ""}) …
               </option>
@@ -1968,13 +1982,13 @@ export default function IfcViewer({ embedded = false }) {
           </button>
           <span className="mx-1 h-5 w-px bg-slate-200" />
           <select value={basis} onChange={(e) => setBasis(e.target.value)} title="Mengenbasis"
-            className="rounded border border-slate-300 px-1.5 py-1">
+            className="rounded border border-input bg-background text-foreground px-1.5 py-1">
             {BASEN.map((b) => <option key={b.key} value={b.key}>{b.kurz}</option>)}
           </select>
           <input type="number" step="0.5" min="0.5" value={faktor}
             onChange={(e) => setFaktor(Number(e.target.value) || 1)}
             title="Faktor, z. B. 2 = beidseitig (Maler)"
-            className="w-14 rounded border border-slate-300 px-1.5 py-1" />
+            className="w-14 rounded border border-input bg-background text-foreground px-1.5 py-1" />
           <button onClick={uebernehmen} disabled={!zielId || !aktiveTreffer().length}
             className="rounded bg-blue-600 px-2.5 py-1 font-medium text-white disabled:opacity-40">
             übernehmen
@@ -2080,11 +2094,11 @@ export default function IfcViewer({ embedded = false }) {
         </div>
         {/* Schnitt-Steuerung IM 3D-Fenster (Overlay unten links) — Gizmo im Modell:
             Pfeile verschieben die Ebene, Ringe drehen sie (wie im NOVA-Viewer). */}
-        <div className="absolute bottom-2 left-2 w-64 rounded-lg border border-slate-200 bg-white/92 p-2 text-xs shadow">
+        <div className="absolute bottom-2 left-2 w-64 rounded-lg border border-border bg-card/95 p-2 text-xs shadow">
           <div className="mb-1 flex items-center justify-between">
             <b className="text-slate-700">Schnitt</b>
             <select value={schnitt} onChange={(e) => setSchnitt(e.target.value)}
-              className="rounded border border-slate-300 px-1 py-0.5 text-xs">
+              className="rounded border border-input bg-background text-foreground px-1 py-0.5 text-xs">
               <option value="aus">aus</option>
               <option value="h">horizontal</option>
               <option value="x">vertikal X</option>
@@ -2142,13 +2156,13 @@ export default function IfcViewer({ embedded = false }) {
           onClick={linkKopieren}
           data-testid="link-kopieren"
           title="Link auf diese Ansicht kopieren (Kamera, Auswahl, Filter)"
-          className="absolute bottom-2 left-2 rounded-lg border border-slate-300 bg-white/95 px-2.5 py-1.5 text-xs text-slate-600 shadow hover:bg-white"
+          className="absolute bottom-2 left-2 rounded-lg border border-input bg-card/95 px-2.5 py-1.5 text-xs text-muted-foreground shadow hover:bg-card"
         >
           {linkKopiert ? "Link kopiert" : "Link kopieren"}
         </button>
 
         {picked && (
-          <div className="absolute right-2 top-2 w-72 rounded-lg border border-slate-200 bg-white/95 p-3 text-xs shadow">
+          <div className="absolute right-2 top-2 w-72 rounded-lg border border-border bg-card/95 p-3 text-xs shadow">
             <div className="mb-1 flex items-center justify-between">
               <b className="text-slate-800">{picked.multi ? `Auswahl: ${fmt(picked.count)} Bauteile` : picked.typ}</b>
               <button type="button" onClick={() => setPicked(null)} aria-label={t("Auswahl aufheben")} className="text-slate-400">✕</button>
@@ -2186,16 +2200,16 @@ export default function IfcViewer({ embedded = false }) {
                   <div className="flex flex-wrap gap-1">
                     <button onClick={() => aehnlicheFinden("typ")} disabled={!picked.typ2}
                       title={picked.typ2 ? `Bauteiltyp „${picked.typ2}"` : "kein Bauteiltyp am Element"}
-                      className="rounded bg-amber-500 px-2 py-1 text-white disabled:bg-slate-200 disabled:text-slate-400">
+                      className="rounded bg-amber-500 px-2 py-1 text-white disabled:bg-muted disabled:text-muted-foreground">
                       gleicher Typ
                     </button>
                     <button onClick={() => aehnlicheFinden("typStatus")} disabled={!picked.typ2}
-                      className="rounded bg-amber-500 px-2 py-1 text-white disabled:bg-slate-200 disabled:text-slate-400">
+                      className="rounded bg-amber-500 px-2 py-1 text-white disabled:bg-muted disabled:text-muted-foreground">
                       Typ + Status
                     </button>
                     <button onClick={() => aehnlicheFinden("layerStatus")} disabled={!picked.layer}
                       title={picked.layer ? `Ebene „${picked.layer}"` : "keine Ebene am Element"}
-                      className="rounded bg-amber-500 px-2 py-1 text-white disabled:bg-slate-200 disabled:text-slate-400">
+                      className="rounded bg-amber-500 px-2 py-1 text-white disabled:bg-muted disabled:text-muted-foreground">
                       Ebene + Status
                     </button>
                     <button onClick={() => aehnlicheFinden("klasseStatus")}
@@ -2222,6 +2236,9 @@ export default function IfcViewer({ embedded = false }) {
           </div>
         )}
       </div>
+      {modelInfo && modelRef.current?.infra ? (
+        <React.Suspense fallback={null}><InfrastrukturKarte key={modelInfo.label} infra={modelRef.current.infra} georef={modelRef.current.georef} merged={modelRef.current.merged} name={modelInfo.label || "Trasse"} /></React.Suspense>
+      ) : null}
     </div>
   );
 }

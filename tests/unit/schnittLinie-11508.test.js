@@ -146,8 +146,10 @@ describe("115-08 projections follow the stored line", () => {
     const ohne = JSON.stringify(schnittGrafik(basis));
     assert.equal(JSON.stringify(schnittGrafik({ ...basis, schnittLinie: { lage_m: 0, umgekehrt: false } })), ohne);
     const mit = schnittGrafik({ ...basis, schnittLinie: { lage_m: -2, umgekehrt: false } });
-    assert.ok(mit.elemente.some((e) => e.ebene === "treppe" && e.fill));
-    assert.ok(!schnittGrafik(basis).elemente.some((e) => e.ebene === "treppe" && e.fill));
+    // Musterhaus review 15.12.2026: seen stair parts carry a white covering fill (painted far to near), a cut part the poché
+    const geschnitten = (/** @type {any} */ e) => e.ebene === "treppe" && e.fill && e.fill !== "#ffffff";
+    assert.ok(mit.elemente.some(geschnitten));
+    assert.ok(!schnittGrafik(basis).elemente.some(geschnitten));
   });
   it("planGrafik: section lines only with the field; at the stored position, own layers", () => {
     assert.equal(planGrafik({ model: m, level: 0 }).elemente.filter((e) => String(e.ebene).startsWith("schnittlinie")).length, 0);

@@ -11,6 +11,7 @@
 
 import React from "react";
 import { moebelSymbol, symbolLinien, MOEBEL_STRICHFARBE } from "@designer/lib/moebelSymbol";
+import { moebelById, moebelMasse } from "@designer/lib/moebel";
 
 /** Screen stroke width in px per line kind (outline stronger than the inner detail). */
 const STRICH_PX = { kontur: 1.1, fein: 0.6, gestrichelt: 0.6 };
@@ -57,7 +58,9 @@ export default function MoebelSymbolBild({ typ, groesse = 30 }) {
  * @returns {import("react").JSX.Element|null} null for types without an own symbol (outline + name stay as before)
  */
 export function MoebelSymbolLinien({ item, X, Z, SCALE }) {
-  const s = moebelSymbol(item?.typ);
+  // Musterhaus item 9: the symbol is drawn at the piece's own size (the forms take width and depth as parameters)
+  const typ = moebelById(item?.typ), mass = typ ? moebelMasse(item, typ) : null;
+  const s = moebelSymbol(typ && mass?.eigen ? { ...typ, b: mass.b, t: mass.t } : item?.typ);
   if (!s || s.generisch) return null;
   const { linien, texte } = symbolLinien(s, { x: item.x, y: item.y, rot: item.rot || 0 });
   const farbe = MOEBEL_STRICHFARBE[s.farbe];

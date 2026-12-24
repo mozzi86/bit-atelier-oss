@@ -15,7 +15,14 @@
 // ueberschreibung-55.js — imported by RegelEditor.jsx, BitBimStudio.jsx, IfcViewer.jsx;
 // kalender-laender-w1.js (wave 1, B-81-04) — imported by RegelwerkBereich.jsx, FeiertageReiter.jsx, MonatsRaster.jsx;
 // kosten-pauschal-kd09.js (wave 1, KD-09) — imported by CostCalculator.jsx and CostControl.jsx;
-// befunde-124.js (phase 124) — imported by BitBimStudio.jsx and BimPlan2D.jsx.
+// befunde-124.js (phase 124) — imported by BitBimStudio.jsx and BimPlan2D.jsx;
+// preissteigerung.js (23.12.2026) — imported by PreisindexEditor.jsx, KostenberechnungTabelle.jsx, PreisSchichtPanel.jsx and CostControl.jsx;
+// bauherr-ruhig.js (24.12.2026) — imported by BauherrAnsicht.jsx and SchritteBearbeiten.jsx (/Bauherrenzugang);
+// kettenstand.js (23.12.2026) — imported by CostControl.jsx (cards of the document chain, comparison of model and BoQ), AVA.jsx and
+// KostenLegende.jsx (the note "Modell geändert, LV prüfen" of the cost lens);
+// kosten-brille.js (23.12.2026) — imported by KostenLegende.jsx and CostControl.jsx (group name "Außenwände" of the comparison);
+// efh-108.js is also imported by CostControl.jsx (group name "Gauben" of the comparison);
+// pdf-anhang-104.js (plan 104-09, lazy since 23.12.2026) — imported by PdfStudio.jsx, the only module that shows its texts.
 // A NEW consumer of these keys must import the
 // part the same way, else it shows German in EN mode. Move the part into the list below once the entry chunk has headroom.
 //
@@ -171,8 +178,6 @@ import { EN as HUELLE_112 } from "./huelle-112.js";
 import { EN as BAUTEILKATALOG_114 } from "./bauteilkatalog-114.js";
 import { EN as ZEIGEN_SAGEN_ZS1 } from "./zeigenSagen-zs1.js";
 import { EN as SPLATS_104 } from "./splats-104.js";
-// Plan 104-09: PDF studio — appending save (original bytes untouched) + crash recovery.
-import { EN as PDF_ANHANG_104 } from "./pdf-anhang-104.js";
 import { EN as PFAD_RICHTLINIE } from "./pfad-richtlinie.js";
 // Phase 103: 3D terrain study (orientation, exaggeration, water level) and design flood levels.
 import { EN as GELAENDE_103 } from "./gelaende-103.js";
@@ -191,6 +196,7 @@ import { EN as MOEBELRUECKEN_W111822 } from "./moebelruecken-w111822.js";
 // 115-10: plan preview dialog, plan types and disciplines of the title block.
 import { EN as PLANVORSCHAU_11510 } from "./planvorschau-115-10.js";
 import { EN as BEWEGUNG_W111811 } from "./bewegung-w111811.js";
+import { EN as LEISTE_11509 } from "./leiste-11509.js";
 // 105-12: personnel key in "Daten & Sicherung" (fingerprint, open folder, locked store).
 import { EN as SCHLUESSEL_105 } from "./schluessel-105.js";
 // 106-01: labels of the pointing states (zeigen/zustaende.js)
@@ -201,6 +207,18 @@ import { EN as AENDERUNGEN_106 } from "./aenderungen-106.js";
 import { EN as ABGLEICH_106 } from "./abgleich-106.js";
 // 107-01: texts of the component core (reference line values; later 107 plans add keys to the same file)
 import { EN as BAUTEILKERN_107 } from "./bauteilkern-107.js";
+import { EN as BAUGRUBE_MUSTERHAUS } from "./baugrube-musterhaus.js"; // 07.12.2026: Komplex-Designer tab "Baugrube"
+import { EN as LV_PRUEFUNG_MUSTERHAUS } from "./lv-pruefung-musterhaus.js"; // 07.12.2026: LV check "OZ mehrfach vergeben"
+import { EN as KOSTENSCHAETZUNG_LV_MUSTERHAUS } from "./kostenschaetzung-lv-musterhaus.js"; // 07.12.2026: cost estimate from the LV
+import { EN as AUFBAU_LV } from "./aufbau-lv.js"; // 22.12.2026: library build-ups in sketch → quantities → LV
+import { EN as PLAN_2030 } from "./plan-2030.js"; // Plan 2030 work list, A6 and later
+import { EN as SKIZZE_LV } from "./skizze-lv.js"; // 12.12.2026: sketch → quantities → LV
+import { EN as SPAR_BIBLIOTHEK } from "./spar-bibliothek.js"; // 12.12.2026: office library of savings blocks
+import { EN as MASSING_10X } from "./massing-10x.js"; // 12.12.2026: massing studio additions of PLAN-10X stage 2
+import { EN as KOLLISION_V8 } from "./kollision-v8.js"; // 13.12.2026: clash tick list structure ↔ building services (PLAN-10X V8)
+import { EN as BAUTEILZEICHNUNGEN } from "./bauteilzeichnungen.js"; // 15.12.2026: component sheets tab
+import { EN as GELAENDER_SEITLICH_MUSTERHAUS } from "./gelaender-seitlich-musterhaus.js"; // 08.12.2026: side-mounted stair railing
+import { EN as DOKUMENTKETTEN } from "./dokumentketten.js"; // 12.12.2026: client document chains (savings packages, LV print, report)
 
 export const TEILE_EN = Object.freeze({
   ...BUCHHALTUNG_FUNDAMENT,
@@ -304,7 +322,6 @@ export const TEILE_EN = Object.freeze({
   ...LAGEPLAN_95,
   ...BEFEHLSZEILE_101,
   ...SPLATS_104,
-  ...PDF_ANHANG_104,
   ...PFAD_RICHTLINIE,
   ...GELAENDE_103,
   ...ERDMASSEN_103,
@@ -317,6 +334,7 @@ export const TEILE_EN = Object.freeze({
   ...MOEBELRUECKEN_W111822,
   ...PLANVORSCHAU_11510,
   ...BEWEGUNG_W111811,
+  ...LEISTE_11509,
   ...SCHLUESSEL_105,
   ...ZEIGEN_106,
   ...AENDERUNGEN_106,
@@ -328,4 +346,16 @@ export const TEILE_EN = Object.freeze({
   ...HUELLE_112,
   ...BAUTEILKATALOG_114,
   ...ZEIGEN_SAGEN_ZS1,
+  ...BAUGRUBE_MUSTERHAUS,
+  ...LV_PRUEFUNG_MUSTERHAUS,
+  ...KOSTENSCHAETZUNG_LV_MUSTERHAUS,
+  ...GELAENDER_SEITLICH_MUSTERHAUS,
+  ...DOKUMENTKETTEN,
+  ...SKIZZE_LV,
+  ...AUFBAU_LV,
+  ...PLAN_2030,
+  ...MASSING_10X,
+  ...SPAR_BIBLIOTHEK,
+  ...KOLLISION_V8,
+  ...BAUTEILZEICHNUNGEN,
 });

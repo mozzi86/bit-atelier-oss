@@ -24,6 +24,8 @@
 //                   sitzgruppen: [{x, z, y_m?, laengs: "x"|"z"}], mauern: [{x0, x1, z0, z1, hoehe_m}], baeume: [{x, z, hoehe_m, krone_m, seed}],
 //                   straeucher: [{x, z, r_m, hoehe_m, seed}], baumring: {x, z, r_min_m, r_max_m, anzahl, frei: [{x0, x1, z0, z1}]},
 //                   nachbarn: [{x0, x1, z0, z1, traufe_m, neigung_grad, first: "x"|"z", dach: "rot"|"grau"}],
+//                   sichtschutz: [{x0, x1, z0, z1, hoehe_m, y_m?, material?}]   screen along the longer side: timber slats, or
+//                                  material "trespa" = closed anthracite HPL panels between aluminium posts
 //                   carports: [{x0, x1, z0, z1, hoehe_m}]   timber carport: posts and a flat roof plate, hoehe_m = top of the roof above the highest ground
 //   blicke:        [{name, pos: [x, y, z], ziel: [x, y, z], fov_grad, augenhoehe_m?}]
 //   innen:         {pflanzen: [{x, z, level, hoehe_m, y_m?}], borde: [{x0, x1, z0, z1, level, hoehe_m}]}   pot plants (on the floor, or
@@ -38,8 +40,12 @@
 // Out: a THREE.Group to add for the frame, a predicate for studio meshes the group replaces, a dispose function.
 
 import * as THREE from "three";
-import { huellKante, gaubeBerechnen } from "@core/lib/bauteil/gauben.js";
+import { gaubenEinzelfenster, huellKante, gaubeBerechnen } from "@core/lib/bauteil/gauben.js";
 import { elevationOf, deckenLage } from "@core/lib/bauteil/hoehen.js";
+import { mitTreppenLoechern } from "@core/lib/bauteil/treppe.js";
+import { treppePrismen, treppeErgebnis } from "@core/lib/plan/treppePlan.js"; // Musterhaus 06.12.2026: stair bodies drawn by the picture (snapped to walls)
+import { treppenBezug } from "@core/lib/bauteil/treppeRegeln.js";
+import { geschosshoehe } from "@core/lib/bauteil/hoehen.js";
 import { moebelKoerper, moebelPunkt } from "./exposeMoebel.js";
 import { baustoff } from "@core/lib/bauteil/erscheinung.js";
 import { exposeStil, gaubeMaterial as gaubeMaterialModell, huellMaterial } from "@core/lib/bauteil/materialZuweisung.js";
@@ -122,12 +128,15 @@ export function huellDeckenBisAussen(model) {
  * @param {Record<string, any>|null} [e.layer] the model's `expose_layer`
  * @param {Array<{x: number, z: number, rot: number, level: number, def: any}>} [e.moebel] furniture of the model with storey and type (exposeMoebel.moebelAufloesen)
  * @param {any[]} [e.customWalls] drawn walls {a, b, level, thickness, height} — a low wall (parapet, counter back) gets a cap
+ * @param {any[]} [e.customStairs] stairs of the model: their slab openings (treppe.mitTreppenLoechern) stay open in floors and ceilings
+ * @param {any[]} [e.customZones] rooms of the model {points, level, boden?}: a room with `boden` (a material key of the look, "fliese" =
+ *   light grey tiles) gets that floor instead of the storey's default (Musterhaus 06.12.2026: hall, baths, store rooms tiled)
  * @param {(x: number, z: number) => number} e.hoehe terrain height at a plan point, m
  * @param {Record<string, THREE.Material>} e.mat materials of the look (exposeBild.materialien)
  * @param {Record<string, any>|null} [e.materialien] 115-06: the model's material_layer (read before the exposé layer keys)
  * @returns {{gruppe: THREE.Group, gaubeMaterial: string, gaubeTeil: (ud: Record<string, any>) => string|null, ersetzt: (ud: Record<string, any>) => boolean, frei: () => void}}
  */
-export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [], layer = null, moebel = [], customWalls = [], hoehe, mat, materialien = null }) {
+export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [], layer = null, moebel = [], customWalls = [], customStairs = [], customZones = [], hoehe, mat, materialien = null }) {
   const deckenWeg = huellDeckenBisAussen(model); // 108-03 follow-up, see there
   const L = layer || {};
   // 115-06: the look of a catalogue material of the model; cladding (front, cheeks) shows metal as the sheet look "rinne", a tile
@@ -221,6 +230,9 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
   // ------------------------------------------------------------------ roof body, gutters, ridge (derived)
   let dachGebaut = false;
   let kaminGebaut = false; // W-1118-07: the chimney head was drawn here (gable roof), see `ersetzt`
+  /** Musterhaus 06.12.2026: storey levels whose ceiling (and the floor above) with stair-opening reveals is drawn here, see `ersetzt` */
+  const ersetzteDecken = new Set();
+  let treppenGebaut = false; // Musterhaus 06.12.2026: the picture drew the stair bodies (the studio's are hidden then)
   const fp = model?.footprint || [];
   /** dormers the library accepts, with their record */
   const gaubenErg = /** @type {Array<{g: any, erg: any}>} */ (gauben.map((g) => ({ g, erg: dach && dach.ok ? gaubeBerechnen(g, model, dach, gs) : null })).filter((x) => x.erg && x.erg.ok));
@@ -323,43 +335,112 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
       hexa([...u, ...u.map((p) => p.clone().add(th))], { bottom: "untersicht", top: gDach, side: gDach === "ziegel" ? "dachrand" : gDach });
     }
     if (dachGebaut) {
-      // where the roof is left out in front of the dormer, its front and cheeks continue below the roof plane down to the wall crown
+      // where the roof is left out in front of the dormer, its front continues below the roof plane down to the wall crown; the
+      // cheeks only fill the roof body: their lower edge is the underside of the main roof, parallel to the slope (user 05.12.2026 —
+      // before, they reached down to the wall crown and stood as dark walls in the rooms below the dormer).
+      // Each wall is an outer skin in the cladding material and an inner layer of white render (rooms see plaster, not metal).
       const [f0, f1, g1, g0] = erg.grundriss.map((/** @type {any} */ c) => V3(c.x, 0, c.z));
-      const yK = dach.traufhoehe_m, quer = new THREE.Vector3().subVectors(f1, f0).normalize().multiplyScalar(0.12), tief = new THREE.Vector3().subVectors(g0, f0).normalize().multiplyScalar(0.12);
+      const D = 0.12, AUSSEN = 0.02; // m: wall thickness in the picture, of which the cladding skin [ASSUMED]
+      const ri = new THREE.Vector3().subVectors(f1, f0).normalize(), ti = new THREE.Vector3().subVectors(g0, f0).normalize();
+      const yK = dach.traufhoehe_m, tanN = Math.tan((dach.neigung_grad * Math.PI) / 180);
+      const tvD = DACH_BILD.aufbau_m * Math.sqrt(1 + tanN * tanN); // vertical thickness of the main roof body, m
       const hoch = (/** @type {THREE.Vector3} */ q, /** @type {number} */ y) => V3(q.x, y, q.z);
-      hexa([hoch(f0, yK), hoch(f1, yK), hoch(f1.clone().add(tief), yK), hoch(f0.clone().add(tief), yK), hoch(f0, erg.y_dach_m), hoch(f1, erg.y_dach_m), hoch(f1.clone().add(tief), erg.y_dach_m), hoch(f0.clone().add(tief), erg.y_dach_m)], gaubeStil(g, "front"));
-      for (const [vorn, hinten, nach] of /** @type {Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]>} */ ([[f0, g0, quer], [f1, g1, quer.clone().negate()]])) {
-        // top edge = the main roof plane, rising from the front to the inner end of the dormer
-        const yPlan = erg.y_dach_m + new THREE.Vector3().subVectors(hinten, vorn).length() * Math.tan((dach.neigung_grad * Math.PI) / 180);
-        hexa([hoch(vorn, yK), hoch(hinten, yK), hoch(hinten.clone().add(nach), yK), hoch(vorn.clone().add(nach), yK), hoch(vorn, erg.y_dach_m), hoch(hinten, yPlan), hoch(hinten.clone().add(nach), yPlan), hoch(vorn.clone().add(nach), erg.y_dach_m)], gaubeStil(g, "wangen"));
+      /** wall on line p→q (outer face), d0…d1 m inwards along n; lower edge yu0/yu1 and upper edge yo0/yo1 at p/q, m absolute */
+      const wand = (/** @type {THREE.Vector3} */ p, /** @type {THREE.Vector3} */ q, /** @type {THREE.Vector3} */ n, /** @type {number} */ d0, /** @type {number} */ d1,
+        /** @type {number} */ yu0, /** @type {number} */ yu1, /** @type {number} */ yo0, /** @type {number} */ yo1, /** @type {any} */ m) => {
+        const a0 = p.clone().addScaledVector(n, d0), b0 = q.clone().addScaledVector(n, d0), a1 = p.clone().addScaledVector(n, d1), b1 = q.clone().addScaledVector(n, d1);
+        hexa([hoch(a0, yu0), hoch(b0, yu1), hoch(b1, yu1), hoch(a1, yu0), hoch(a0, yo0), hoch(b0, yo1), hoch(b1, yo1), hoch(a1, yo0)], m);
+      };
+      // Musterhaus 06.12.2026: the floor-length window of a flush dormer runs through this strip (wall crown … roof plane), so the strip
+      // stops at its jambs — before, it stood as a white panel behind the glass
+      const kf = erg.buendig && erg.fenster?.kniestock ? erg.fenster.punkte3d : null;
+      /** @type {Array<[THREE.Vector3, THREE.Vector3]>} */
+      const frontStuecke = [];
+      if (kf) {
+        const s0 = (kf[0].x - f0.x) * ri.x + (kf[0].z - f0.z) * ri.z, s1 = (kf[1].x - f0.x) * ri.x + (kf[1].z - f0.z) * ri.z;
+        const sa = Math.min(s0, s1), sb = Math.max(s0, s1), lang = f0.distanceTo(f1);
+        if (sa > 1e-3) frontStuecke.push([f0, f0.clone().addScaledVector(ri, sa)]);
+        if (lang - sb > 1e-3) frontStuecke.push([f0.clone().addScaledVector(ri, sb), f1]);
+      } else frontStuecke.push([f0, f1]);
+      for (const [d0, d1, innen] of /** @type {Array<[number, number, boolean]>} */ ([[0, AUSSEN, false], [AUSSEN, D, true]])) {
+        for (const [pa, pb] of frontStuecke) wand(pa, pb, ti, d0, d1, yK, yK, erg.y_dach_m, erg.y_dach_m, innen ? "putz" : gaubeStil(g, "front"));
+        for (const [vorn, hinten, nach] of /** @type {Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]>} */ ([[f0, g0, ri], [f1, g1, ri.clone().negate()]])) {
+          // upper edge = the main roof plane, rising from the front to the inner end; lower edge = roof underside along the whole cheek, so
+          // it covers the end face of the neighbouring roof body (dark band in the room when cut off at the wall crown)
+          const yPlan = erg.y_dach_m + new THREE.Vector3().subVectors(hinten, vorn).length() * tanN;
+          wand(vorn, hinten, nach, d0, d1, erg.y_dach_m - tvD, yPlan - tvD, erg.y_dach_m, yPlan, innen ? "putz" : gaubeStil(g, "wangen"));
+        }
+      }
+    }
+    {
+      // inner lining of the dormer: the studio draws front and cheeks as single faces in the cladding (dark metal from inside,
+      // but the inner walls of a dormer are plastered white). A white plaster face 3 cm inside each of them, facing the dormer room.
+      const [f0, f1, , g0] = erg.grundriss.map((/** @type {any} */ c) => V3(c.x, 0, c.z));
+      const ri = new THREE.Vector3().subVectors(f1, f0).normalize(), ti = new THREE.Vector3().subVectors(g0, f0).normalize();
+      const nach = /** @type {Record<string, THREE.Vector3>} */ ({ front: ti, "wange-1": ri, "wange-2": ri.clone().negate() });
+      for (const fl of erg.flaechen) {
+        const n = nach[fl.id];
+        if (!n) continue;
+        const pts = fl.punkte3d.map((/** @type {any} */ p) => V3(p.x, p.y, p.z).addScaledVector(n, 0.03));
+        const aussen = pts.reduce((acc, p) => acc.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length).addScaledVector(n, -1); // outside → normal points in
+        for (let i = 1; i + 1 < pts.length; i += 1) quad("putz", pts[0], pts[i], pts[i + 1], pts[i + 1], aussen);
       }
     }
     if (erg.fenster) {
       const [w0, w1, w2] = erg.fenster.punkte3d.map((/** @type {any} */ p) => V3(p.x, p.y, p.z));
       const a = new THREE.Vector3().subVectors(w1, w0), b = a.length(); a.normalize();
       const aus = V3(erg.frontLinie[0].x - erg.grundriss[3].x, 0, erg.frontLinie[0].z - erg.grundriss[3].z).normalize();
-      // A dormer flush with the facade (setback 0) carries its window in the facade plane: a floor-length casement is drawn
-      // down to its sill, in front of the knee wall the model does not cut there. A dormer set back on the roof shows its
-      // window from the wall crown (roof body) or from the roof plane upwards.
-      const buendig = !(Number(g?.ruecksprung_m) > 0.05);
-      const yu = buendig ? w0.y : Math.max(w0.y, (dachGebaut ? dach.traufhoehe_m : erg.y_dach_m) + 0.04), yo = w2.y, fw = 0.065;
+      // The dormer window sits in the dormer: from the wall crown (roof body drawn) or from the roof plane upwards (user 05.12.2026 — a
+      // floor-length casement drawn down to its sill hung below the dormer, over the eave).
+      // Musterhaus 06.12.2026: a FLUSH dormer whose window reaches into the knee wall (gaubeBerechnen.fenster.kniestock) is the exception —
+      // the studio cuts that part into the hull wall (gaubenHuellOeffnungen) and the picture leaves it out of the hull windows, so the
+      // casement starts on the floor here: one floor-length element whose transom (0.90 m, fixed fall-protecting lower light,
+      // DIN 18008-4) is measured from the floor. Clipped at the wall crown, the knee-wall part stayed an open hole without glass and
+      // the transom sat 0.90 m above the crown.
+      const knie = Boolean(erg.buendig && erg.fenster.kniestock);
+      const yu = knie ? w0.y : Math.max(w0.y, (dachGebaut ? dach.traufhoehe_m : erg.y_dach_m) + 0.04), yo = w2.y, fw = 0.065;
       /** frame bar from s0…s1 along the front and y0…y1, 3 … 9 cm in front of the pane */
       const riegel = (/** @type {number} */ s0, /** @type {number} */ s1, /** @type {number} */ y0, /** @type {number} */ y1) => {
         const p = (/** @type {number} */ sv, /** @type {number} */ t, /** @type {number} */ y) => V3(w0.x + a.x * sv + aus.x * t, y, w0.z + a.z * sv + aus.z * t);
         hexa([p(s0, 0.03, y0), p(s1, 0.03, y0), p(s1, 0.09, y0), p(s0, 0.09, y0), p(s0, 0.03, y1), p(s1, 0.03, y1), p(s1, 0.09, y1), p(s0, 0.09, y1)], "rahmen");
       };
-      riegel(0, fw, yu, yo); riegel(b - fw, b, yu, yo); riegel(fw, b - fw, yu, yu + fw); riegel(fw, b - fw, yo - fw, yo);
       // casement posts from the record (teilung); floor-length: fixed lower light up to 0.90 m (or `riegel_m`) as fall protection
       const gf = g?.fenster || {};
       const tr = Number(gf.riegel_m) > 0 ? Number(gf.riegel_m) : Number(erg.fenster.bruestung_m) < 0.05 && yo - yu > 1.4 ? 0.9 : null;
-      const tg = teilung(b, gf);
-      for (const [sv, w] of tg.voll) riegel(sv - w / 2, sv + w / 2, yu + fw, yo - fw);
-      if (tr != null) {
-        riegel(fw, b - fw, yu + tr - 0.035, yu + tr + 0.035);
-        for (const [sv, w] of tg.oben) riegel(sv - w / 2, sv + w / 2, yu + tr + 0.035, yo - fw);
+      // Musterhaus 15.12.2026: an explicit division (teilung_u_m) is the model's (gauben.fensterTeilungen), not the picture's default rule
+      // — and so are the automatic posts where an inner wall meets the window (gaubenAutoTeilung; finding A-9). `felder` stays with the
+      // picture's rule, which also knows felder_oben.
+      const ausModell = (gf.teilung_u_m != null && gf.teilung_u_m !== "") || erg.fenster.teilung_quelle === "auto";
+      const pb = erg.fenster.pfosten_breite_m;
+      // Musterhaus 23.12.2026: a wide post is wall between separate windows (facade below the wall crown, dormer front above) — every field
+      // then gets its own frame, transom and pane; a casement bar stays inside the one frame
+      const einzeln = ausModell ? gaubenEinzelfenster(erg.fenster, gf) : [];
+      const wandPfosten = einzeln.length > 0;
+      const tg = wandPfosten ? { voll: [], oben: [] } : ausModell ? { voll: erg.fenster.teilungen_m.map((/** @type {number} */ p) => /** @type {[number, number]} */ ([p, pb])), oben: [] } : teilung(b, gf);
+      const kanten = wandPfosten ? einzeln.flatMap((f) => [f.u0_m, f.u1_m]) : [0, b];
+      if (wandPfosten) {
+        const yKrone = knie && erg.fenster.kniestock ? Math.min(erg.fenster.kniestock.oben_m, yo) : yu;
+        const pfeiler = (/** @type {number} */ s0, /** @type {number} */ s1, /** @type {number} */ t0, /** @type {number} */ t1, /** @type {number} */ y0, /** @type {number} */ y1, /** @type {string} */ mk) => {
+          if (y1 - y0 < 0.01) return;
+          const p = (/** @type {number} */ sv, /** @type {number} */ t, /** @type {number} */ y) => V3(w0.x + a.x * sv + aus.x * t, y, w0.z + a.z * sv + aus.z * t);
+          hexa([p(s0, t0, y0), p(s1, t0, y0), p(s1, t1, y0), p(s0, t1, y0), p(s0, t0, y1), p(s1, t0, y1), p(s1, t1, y1), p(s0, t1, y1)], mk);
+        };
+        for (let k = 1; k + 1 < kanten.length; k += 2) {
+          pfeiler(kanten[k], kanten[k + 1], -0.3, 0, yu, yKrone, "putz");
+          pfeiler(kanten[k], kanten[k + 1], -0.03, 0.06, yKrone, yo, gaubeStil(g, "front"));
+          pfeiler(kanten[k], kanten[k + 1], -0.3, -0.03, yKrone, yo, "putz"); // the room side
+        }
       }
       const gp = (/** @type {number} */ sv, /** @type {number} */ y) => V3(w0.x + a.x * sv + aus.x * 0.05, y, w0.z + a.z * sv + aus.z * 0.05);
-      quad("glas", gp(fw, yu + fw), gp(b - fw, yu + fw), gp(b - fw, yo - fw), gp(fw, yo - fw), null);
+      for (let k = 0; k + 1 < kanten.length; k += 2) {
+        const s0 = kanten[k], s1 = kanten[k + 1];
+        riegel(s0, s0 + fw, yu, yo); riegel(s1 - fw, s1, yu, yo); riegel(s0 + fw, s1 - fw, yu, yu + fw); riegel(s0 + fw, s1 - fw, yo - fw, yo);
+        if (tr != null) riegel(s0 + fw, s1 - fw, yu + tr - 0.035, yu + tr + 0.035);
+        quad("glas", gp(s0 + fw, yu + fw), gp(s1 - fw, yu + fw), gp(s1 - fw, yo - fw), gp(s0 + fw, yo - fw), null);
+      }
+      for (const [sv, w] of tg.voll) riegel(sv - w / 2, sv + w / 2, yu + fw, yo - fw);
+      if (tr != null) for (const sv of einzeln.flatMap((f) => f.fluegel_m)) riegel(sv - 0.04, sv + 0.04, yu + tr + 0.035, yo - fw);
+      if (tr != null) for (const [sv, w] of tg.oben) riegel(sv - w / 2, sv + w / 2, yu + tr + 0.035, yo - fw);
     }
   }
 
@@ -386,7 +467,8 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
       teil("rahmen", fw, b - fw, y0 + riegel - 0.035, y0 + riegel + 0.035, 0.12, 0.2);
       for (const [sv, w] of tg.oben) teil("rahmen", sv - w / 2, sv + w / 2, y0 + riegel + 0.035, y1 - fw, 0.12, 0.2);
     }
-    quad("glas", p(fw - 0.01, 0.16, y0 + fw - 0.01), p(b - fw + 0.01, 0.16, y0 + fw - 0.01), p(b - fw + 0.01, 0.16, y1 - fw + 0.01), p(fw - 0.01, 0.16, y1 - fw + 0.01), null);
+    // Musterhaus 06.12.2026: a frosted pane (opening field glas_art "satiniert", stair windows) — milky, no view through
+    quad(o.glas_art === "satiniert" ? "satiniert" : "glas", p(fw - 0.01, 0.16, y0 + fw - 0.01), p(b - fw + 0.01, 0.16, y0 + fw - 0.01), p(b - fw + 0.01, 0.16, y1 - fw + 0.01), p(fw - 0.01, 0.16, y1 - fw + 0.01), null);
     if (sill > 0.05) teil("rahmen", 0, b, y0 - 0.015, y0 + 0.02, -0.05, 0.125); // outer sill, 5 cm proud of the wall
   }
 
@@ -515,6 +597,30 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
   for (const b of Array.isArray(U.bordsteine) ? U.bordsteine : []) aufGelaende("bordstein", Math.min(b.x0, b.x1), Math.max(b.x0, b.x1), Math.min(b.z0, b.z1), Math.max(b.z0, b.z1), 0.1, 0.25);
   for (const h of Array.isArray(U.hecken) ? U.hecken : []) aufGelaende("hecke", Math.min(h.x0, h.x1), Math.max(h.x0, h.x1), Math.min(h.z0, h.z1), Math.max(h.z0, h.z1), Number(h.hoehe_m) || 1.6);
   for (const m of Array.isArray(U.mauern) ? U.mauern : []) aufGelaende({ side: "naturstein", top: "bordstein", bottom: "naturstein" }, Math.min(m.x0, m.x1), Math.max(m.x0, m.x1), Math.min(m.z0, m.z1), Math.max(m.z0, m.z1), Number(m.hoehe_m) || 0.7, 0.9);
+  // privacy screens (at the end of a raised terrace they also keep people from falling off the edge): timber slat screen
+  // along the longer side of the rectangle — posts 9 × 9 cm every <= 1.80 m, horizontal slats 9 cm with 2 cm gaps up to hoehe_m above
+  // y_m (terrace top) or the highest ground under it; also the fall protection at the edge (>= 0.90 m, DIN 18065 / BayBO Art. 36 as
+  // for railings) [ASSUMED sizes, no product chosen]
+  for (const sc of Array.isArray(U.sichtschutz) ? U.sichtschutz : []) {
+    const x0 = Math.min(sc.x0, sc.x1), x1 = Math.max(sc.x0, sc.x1), z0 = Math.min(sc.z0, sc.z1), z1 = Math.max(sc.z0, sc.z1);
+    const y0 = sc.y_m != null && Number.isFinite(Number(sc.y_m)) ? Number(sc.y_m) : Math.max(hoehe(x0, z0), hoehe(x1, z0), hoehe(x0, z1), hoehe(x1, z1));
+    const h = Math.max(0.9, Number(sc.hoehe_m) || 1.8), laengsX = x1 - x0 >= z1 - z0, lang = laengsX ? x1 - x0 : z1 - z0, p = 0.09;
+    const n = Math.max(1, Math.ceil(lang / 1.8)), a0 = laengsX ? x0 : z0, q0 = laengsX ? (z0 + z1) / 2 : (x0 + x1) / 2;
+    const stueck = (/** @type {number} */ s0, /** @type {number} */ s1, /** @type {number} */ ya, /** @type {number} */ yb, /** @type {number} */ d) =>
+      laengsX ? box("holz", s0, s1, ya, yb, q0 - d / 2, q0 + d / 2) : box("holz", q0 - d / 2, q0 + d / 2, ya, yb, s0, s1);
+    // material "trespa": closed HPL panels (Trespa-like) in anthracite between aluminium posts, 8 mm joints at the posts
+    // (matches a dark roof); default: timber slats
+    if (sc.material === "trespa") {
+      const stk = (/** @type {string} */ mk, /** @type {number} */ s0, /** @type {number} */ s1, /** @type {number} */ ya, /** @type {number} */ yb, /** @type {number} */ d) =>
+        laengsX ? box(mk, s0, s1, ya, yb, q0 - d / 2, q0 + d / 2) : box(mk, q0 - d / 2, q0 + d / 2, ya, yb, s0, s1);
+      const pf = 0.06;
+      for (let i = 0; i <= n; i += 1) { const s_ = a0 + ((lang - pf) * i) / n; stk("dachrand", s_, s_ + pf, y0 - 0.05, y0 + h, pf); }
+      for (let i = 0; i < n; i += 1) { const sa = a0 + ((lang - pf) * i) / n + pf + 0.004, sb = a0 + ((lang - pf) * (i + 1)) / n - 0.004; stk("trespa", sa, sb, y0 + 0.05, y0 + h - 0.02, 0.01); }
+      continue;
+    }
+    for (let i = 0; i <= n; i += 1) { const s_ = a0 + ((lang - p) * i) / n; stueck(s_, s_ + p, y0 - 0.05, y0 + h, p); }
+    for (let yy = y0 + 0.04; yy + 0.09 <= y0 + h + 1e-6; yy += 0.11) stueck(a0, a0 + lang, yy, yy + 0.09, 0.024);
+  }
   // carports (30.11.2026): timber posts 0.12 m square at the corners and every <= 3 m on the long sides, roof plate 0.20 m with
   // 0.15 m overhang and a dark edge; the drawing sizes are [ASSUMED] (no product chosen)
   for (const c of Array.isArray(U.carports) ? U.carports : []) {
@@ -572,8 +678,9 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
   // ------------------------------------------------------------------ interior (derived): floors and ceilings, furniture
   // The hull slabs are left out of the picture (see `ersetzt`), so each storey gets a floor and — below another storey — a
   // ceiling inside the hull walls. [ASSUMED] 0.36 m inset (hull wall), oak floor above ground, screed in a basement; the stair
-  // opening is not cut. Where the hull slabs stay in the picture (slab-edge shell, see `ersetzt`), floor and ceiling lie on the
-  // slab faces (deckenLage: a slab "unten" stands ON its plane, "oben" hangs below it) — else the grey slab covered the oak floor
+  // opening is cut since 05.12.2026. Where the hull slabs are inset (slab-edge shell), floor and ceiling lie on the slab faces
+  // (deckenLage: a slab "unten" stands ON its plane, "oben" hangs below it; since 06.12.2026 the slab itself is left out of the
+  // picture below the top storey, see `ersetzt`) — else the grey slab covered the oak floor
   // or the white ceiling (user 30.11.2026, exposé picture "Wohnen"). Without such a slab: 0.30 m slab and floor build-up [ASSUMED].
   if (fp.length >= 3 && Array.isArray(model?.storeys)) {
     const n = fp.length, kanten = fp.map((/** @type {any} */ _, /** @type {number} */ i) => huellKante(fp, i));
@@ -586,16 +693,280 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
         const r0 = k0.aussen.x * c.x + k0.aussen.z * c.z - e, r1 = k1.aussen.x * c.x + k1.aussen.z * c.z - e;
         return { x: (r0 * k1.aussen.z - r1 * k0.aussen.z) / det, z: (k0.aussen.x * r1 - k1.aussen.x * r0) / det };
       });
+      // inner face of the above-ground hull wall, m inside the footprint edge: its thickness when the hull is drawn from a reference
+      // line (huelle_bezug "outside" — the usual case, [ASSUMED] for "inside" too), half of it on the centre line; 0.36 without walls.
+      // The basement lining and the hull reveal at a stair opening must be flush with it: on the 0.36 ring they stood 4 cm in front of
+      // a 0.40 ground-floor wall — a step and a shadow line at the slab
+      const hw = (Array.isArray(model.walls) ? model.walls : []).find((/** @type {any} */ w) => Number(w?.level) === 0 && !w?.unterirdisch && Number(w?.thickness) > 0);
+      const eInnen = hw ? (hw.refLine ? Number(hw.thickness) : Number(hw.thickness) / 2) : 0.36;
       const ebenen = model.storeys.map((/** @type {any} */ s) => Number(s.level)).filter(Number.isFinite), ganzOben = Math.max(...ebenen);
+      const trLoecher = mitTreppenLoechern(model, customStairs, gs).loecher;
+      for (const l of ebenen) if (l < ganzOben) ersetzteDecken.add(l);
+      /** horizontal face at height y over the polygon `aussen` minus `loecher` (plan points {x, z}); `weg` = side the normal turns away from (−1 below, +1 above) */
+      const flaeche = (/** @type {string} */ mk, /** @type {Array<{x: number, z: number}>} */ aussen, /** @type {Array<Array<{x: number, z: number}>>} */ loecher, /** @type {number} */ y, /** @type {number} */ weg) => {
+        const v2 = (/** @type {{x: number, z: number}} */ p) => new THREE.Vector2(p.x, p.z);
+        const kontur = aussen.map(v2), holes = loecher.map((h) => h.map(v2));
+        const alle = [...kontur, ...holes.flat()];
+        for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(kontur, holes)) {
+          const A = V3(alle[a].x, y, alle[a].y), B = V3(alle[b].x, y, alle[b].y), C = V3(alle[c].x, y, alle[c].y);
+          quad(mk, A, B, C, C, V3(A.x, y + weg, A.z));
+        }
+      };
+      // storey slab of level l: above ground without id, a basement ceiling with id "ug<level>" (buildingModel; the base plate "-1"
+      // is no storey slab) — Musterhaus 06.12.2026: the basement ceiling was left out, so the studio slab with its raw stair hole 5 cm off the
+      // wall stayed in the picture (steps and white lines at the cut edges)
+      const istGeschossDecke = (/** @type {any} */ sl, /** @type {number} */ l) => sl.level === l && !sl.kehlbalkenlage && (sl.id === undefined || sl.id === `ug${l}`);
+      const huelle = (/** @type {number} */ l) => (deckenWeg ? null : (Array.isArray(model.slabs) ? model.slabs : [])
+        .find((/** @type {any} */ sl) => istGeschossDecke(sl, l)));
+      /** floor top yB and ceiling underside yD of storey l, m */
+      const hoehenVon = (/** @type {number} */ l) => {
+        const unter = huelle(l - 1), ueber = huelle(l);
+        return {
+          yB: Math.max(elevationOf(l, gs), unter ? deckenLage(unter, gs, "huelle").oberkante_m : -Infinity) + 0.004,
+          yD: ueber ? deckenLage(ueber, gs, "huelle").unterkante_m - 0.004 : elevationOf(l + 1, gs) - 0.3,
+        };
+      };
+      // No slab may cross a window: a stair opening that ends a few cm short of the inner wall face left a
+      // strip of floor and ceiling across the landing window. Opening corners closer than LOCH_FANG_M to an edge of the inset ring are
+      // moved onto it (2 mm inside, so the triangulation keeps a hole); the opening then runs to the wall as built. [ASSUMED] 0.12 m.
+      const LOCH_FANG_M = 0.12;
+      // No leftovers of the cut-out along the stairwell: the same catch for INNER walls — the stair stands 5 cm off the wall of
+      // the stairwell, which left a 5 cm strip of floor and ceiling along it hanging in the well. Full-height drawn walls of the
+      // stair's storey and the one above, as faces: a point = position along the wall `t` (m from a) and side `s` (m off the centre line).
+      const wandFlaechen = (/** @type {number} */ l) => customWalls
+        .filter((w) => (Number(w?.level) === l || Number(w?.level) === l + 1) && !(Number(w?.height) > 0) && w?.a && w?.b && Number(w?.thickness) > 0)
+        .map((w) => {
+          const ax = Number(w.a.x), az = Number(w.a.z), lang = Math.hypot(Number(w.b.x) - ax, Number(w.b.z) - az) || 1;
+          const ex = (Number(w.b.x) - ax) / lang, ez = (Number(w.b.z) - az) / lang;
+          return { ax, az, ex, ez, lang, halb: Number(w.thickness) / 2 };
+        });
+      /** opening corners near an edge of the inset ring moved onto it 2 mm inside (triangulation keeps a hole), near a face of an inner wall 1 cm into that wall (no floor crease) */
+      const anRing = (/** @type {Array<{x: number, z: number}>} */ pts, /** @type {number} */ l) => pts.map((p0) => {
+        const p = { ...p0 };
+        for (let i = 0; i < n; i += 1) {
+          const k = /** @type {any} */ (kanten[i]), d = k.aussen.x * (ring[i].x - p.x) + k.aussen.z * (ring[i].z - p.z); // inward distance, m
+          if (d < LOCH_FANG_M) { p.x += k.aussen.x * (d - 0.002); p.z += k.aussen.z * (d - 0.002); }
+        }
+        for (const w of wandFlaechen(l)) {
+          const t = (p.x - w.ax) * w.ex + (p.z - w.az) * w.ez, s = -(p.x - w.ax) * w.ez + (p.z - w.az) * w.ex;
+          const d = Math.abs(s) - w.halb; // distance from the wall face, m
+          if (t < -LOCH_FANG_M || t > w.lang + LOCH_FANG_M || d <= 0.002 || d >= LOCH_FANG_M) continue;
+          const sg = Math.sign(s); // towards the wall = against the side the point lies on
+          // Musterhaus 06.12.2026 night: 1 cm INTO the inner wall (before 2 mm in front of it) — the 2 mm of floor left along the wall drew
+          // a dark crease line in the picture; an inner wall lies well inside the ring, so the hole still triangulates
+          p.x -= -w.ez * sg * (d + 0.01); p.z -= w.ex * sg * (d + 0.01);
+        }
+        return p;
+      });
+      /** is the opening edge a→b one moved onto a wall (ring edge or inner wall face)? then the wall is its reveal */
+      const anWand = (/** @type {{x: number, z: number}} */ a, /** @type {{x: number, z: number}} */ b, /** @type {number} */ l) =>
+        kanten.some((/** @type {any} */ k, /** @type {number} */ j) => [a, b].every((p) => Math.abs(k.aussen.x * (ring[j].x - p.x) + k.aussen.z * (ring[j].z - p.z) - 0.002) < 1e-3))
+        || wandFlaechen(l).some((w) => [a, b].every((p) => Math.abs(Math.abs(-(p.x - w.ax) * w.ez + (p.z - w.az) * w.ex) - w.halb + 0.01) < 1e-3));
+      /** is the opening edge a→b one moved onto the inset ring (the hull wall lining)? */
+      const anHuelle = (/** @type {{x: number, z: number}} */ a, /** @type {{x: number, z: number}} */ b) =>
+        kanten.some((/** @type {any} */ k, /** @type {number} */ j) => [a, b].every((p) => Math.abs(k.aussen.x * (ring[j].x - p.x) + k.aussen.z * (ring[j].z - p.z) - 0.002) < 1e-3));
+      const lochVon = (/** @type {number} */ l) => trLoecher.filter((h) => h.level === l).map((h) => anRing(h.points, l));
+      // No hairline along a flight: the stairs stand 5 cm off the stairwell wall, the gap
+      // showed as a line. The picture draws every stair body itself (the studio's are hidden, `ersetzt`), over the same prisms as the
+      // studio (treppePlan.treppePrismen), its corners closer than LOCH_FANG_M to a wall face moved 1 cm INTO the wall (anRing; at
+      // the hull behind its real inner face). Top and risers (`vorne`) tile, underside and sides plaster.
+      // inner walls: anRing already puts the corner 1 cm into the wall; the hull: from the 0.36 ring (2 mm off) to 1 cm behind the
+      // real inner face eInnen
+      const amRing = (/** @type {{x: number, z: number}} */ p) => kanten.some((/** @type {any} */ k, /** @type {number} */ j) => Math.abs(k.aussen.x * (ring[j].x - p.x) + k.aussen.z * (ring[j].z - p.z) - 0.002) < 1e-3);
+      const inWand = (/** @type {Array<{x: number, z: number}>} */ pts, /** @type {number} */ l) => anRing(pts, l).map((p, i) => {
+        const p0 = pts[i], dx = p.x - p0.x, dz = p.z - p0.z, dd = Math.hypot(dx, dz);
+        const mehr = amRing(p) ? eInnen - 0.36 + 0.012 : 0;
+        return dd < 1e-9 || mehr === 0 ? p : { x: p.x + (dx / dd) * mehr, z: p.z + (dz / dd) * mehr };
+      });
+      for (const st of customStairs) {
+        if (!st?.start) continue;
+        const lvl = Math.round(Number(st.level) || 0), y0 = treppenBezug(model, lvl, gs).boden_m;
+        for (const k of treppePrismen(st, treppeErgebnis(st, geschosshoehe(lvl, gs)))) {
+          const kk = /** @type {any} */ (k), ringT = inWand(kk.ring, lvl), m = ringT.length;
+          if (m < 3) continue;
+          const un = Array.isArray(kk.unten_ring_m) && kk.unten_ring_m.length === m ? kk.unten_ring_m : kk.ring.map(() => kk.unten_m);
+          const O = ringT.map((p) => V3(p.x, y0 + kk.oben_m, p.z)), Un = ringT.map((p, i) => V3(p.x, y0 + Number(un[i]), p.z));
+          const tris = THREE.ShapeUtils.triangulateShape(ringT.map((p) => new THREE.Vector2(p.x, p.z)), []);
+          for (const [a, b, c] of tris) { quad("fliese_rutsch", O[a], O[b], O[c], O[c], V3(O[a].x, O[a].y - 1, O[a].z)); quad("untersicht", Un[a], Un[b], Un[c], Un[c], V3(Un[a].x, Un[a].y + 1, Un[a].z)); }
+          const mx = ringT.reduce((s_, p) => s_ + p.x, 0) / m, mz = ringT.reduce((s_, p) => s_ + p.z, 0) / m;
+          const vorne = new Set(Array.isArray(kk.vorne) ? kk.vorne : []);
+          for (let i = 0; i < m; i += 1) {
+            const j = (i + 1) % m;
+            quad(vorne.has(i) ? "fliese_rutsch" : "untersicht", Un[i], Un[j], O[j], O[i], V3(mx, (O[i].y + Un[i].y) / 2, mz));
+          }
+        }
+      }
+      treppenGebaut = customStairs.some((st) => st?.start);
+      // Musterhaus 07.12.2026: the plaster strips over the slab zone (06.12. night) are gone again — not exactly coplanar with the studio
+      // walls, they cut them along a diagonal that showed as a line on the stair wall.
+      /** signed plan area (x-z), m² — > 0: counter-clockwise in (x, z) */
+      const flaecheXZ = (/** @type {Array<{x: number, z: number}>} */ P) => P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p.x * q.z - q.x * p.z; }, 0) / 2;
+      /** Sutherland–Hodgman: polygon `P` clipped to the convex polygon `C` shrunk by `ein` m (both plan points) */
+      const clipKonvex = (/** @type {Array<{x: number, z: number}>} */ P, /** @type {Array<{x: number, z: number}>} */ C, /** @type {number} */ ein) => {
+        const sg = Math.sign(flaecheXZ(C)) || 1;
+        let out = P;
+        for (let i = 0; i < C.length && out.length; i += 1) {
+          const a = C[i], b = C[(i + 1) % C.length], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          // inward normal of edge a→b (left of it for a counter-clockwise ring)
+          const nx = (-(b.z - a.z) / l) * sg, nz = ((b.x - a.x) / l) * sg;
+          const f = (/** @type {{x: number, z: number}} */ p) => nx * (p.x - a.x) + nz * (p.z - a.z) - ein;
+          /** @type {Array<{x: number, z: number}>} */
+          const neu = [];
+          out.forEach((p, j) => {
+            const q = out[(j + 1) % out.length], fp = f(p), fq = f(q);
+            if (fp >= 0) neu.push(p);
+            if ((fp >= 0) !== (fq >= 0)) { const t = fp / (fp - fq); neu.push({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }); }
+          });
+          out = neu;
+        }
+        return out.length >= 3 && Math.abs(flaecheXZ(out)) > 1e-4 ? out : null;
+      };
+      /** polygon `P` clipped to one side of the line a→b: `seite` +1 keeps the left of a→b (x-z, counter-clockwise sense), −1 the right */
+      const halbebene = (/** @type {Array<{x: number, z: number}>} */ P, /** @type {{x: number, z: number}} */ a, /** @type {{x: number, z: number}} */ b, /** @type {number} */ seite) => {
+        const f = (/** @type {{x: number, z: number}} */ p) => seite * ((b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x));
+        /** @type {Array<{x: number, z: number}>} */
+        const neu = [];
+        P.forEach((p, j) => {
+          const q = P[(j + 1) % P.length], fp = f(p), fq = f(q);
+          if (fp >= 0) neu.push(p);
+          if ((fp >= 0) !== (fq >= 0)) { const t = fp / (fp - fq); neu.push({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }); }
+        });
+        return neu;
+      };
+      /**
+       * Keeps a dark diagonal off the stairwell wall: a convex room minus a convex opening as convex
+       * pieces WITHOUT holes. Before, the opening was a hole of the tiled floor, clipped to 3 mm inside the room; the L-shaped opening of the
+       * U-stair covers almost the whole stairwell, and a hole that close to the outline made the triangulation (earcut) lay sliver
+       * triangles across the well — seen from the hall they showed as a thin dark diagonal over the basement stairwell wall (found by
+       * switching the exposé faces off per material and per room, 08.12.). Pieces: for every edge of the opening the part of the
+       * remaining room outside it.
+       * @returns {Array<Array<{x: number, z: number}>>} pieces with an area above 1 cm²
+       */
+      const ohneKonvex = (/** @type {Array<{x: number, z: number}>} */ P, /** @type {Array<{x: number, z: number}>} */ H) => {
+        const innen = Math.sign(flaecheXZ(H)) || 1; // +1: H counter-clockwise, its inside lies left of each edge
+        /** @type {Array<Array<{x: number, z: number}>>} */
+        const teile = [];
+        let rest = P;
+        for (let i = 0; i < H.length && rest.length >= 3; i += 1) {
+          const a = H[i], b = H[(i + 1) % H.length];
+          const aussen = halbebene(rest, a, b, -innen);
+          if (aussen.length >= 3 && Math.abs(flaecheXZ(aussen)) > 1e-4) teile.push(aussen);
+          rest = halbebene(rest, a, b, innen);
+        }
+        return teile;
+      };
+      const istKonvex = (/** @type {Array<{x: number, z: number}>} */ P) => {
+        let sg = 0;
+        for (let i = 0; i < P.length; i += 1) {
+          const a = P[i], b = P[(i + 1) % P.length], c = P[(i + 2) % P.length], k = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+          if (Math.abs(k) < 1e-9) continue;
+          if (sg && Math.sign(k) !== sg) return false;
+          sg = Math.sign(k);
+        }
+        return true;
+      };
       for (const lvl of ebenen) {
-        const huelle = (/** @type {number} */ l) => (deckenWeg ? null : (Array.isArray(model.slabs) ? model.slabs : [])
-          .find((/** @type {any} */ sl) => sl.level === l && sl.id === undefined && !sl.kehlbalkenlage));
-        const unter = huelle(lvl - 1), ueber = huelle(lvl);
-        const yB = Math.max(elevationOf(lvl, gs), unter ? deckenLage(unter, gs, "huelle").oberkante_m : -Infinity) + 0.004;
-        const yD = ueber ? deckenLage(ueber, gs, "huelle").unterkante_m - 0.004 : elevationOf(lvl + 1, gs) - 0.3;
-        for (let i = 1; i + 1 < n; i += 1) {
-          quad(lvl < 0 ? "beton" : "eiche", V3(ring[0].x, yB, ring[0].z), V3(ring[i].x, yB, ring[i].z), V3(ring[i + 1].x, yB, ring[i + 1].z), V3(ring[i + 1].x, yB, ring[i + 1].z), V3(ring[0].x, yB - 1, ring[0].z));
-          if (lvl < ganzOben) quad("untersicht", V3(ring[0].x, yD, ring[0].z), V3(ring[i].x, yD, ring[i].z), V3(ring[i + 1].x, yD, ring[i + 1].z), V3(ring[i + 1].x, yD, ring[i + 1].z), V3(ring[0].x, yD + 1, ring[0].z));
+        const { yB, yD } = hoehenVon(lvl);
+        // stair openings (treppe.mitTreppenLoechern, the same outlines the studio cuts into its slabs): a stair of storey l opens the
+        // ceiling of l and the floor of l + 1 — before, the floor ran over the stairwell and hid the basement stair (user 05.12.2026)
+        flaeche(lvl < 0 ? "beton" : "eiche", ring, lochVon(lvl - 1), yB, -1);
+        if (lvl < ganzOben) flaeche("untersicht", ring, lochVon(lvl), yD, 1);
+        // Musterhaus 06.12.2026: the reveal of a stair opening is plastered white — a vertical face along every opening edge from the ceiling
+        // of the storey below up to this floor, facing into the opening; an edge moved onto the wall (anRing) has the wall face instead
+        if (ebenen.includes(lvl - 1)) {
+          const yU = hoehenVon(lvl - 1).yD;
+          for (const loch of lochVon(lvl - 1)) {
+            const sg = Math.sign(flaecheXZ(loch)) || 1;
+            loch.forEach((a, i) => {
+              const b = loch[(i + 1) % loch.length], l = Math.hypot(b.x - a.x, b.z - a.z);
+              if (l < 1e-3) return;
+              // an edge moved onto a wall (anRing) gets the face too: between the ceiling below and this floor no wall runs through (slab
+              // zone), without it a black gap stood there. To be flush without a shadow line, that face lies IN the wall
+              // plane (the 2 mm of anRing taken back), reaches 1 cm over the wall above and below, and has the wall's own material (hull
+              // lining "putz", drawn inner wall "innenwand") — 2 mm in front it drew a shadow line. A free edge is plastered like the walls.
+              const ox = ((b.z - a.z) / l) * sg, oz = (-(b.x - a.x) / l) * sg; // outward normal of the opening edge (towards the wall)
+              const huelleK = anHuelle(a, b), innenK = !huelleK && anWand(a, b, lvl - 1);
+              // exactly in the wall plane: same material and normal as the wall, so the overlap cannot be told apart — any step, even
+              // 0.5 mm, drew an edge line in the picture
+              const zur = huelleK ? 0.002 - (eInnen - 0.36) : innenK ? -0.01 : 0, ue = huelleK || innenK ? 0.01 : 0, mk = huelleK ? "putz" : "innenwand";
+              const A = { x: a.x + ox * zur, z: a.z + oz * zur }, B = { x: b.x + ox * zur, z: b.z + oz * zur };
+              const weg = V3((A.x + B.x) / 2 + ox, (yU + yB) / 2, (A.z + B.z) / 2 + oz), y0 = yU - ue, y1 = yB + ue;
+              // on the hull: the window and door openings of that edge stay open (a landing window reaches over the slab zone — the
+              // reveal drew a strip of wall across it); f = fraction along A→B
+              const j = huelleK ? kanten.findIndex((/** @type {any} */ k, /** @type {number} */ jj) => [a, b].every((p) => Math.abs(k.aussen.x * (ring[jj].x - p.x) + k.aussen.z * (ring[jj].z - p.z) - 0.002) < 1e-3)) : -1;
+              const kj = j >= 0 ? /** @type {any} */ (kanten[j]) : null;
+              const sOf = (/** @type {{x: number, z: number}} */ p) => (kj ? (p.x - kj.a.x) * kj.e.x + (p.z - kj.a.z) * kj.e.z : 0);
+              const sa = sOf(A), sb = sOf(B), smin = Math.min(sa, sb), smax = Math.max(sa, sb);
+              const luecken = kj ? envOpenings.filter((o) => Number(o?.edge) === j).map((o) => {
+                const w = Number(o.width) || 1, u = Number(o.u) || 0, lv = Number(o.level) || 0;
+                const unten = Number.isFinite(Number(o.y_unten_m)) ? Number(o.y_unten_m) : elevationOf(lv, gs) + (Number(o.sill) || 0);
+                return { s0: u - w / 2, s1: u + w / 2, y0: unten, y1: unten + (Number(o.height) || 1) };
+              }).filter((h) => h.s1 > smin && h.s0 < smax && h.y1 > y0 && h.y0 < y1) : [];
+              const P = (/** @type {number} */ sv, /** @type {number} */ y) => { const f = smax - smin > 1e-9 ? (sv - sa) / (sb - sa) : 0; return V3(A.x + (B.x - A.x) * f, y, A.z + (B.z - A.z) * f); };
+              const feld = (/** @type {number} */ s0, /** @type {number} */ s1, /** @type {number} */ ya, /** @type {number} */ yb) => {
+                if (s1 - s0 > 1e-3 && yb - ya > 1e-3) quad(mk, P(s0, ya), P(s1, ya), P(s1, yb), P(s0, yb), weg);
+              };
+              if (!luecken.length) feld(smin, smax, y0, y1);
+              else {
+                const grenzen = [...new Set([smin, smax, ...luecken.flatMap((h) => [Math.max(smin, h.s0), Math.min(smax, h.s1)])])].sort((p, q) => p - q);
+                for (let g = 0; g + 1 < grenzen.length; g += 1) {
+                  const s0 = grenzen[g], s1 = grenzen[g + 1], mitte = (s0 + s1) / 2;
+                  const zu = luecken.filter((h) => h.s0 < mitte && h.s1 > mitte).sort((p, q) => p.y0 - q.y0);
+                  let y = y0;
+                  for (const h of zu) { feld(s0, s1, y, Math.min(y1, h.y0)); y = Math.max(y, h.y1); }
+                  feld(s0, s1, y, y1);
+                }
+              }
+            });
+          }
+        }
+        // Musterhaus 06.12.2026: rooms with their own floor (`boden`, e.g. "fliese") lie 3 mm above the storey floor, the stair openings of this
+        // floor clipped to the room (convex rooms; a non-convex room with an opening keeps the default floor rather than cover the well)
+        for (const z of customZones) {
+          if (Number(z?.level) !== lvl || !z.boden || !mat[z.boden === "fliese" ? "fliese" : z.boden] || !Array.isArray(z.points) || z.points.length < 3) continue;
+          const pts = z.points.map((/** @type {any} */ p) => ({ x: Number(p.x), z: Number(p.z) }));
+          const konvex = istKonvex(pts);
+          let geht = true;
+          // Musterhaus 08.12.2026: the floor as convex pieces without holes — every opening reaching into the room is cut out (ohneKonvex); a
+          // non-convex opening (the L of a U-stair with its landing) first as the triangles of its own outline, cut out one after another
+          let teile = [pts];
+          for (const h of lochVon(lvl - 1)) {
+            if (!konvex) { if (clipKonvex(pts, h, 0) || clipKonvex(h, pts, 0)) geht = false; continue; }
+            const teilKonvex = istKonvex(h) ? [h] : THREE.ShapeUtils.triangulateShape(h.map((p) => new THREE.Vector2(p.x, p.z)), []).map((d) => d.map((i) => h[i]));
+            for (const H of teilKonvex) {
+              if (!clipKonvex(pts, H, 0)) continue; // this part of the opening does not reach into the room
+              teile = teile.flatMap((t) => ohneKonvex(t, H));
+            }
+          }
+          const mk = z.boden === "fliese" ? "fliese" : z.boden;
+          if (geht) for (const t of teile) flaeche(mk, t, [], yB + 0.003, -1);
+        }
+        // basement: the hull wall carries the dark plinth material on both faces; inside, a white plastered face on the inset ring
+        // (Musterhaus 05.12.2026, laundry picture). Normals point into the room (away from the centre of the outer edge).
+        // Window and door openings of this storey are left open in the lining (s along the edge from its start, m).
+        if (lvl < 0 && lvl < ganzOben) {
+          for (let i = 0; i < n; i += 1) {
+            const a = ring[i], b = ring[(i + 1) % n], k = /** @type {any} */ (kanten[i]);
+            const sA = (a.x - k.a.x) * k.e.x + (a.z - k.a.z) * k.e.z, sB = (b.x - k.a.x) * k.e.x + (b.z - k.a.z) * k.e.z;
+            const at = (/** @type {number} */ sv, /** @type {number} */ y) => V3(k.a.x + k.e.x * sv - k.aussen.x * eInnen, y, k.a.z + k.e.z * sv - k.aussen.z * eInnen);
+            const weg = V3((a.x + b.x) / 2 + k.aussen.x, (yB + yD) / 2, (a.z + b.z) / 2 + k.aussen.z);
+            const feld = (/** @type {number} */ s0, /** @type {number} */ s1, /** @type {number} */ y0, /** @type {number} */ y1) => {
+              if (s1 - s0 > 1e-3 && y1 - y0 > 1e-3) quad("putz", at(s0, y0), at(s1, y0), at(s1, y1), at(s0, y1), weg);
+            };
+            const loecher = envOpenings.filter((o) => Number(o?.level) === lvl && Number(o?.edge) === i)
+              .map((o) => {
+                const w = Number(o.width) || 1, u = Number(o.u) || 0, unten = Number.isFinite(Number(o.y_unten_m)) ? Number(o.y_unten_m) : elevationOf(lvl, gs) + (Number(o.sill) || 0);
+                return { s0: u - w / 2, s1: u + w / 2, y0: unten, y1: unten + (Number(o.height) || 1) };
+              }).sort((p, q) => p.s0 - q.s0);
+            let s = sA;
+            for (const h of loecher) {
+              const h0 = Math.max(sA, h.s0), h1 = Math.min(sB, h.s1);
+              if (h1 <= h0) continue;
+              feld(s, h0, yB, yD); feld(h0, h1, yB, Math.max(yB, h.y0)); feld(h0, h1, Math.min(yD, h.y1), yD);
+              s = h1;
+            }
+            feld(s, sB, yB, yD);
+          }
         }
         // recessed ceiling spots on a 2.40 m grid in the storeys above ground that carry furniture [ASSUMED lighting of a picture]
         if (lvl < ganzOben && lvl >= 0 && moebel.some((m) => m.level === lvl)) {
@@ -681,7 +1052,7 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
     g.setAttribute("position", new THREE.Float32BufferAttribute(r.p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(r.n, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(r.u, 2));
     const m = new THREE.Mesh(g, mat[mk]);
     const flach = ["asphalt", "gehweg", "pflaster", "kies"].includes(mk);
-    const glasig = mk === "glas" || mk === "klarglas";
+    const glasig = mk === "glas" || mk === "klarglas" || mk === "satiniert";
     m.castShadow = !flach && !glasig; m.receiveShadow = true;
     if (glasig) m.userData.ohneAO = true;
     gruppe.add(m);
@@ -710,8 +1081,14 @@ export function exposeSzeneBauen({ model, dach, gs, gauben = [], envOpenings = [
     // (huellDeckenBisAussen: envelope without slab-edge shell or insulation, 108-03) — their edge would stand in front of every
     // floor-length window as a light band; with an inset they end inside the wall and stay in the picture.
     // W-1118-07: over a gable roof this scene draws the rendered chimney itself — the studio's plain shaft box (kind "kamin") is hidden then
-    ersetzt: (ud) => (deckenWeg && ud?.kind === "slab") || (dachGebaut && (ud?.kind === "globalroof" || (ud?.kind === "gaube" && String(ud?.teil).startsWith("dach"))))
+    // hull slabs: left out where they reach the facade (deckenWeg), and (Musterhaus 06.12.2026) every storey slab whose ceiling and floor
+    // above the picture draws itself (all but the top storey's; base slab and collar-beam floor stay) — an inset slab is hidden in
+    // the walls anyway except at stair openings, where its uncaught edge stood grey in the well and across the landing window (the
+    // picture moves its openings onto the walls, the studio does not). Below the ceiling of a basement the picture's light ceiling
+    // replaces the grey slab underside that showed there before.
+    ersetzt: (ud) => (ud?.kind === "slab" && (deckenWeg || ((ud.slabId === undefined || ud.slabId === `ug${Number(ud.level)}`) && !ud.kehlbalkenlage && ersetzteDecken.has(Number(ud.level))))) || (dachGebaut && (ud?.kind === "globalroof" || (ud?.kind === "gaube" && String(ud?.teil).startsWith("dach"))))
       || (kaminGebaut && ud?.kind === "kamin")
+      || (treppenGebaut && ud?.kind === "stair" && !!ud?.teil && ud?.teil !== "gelaender")
       || (ud?.kind === "gaube" && ud?.teil === "fenster") || (ud?.layer === "openings" && ud?.scope === "env" && (ud?.kind === "window" || ud?.kind === "door")),
     frei: () => { geos.forEach((g) => g.dispose()); gruppe.traverse((/** @type {any} */ o) => { o.customDepthMaterial?.dispose?.(); }); },
   };

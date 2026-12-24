@@ -619,7 +619,7 @@ function MassDialog({ dialog, sketch, onSchliessen }) {
               if (e.key === "Escape") onSchliessen();
             }}
             inputMode="decimal"
-            className="flex-1 min-w-0 rounded border border-slate-300 px-2 py-1 text-sm"
+            className="flex-1 min-w-0 rounded border border-input bg-background text-foreground px-2 py-1 text-sm"
             aria-label={`${dialog.titel} in ${dialog.einheit}`}
           />
           <Button size="sm" onClick={uebernehmen}>OK</Button>
@@ -651,7 +651,7 @@ function ParamZeile({ name, wert, onCommit }) {
       <input
         type="text"
         inputMode="decimal"
-        className="w-20 border border-slate-200 rounded px-1.5 py-0.5 text-right"
+        className="w-20 border border-input bg-background text-foreground rounded px-1.5 py-0.5 text-right"
         value={text}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
@@ -690,8 +690,8 @@ function ParameterPanel({ sketch, onChanged }) {
         />
       ))}
       <div className="flex items-center gap-1.5 pt-1">
-        <input placeholder="name" className="flex-1 min-w-0 border border-slate-200 rounded px-1.5 py-0.5 text-xs font-mono" value={name} onChange={(e) => setName(e.target.value)} />
-        <input placeholder="Wert" className="w-16 border border-slate-200 rounded px-1.5 py-0.5 text-xs text-right" value={wert} onChange={(e) => setWert(e.target.value)} />
+        <input placeholder="name" className="flex-1 min-w-0 border border-input bg-background text-foreground rounded px-1.5 py-0.5 text-xs font-mono" value={name} onChange={(e) => setName(e.target.value)} />
+        <input placeholder="Wert" className="w-16 border border-input bg-background text-foreground rounded px-1.5 py-0.5 text-xs text-right" value={wert} onChange={(e) => setWert(e.target.value)} />
         <Button size="sm" variant="outline" className="text-xs h-6 px-2" onClick={uebernehmen}>+</Button>
       </div>
       <p className="text-[11px] text-slate-400">Maß-Constraints akzeptieren Parameternamen statt Zahlen — Wert ändern löst neu.</p>

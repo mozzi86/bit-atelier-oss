@@ -25,6 +25,7 @@ import {
   STATUS_DARSTELLUNG, OHNE_NAME_TEXT, VERMERK_FEHLT_TEXT, freigabeAusfuehren, kiAenderung, personName, protokollCsv, protokollFiltern,
   ruecknahmeAusfuehren, schrittStatus, statusZaehlen, vorherNachher,
 } from "@core/lib/zeigen/aenderungsProtokoll.js";
+import { alsJsonl, entscheidungsPaare } from "@core/lib/zeigen/entscheidungsDaten.js";
 import { schritteLaden, schrittAktualisieren } from "@core/lib/zeigen/aenderungsProtokollSpeicher.js";
 import { KEIN_AENDERUNGSRECHT_TEXT } from "@core/lib/zeigen/aenderungsBefehle.js";
 import { STANDARD_VORLAGEN, VORLAGE_ENTITY, vorlagePruefen } from "@core/lib/zeigen/befehlsBibliothek.js";
@@ -169,6 +170,24 @@ export default function Modellfreigabe() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  /** Plan 2030 C2: proposal → decision pairs of ALL projects this person sees, as a local file (rules: entscheidungsDaten.js). */
+  const lerndaten = async () => {
+    setFehler("");
+    try {
+      const e = /** @type {any} */ (bitApi.entities);
+      const [alle, projekte] = await Promise.all([e.AenderungsSchritt.list(), e.Project.list()]);
+      const r = entscheidungsPaare((alle || []).filter((/** @type {any} */ s) => zugriff.darfProjekt(s.project_id)), { projekte });
+      if (!r.paare.length) { setMeldung({ stufe: "fehler", text: t("Noch keine geprüften Vorschläge – erst Schritte freigeben oder zurücknehmen.") }); return; }
+      const tag = new Date().toISOString().slice(0, 10);
+      const url = URL.createObjectURL(new Blob([alsJsonl(r.paare, tag)], { type: "application/x-ndjson;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = `entscheidungen-${tag}.jsonl`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMeldung({ stufe: "ok", text: t("{n} Beispielpaare gespeichert, ohne Namen. {offen} ungeprüfte Schritte und {nda} aus NDA- oder unbekannten Projekten fehlen. Die Datei nicht an Cloud-Anbieter geben.")
+        .replace("{n}", String(r.paare.length)).replace("{offen}", String(r.ohneEntscheidung)).replace("{nda}", String(r.gesperrt)) });
+    } catch (err) { setFehler(err instanceof Error ? err.message : String(err)); }
+  };
+
   if (!projectId) {
     return (
       <div data-testid="freigabe-seite" className="space-y-4 p-4">
@@ -231,6 +250,7 @@ export default function Modellfreigabe() {
             </label>
             <button type="button" onClick={() => void laden()} className="rounded border border-border px-3 py-1">{t("Neu laden")}</button>
             <button type="button" data-testid="freigabe-export" onClick={exportieren} disabled={!liste.length} className="rounded border border-border px-3 py-1 disabled:opacity-50">{t("Als CSV exportieren")}</button>
+            <button type="button" data-testid="freigabe-lerndaten" onClick={() => void lerndaten()} className="rounded border border-border px-3 py-1" title={t("Vorschlag und Entscheidung als Beispielpaare aus allen Projekten, zum Abstimmen und Messen lokaler Modelle")}>{t("Lerndaten (.jsonl)")}</button>
           </div>
 
           {sperrText ? <p data-testid="freigabe-recht" className="rounded border border-dotted border-border px-2 py-1 text-sm text-muted-foreground"><span aria-hidden="true">ℹ </span>{sperrText}</p> : null}

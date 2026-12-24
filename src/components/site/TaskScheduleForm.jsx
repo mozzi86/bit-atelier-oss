@@ -39,6 +39,9 @@ export default function TaskScheduleForm({ contacts = [], tasks = [], positionen
     company_contact_id: task?.company_contact_id || contacts[0]?.id || "",
     start_date: tag(task?.start_date, "2026-06-15"),
     end_date: tag(task?.end_date, "2026-06-20"),
+    // Plan 2030 B3: actual dates (yyyy-mm-dd, additive, empty = not recorded) — source of the office statistics
+    ist_beginn: tag(task?.ist_beginn, ""),
+    ist_ende: tag(task?.ist_ende, ""),
     progress: task?.progress ?? 0,
     status: task?.status || "planned",
     // 89-05 chain fields (additive)
@@ -117,6 +120,14 @@ export default function TaskScheduleForm({ contacts = [], tasks = [], positionen
           <div className="space-y-1">
             <Label htmlFor="ed">Ende</Label>
             <Input id="ed" data-testid="ts-ende" type="date" value={data.end_date} onChange={(e) => set("end_date", e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="ts-ist-beginn">{t("Tatsächlicher Beginn")}</Label>
+            <Input id="ts-ist-beginn" data-testid="ts-ist-beginn" type="date" value={data.ist_beginn} onChange={(e) => set("ist_beginn", e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="ts-ist-ende">{t("Tatsächliches Ende")}</Label>
+            <Input id="ts-ist-ende" data-testid="ts-ist-ende" type="date" min={data.ist_beginn || undefined} value={data.ist_ende} onChange={(e) => set("ist_ende", e.target.value)} />
           </div>
         </div>
         {/* 89-05: construction sequence chain */}

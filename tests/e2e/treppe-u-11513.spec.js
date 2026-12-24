@@ -11,6 +11,7 @@
 import { test, expect } from "@playwright/test";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { speichernUndWarten } from "./fixtures/entwurf.js";
+import { geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const NAME = "E2E Treppe U 11513";
 const RECHT = (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
@@ -45,7 +46,7 @@ test("115-13: U-Treppe einfügen, Art wählen, beide Geschosse zeigen sie — au
       await page.waitForFunction(() => !!(/** @type {any} */ (window).__bitBefehle), null, { timeout: 60000 });
       await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
     };
-    const geschoss = (/** @type {string} */ lvl) => page.getByLabel("Geschoss wählen").selectOption(lvl);
+    const geschoss = (/** @type {string} */ lvl) => geschossWaehlen(page, lvl); // 115-09: storey strip
     const symbolText = (/** @type {string} */ t) => page.locator("[data-treppe] text", { hasText: new RegExp(`^${t}$`) });
 
     // (1) insert and switch the type
@@ -114,7 +115,7 @@ test("115-13 Nachgang: scheitert das Nachladen des Treppen-Inspektors, bleibt de
     await page.goto(`/ComplexDesigner?projekt=${encodeURIComponent(NAME)}&tab=bim`);
     await page.waitForFunction(() => !!(/** @type {any} */ (window).__bitBefehle), null, { timeout: 60000 });
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-    await page.getByLabel("Geschoss wählen").selectOption("0");
+    await geschossWaehlen(page, 0);
     await page.getByTestId("treppe-einfuegen").click();
     await expect(page.getByTestId("teil-fehlergrenze")).toHaveText("Treppen-Eingaben nicht verfügbar – neu laden", { timeout: 30000 });
     await expect(page.getByTestId("fehlergrenze")).toHaveCount(0);

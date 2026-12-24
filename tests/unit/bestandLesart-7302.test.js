@@ -30,7 +30,7 @@ describe("73-02 Registry, zweite Lesart", () => {
 
   it("the five site tabs read word for word the same; no tab hidden; deep links unchanged", () => {
     for (const r of reiterImBereich("standort")) assert.deepEqual(reiterFuerTab(r.key, "bestand"), r);
-    assert.equal(DESIGNER_REITER.length, 31);
+    assert.equal(DESIGNER_REITER.length, 33); // 07.12.2026: + excavation (Baugrube); 15.12.2026: + bauteilzeichnungen
     assert.equal(aufloesen("studio"), "studio");
     assert.equal(aufloesen("gibtsnicht"), null);
   });

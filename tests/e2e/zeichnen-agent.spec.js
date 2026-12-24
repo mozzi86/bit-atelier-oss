@@ -5,6 +5,7 @@
 // log a connection error.
 import { test, expect } from "@playwright/test";
 import { nurLocalhost } from "./fixtures/massing.js";
+import { hausFeldOeffnen, geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const NAME = "E2E Zeichnen Agent";
 
@@ -97,10 +98,10 @@ test.describe("Zeichen-Agent: Klickwege", () => {
     await page.getByTestId("wand-setzen").click();
     await expect(page.getByTestId("bim-zaehler")).toHaveAttribute("data-waende", "1");
     await page.getByTestId("geschoss-kopieren-ausfuehren").click();
-    await page.getByTestId("bim-geschoss").selectOption("1");
+    await geschossWaehlen(page, 1); // 115-09: storey strip
     await expect(page.getByTestId("bim-zaehler")).toHaveAttribute("data-geschoss", "1");
     await expect(page.getByTestId("bim-zaehler")).toHaveAttribute("data-waende", "1");
-    await page.getByTestId("bim-geschoss").selectOption("0");
+    await geschossWaehlen(page, 0);
     await expect(page.getByTestId("bim-zaehler")).toHaveAttribute("data-waende", "1");
 
     await page.getByTestId("bim-werkzeug-window").click();
@@ -122,8 +123,9 @@ test.describe("Zeichen-Agent: Klickwege", () => {
     await page.getByTestId("zone-setzen").click();
     await expect(page.getByTestId("bim-zaehler")).toHaveAttribute("data-raeume", "1");
 
+    await hausFeldOeffnen(page); // 115-09: house settings in the field "Haus"
     await page.getByTestId("bim-geschosse").selectOption("3");
-    await expect(page.getByTestId("bim-geschoss").locator("option")).toHaveCount(3);
+    await expect(page.getByTestId("bim-geschoss").getByRole("button")).toHaveCount(3);
 
     await page.getByTestId("bim-loeschen").click();
     await expect(page.getByTestId("bim-zaehler")).toHaveAttribute("data-raeume", "0");
@@ -193,6 +195,7 @@ test.describe("Zeichen-Agent: Klickwege", () => {
     await expect(page.getByTestId("bim-zaehler")).toHaveAttribute("data-waende", "0");
     const loeschMs = Date.now() - loeschStart;
     const tabStart = Date.now();
+    await page.getByRole("button", { name: "2 · Baukörper" }).click();
     await page.getByRole("tab", { name: "Massing-Studio" }).click();
     await expect(page.getByTestId("mm-leiste")).toBeVisible();
     const tabMs = Date.now() - tabStart;

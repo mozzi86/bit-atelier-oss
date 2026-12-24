@@ -87,6 +87,7 @@ test("107-05 Massing-Profil: Selbstschnitt abgelehnt, ungültiger Bestand markie
 
     await page.getByTestId("mm-auswahl").click();
     const pfad = koerper.first().locator("path");
+    await pfad.evaluate(el => el.scrollIntoView({ block: "center" }));
     const b0 = /** @type {any} */ (await pfad.boundingBox());
     await page.mouse.click(b0.x + b0.width / 2, b0.y + b0.height / 2);
     const griffe = page.getByTestId("mm-eckgriff");

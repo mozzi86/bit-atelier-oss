@@ -25,8 +25,10 @@ export const DIN_18065_WOHNEN = Object.freeze({ s_min: 0.14, s_max: 0.20, a_min:
 export const KOPFHOEHE_MIN_M = 2.0;
 /** Default stair width in m for "Treppe einfügen". [ASSUMED] 1.00 m (the usual EFH flight). */
 export const STANDARD_BREITE_M = 1.0;
-/** Thickness of the massive flight plate under the steps in m (3D body, IFC). [ASSUMED] 0.18 m. */
-export const LAUFPLATTE_M = 0.18;
+/** Thickness of the massive flight plate under the steps in m (3D body, IFC), measured square to the slope from the inner corners of
+ * the steps. 0.22 m: the user's minimum for a reinforced-concrete stair of this kind (05.12.2026, before [ASSUMED] 0.18 m); way to a
+ * proven value per stair: the structural design. */
+export const LAUFPLATTE_M = 0.22;
 
 /** Tolerance of the limit comparisons in m: a value on the limit counts as kept (floating point, 115-13 review 20.11.). No norm value. */
 export const TOLERANZ_M = 1e-9;

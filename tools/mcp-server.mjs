@@ -67,6 +67,7 @@ import readline from 'node:readline';
 import { fileURLToPath, URLSearchParams } from 'node:url';
 import { AufrufProtokoll, protokollLesen, NEU_VERSUCH_MS } from './mcp-aufrufprotokoll.mjs';
 import { BEGRUENDUNG_SCHEMA, begruendungAus, konventionPruefen, konventionsSatz } from './mcp-konvention.mjs';
+import { fachWerkzeuge } from './mcp-fach.mjs';
 
 /** Protocol versions this server speaks, newest first (MCP spec revisions). */
 const PROTOKOLL_VERSIONEN = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -1432,6 +1433,9 @@ const WERKZEUGE = [
     schreibt: true,
     ausfuehren: modellImportieren,
   },
+  // --- Musterhaus 07.12.2026: domain tools (LV, model fields, building pit, project files) — tools/mcp-fach.mjs ---
+  ...fachWerkzeuge({ api, apiOderNull, ApiFehler, EingabeFehler, Abgelehnt, AUSFUEHREN_SCHEMA, STAND_SCHEMA, NUR_LESEN,
+    INZWISCHEN_GEAENDERT, standFehltText, ID_MUSTER, FELD_MUSTER }),
   // --- 111-01: the call log, read back (only with --protokoll-lesen: it holds the arguments of every call) ---
   {
     name: 'aufrufprotokoll_lesen',

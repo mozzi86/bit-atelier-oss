@@ -20,6 +20,7 @@ import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import fs from "node:fs";
 import path from "node:path";
 import { ausgabeUeberVorschau } from "./fixtures/planVorschau.js"; // 115-10: every plan output goes through the preview
+import { geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const NAME = "E2E Plan drehen 11504";
 const WAND1 = "0wandE2EPlanDrehen0001"; // stored GUIDs (22 characters)
@@ -195,12 +196,12 @@ test("115-04 Plan drehen: Knöpfe nur im Grundriss, Zeiger/Griffe im gedrehten P
     expect(alle.length).toBeGreaterThan(3);
     for (const w of alle) expect(w.grad >= -91 && w.grad < 89, `lesbar ${JSON.stringify(w)}`).toBe(true);
     // storey label (upper storey has no room): upright as well
-    await page.getByTestId("bim-geschoss").selectOption("1");
+    await geschossWaehlen(page, 1); // 115-09: storey strip
     await expect(plan.locator("[data-plan-label]").first()).toBeVisible();
     const geschoss = await winkel(plan.locator("[data-plan-label]"));
     expect(geschoss.map((w) => w.text).join("|")).not.toContain("Raum A");
     for (const w of geschoss) expect(Math.abs(w.grad), `Geschosstext ${JSON.stringify(w)}`).toBeLessThan(1);
-    await page.getByTestId("bim-geschoss").selectOption("0");
+    await geschossWaehlen(page, 0);
     await expect(plan.locator("[data-plan-label]", { hasText: "Raum A" })).toHaveCount(1);
     await ruhe();
 

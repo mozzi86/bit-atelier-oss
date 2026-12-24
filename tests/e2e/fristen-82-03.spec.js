@@ -68,9 +68,9 @@ test("Agenda, Erledigt dauerhaft, Abnahme mit Pflichtregel, Gewährleistung, .ic
     await nurLocalhost(page);
     const konsole = konsoleSammeln(page);
     const projekt = await (await request.post(`${API}/Project`, { data: { name: PROJEKT, status: "planning" } })).json();
-    await request.post(`${API}/Termin`, { data: { id: "e2e-82-03-alt", titel: "E2E alte Frist", art: "frist", datum: plus(tag, -10), project_id: projekt.id } });
-    await request.post(`${API}/Termin`, { data: { id: "e2e-82-03-vorbei", titel: "E2E vergangener Termin", art: "termin", datum: plus(tag, -3), project_id: projekt.id } });
-    await request.post(`${API}/Termin`, { data: { id: "e2e-82-03-bald", titel: "E2E baldige Frist", art: "frist", datum: plus(tag, 2), project_id: projekt.id } });
+    await request.post(`${API}/Termin?kennung=uebernehmen`, { data: { id: "e2e-82-03-alt", titel: "E2E alte Frist", art: "frist", datum: plus(tag, -10), project_id: projekt.id } });
+    await request.post(`${API}/Termin?kennung=uebernehmen`, { data: { id: "e2e-82-03-vorbei", titel: "E2E vergangener Termin", art: "termin", datum: plus(tag, -3), project_id: projekt.id } });
+    await request.post(`${API}/Termin?kennung=uebernehmen`, { data: { id: "e2e-82-03-bald", titel: "E2E baldige Frist", art: "frist", datum: plus(tag, 2), project_id: projekt.id } });
 
     await page.goto("/Deadlines");
     const agenda = page.getByTestId("agenda");

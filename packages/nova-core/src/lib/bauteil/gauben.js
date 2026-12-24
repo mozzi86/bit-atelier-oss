@@ -13,6 +13,15 @@
 //   neigung      slope of the dormer roof, degrees; it must be flatter than the main roof (else the two never meet)
 //   fenster      window in the front, b × h with sill above the top-storey floor
 //   fenster.bodentief  (2.3 / W-1118-25) floor-length: sill 0, height = front top − GAUBE_FENSTER_STURZ_M (follows the front height)
+//   fenster.teilung_u_m (Musterhaus 15.12.2026) optional casement post(s): distance from the window start (the end with the smaller u), m —
+//                      one number or a list; wins over fenster.felder
+//   fenster.pfosten_breite_m (Musterhaus 23.12.2026) optional width of these posts, m (default GAUBE_PFOSTEN_BREITE_M). From
+//                      GAUBE_WANDPFOSTEN_AB_M on the post is a piece of dormer front between two separate windows, not a casement bar
+//   fenster.felder     optional number of equal fields (2 = post in the middle) when no teilung_u_m is given; without either: no post
+//   fenster.teilung_auto (Musterhaus 16.12.2026) false switches the automatic post off; by default an inner wall of the top storey that meets
+//                      the window gets a post there (gaubenAutoTeilung) — only when neither teilung_u_m nor felder is given
+//   fenster.teilung_auto_m / teilung_wand_m   DERIVED, never stored: the automatic posts and the points where inner walls meet the
+//                      window (gaubenAutoTeilung writes them into the drawn copy of the list; the studio keeps saving the raw records)
 //   fenster.typeId     optional opening type of the library (buildingModel WINDOW_TYPES id) for the part of the window that lies in the
 //                      knee wall of a FLUSH dormer (gaubenHuellOeffnungen); default "french" (floor-length)
 //
@@ -46,6 +55,7 @@
 import { dachEbenen, ebeneHoeheAn } from "./dachGeometrie.js";
 import { elevationOf } from "./hoehen.js";
 import { schnittRahmen } from "./schnittRahmen.js"; // 115-08: moved / turned-round section
+import { wandGeometrie } from "./referenz.js"; // Musterhaus 16.12.2026: body line of an inner wall for the automatic window post
 
 /** Defaults of a new dormer in m / degrees. [ASSUMED] usual EFH values: 2.30 m wide, 20° shed, 1.00 m behind the wall, front top 2.50 m over the floor, window 1.40 × 1.10 on a 1.15 m sill. */
 export const GAUBE_STANDARD = Object.freeze({ breite_m: 2.3, neigung_grad: 20, ruecksprung_m: 1.0, front_hoehe_m: 2.5, wand_dicke_m: 0.2, fenster: Object.freeze({ b: 1.4, h: 1.1, bruestung_m: 1.15 }) });
@@ -64,6 +74,117 @@ export const GAUBE_NEIGUNG_MIN_GRAD = 5;
 
 const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
 
+/** Narrowest casement field a post may leave, m. [ASSUMED] 0.20 m: below it no sash fits a frame (usual frame + sash ≈ 2 × 0.07 m). */
+export const GAUBE_FELD_MIN_M = 0.2;
+/** Width of a casement post when the record names none, m. */
+export const GAUBE_PFOSTEN_BREITE_M = 0.08;
+/** From this width on a post is drawn as wall (dormer front / facade) between two framed windows, m. [ASSUMED] wider than any casement bar. */
+export const GAUBE_WANDPFOSTEN_AB_M = 0.14;
+
+/**
+ * Musterhaus 23.12.2026: width of the posts of a dormer window from its record, kept below the narrowest field so two posts never touch.
+ * @param {{pfosten_breite_m?: unknown}|null|undefined} fw dormer window record
+ * @param {number[]} teilungen_m posts, m from the window start (fensterTeilungen)
+ * @param {number} b window width as built, m
+ * @returns {number} m
+ */
+export function pfostenBreite(fw, teilungen_m, b) {
+  const roh = Number(fw?.pfosten_breite_m);
+  if (!(roh > 0) || !teilungen_m.length) return GAUBE_PFOSTEN_BREITE_M;
+  const rand = [0, ...teilungen_m, b];
+  // half a post on either side of a field at most: 80 % of the narrowest field stay glass-free at worst, never an overlap
+  const feld = Math.min(...rand.slice(1).map((t, i) => t - rand[i]));
+  return r3(Math.min(roh, feld * 0.8));
+}
+
+/**
+ * Musterhaus 15.12.2026: the casement posts of a dormer window from its record — `teilung_u_m` (one value or a list, m from the window start)
+ * wins; else `felder` ≥ 2 equal fields; else none. A post that leaves a field under GAUBE_FELD_MIN_M is dropped and reported, so an
+ * imported value that does not fit the window is seen instead of silently moved.
+ * Musterhaus 16.12.2026: without either, the automatic posts where inner walls meet the window (teilung_auto_m, gaubenAutoTeilung).
+ * @param {{teilung_u_m?: unknown, felder?: unknown, teilung_auto_m?: unknown}|null|undefined} fw dormer window record
+ * @param {number} b window width as built, m
+ * @returns {{teilungen_m: number[], verworfen: number[], quelle: "eingabe"|"felder"|"auto"|null}} posts sorted, m from the window start;
+ *   values left out; where the posts come from (null = none)
+ */
+export function fensterTeilungen(fw, b) {
+  if (!fw || !(b > 0)) return { teilungen_m: [], verworfen: [], quelle: null };
+  const roh = fw.teilung_u_m;
+  if (roh != null && roh !== "") {
+    const werte = (Array.isArray(roh) ? roh : [roh]).map(Number);
+    /** @type {number[]} */ const gut = [];
+    /** @type {number[]} */ const verworfen = [];
+    for (const t of [...werte].sort((p, q) => p - q)) {
+      const vorher = gut.length ? gut[gut.length - 1] : 0;
+      if (Number.isFinite(t) && t - vorher >= GAUBE_FELD_MIN_M - 1e-9 && b - t >= GAUBE_FELD_MIN_M - 1e-9) gut.push(r3(t));
+      else verworfen.push(Number.isFinite(t) ? r3(t) : NaN);
+    }
+    return { teilungen_m: gut, verworfen, quelle: gut.length ? "eingabe" : null };
+  }
+  const n = Math.round(Number(fw.felder));
+  if (n >= 2 && b / n >= GAUBE_FELD_MIN_M - 1e-9) return { teilungen_m: Array.from({ length: n - 1 }, (_, i) => r3((b * (i + 1)) / n)), verworfen: [], quelle: "felder" };
+  // automatic posts were already checked against the fields when they were derived (gaubenAutoTeilung); the window width may have
+  // changed since, so they are filtered again — silently, they are no input of the person
+  const auto = Array.isArray(fw.teilung_auto_m) ? fw.teilung_auto_m.map(Number).filter((t) => Number.isFinite(t) && t >= GAUBE_FELD_MIN_M - 1e-9 && b - t >= GAUBE_FELD_MIN_M - 1e-9).sort((p, q) => p - q) : [];
+  const gut = auto.filter((t, i) => i === 0 || t - auto[i - 1] >= GAUBE_FELD_MIN_M - 1e-9).map(r3);
+  return { teilungen_m: gut, verworfen: [], quelle: gut.length ? "auto" : null };
+}
+
+/** How far an inner wall may end in front of the window line and still meet it, m. [ASSUMED] 0.60 m: covers the hull wall of a flush
+ * dormer (its inner walls end at the inner face of a 0.30–0.50 m knee wall) without reaching walls that stop well inside the room. */
+export const GAUBE_WAND_REICHWEITE_M = 0.6;
+/** A post nearer than this to the point where a wall meets the window counts as standing at that wall, m. [ASSUMED] half a usual post. */
+export const GAUBE_PFOSTEN_TOLERANZ_M = 0.1;
+
+/**
+ * Musterhaus 16.12.2026 ("Automatik: Wand trifft Fenster"): where the inner walls of the top storey meet the window of each dormer, and — when
+ * the record names neither teilung_u_m nor felder and teilung_auto is not false — a casement post there. Returns a COPY of the list for
+ * drawing (plan, sheet, section, 3D, exposé, IFC) with fenster.teilung_auto_m / teilung_wand_m; the records themselves stay unchanged
+ * (the studio saves the raw list). A wall meets the window when it is not near-parallel to it (more than 30°), it reaches across the
+ * window line or ends at most GAUBE_WAND_REICHWEITE_M before it, and the meeting point leaves both fields at least GAUBE_FELD_MIN_M.
+ * @param {ReadonlyArray<any>|null|undefined} gauben stored dormers
+ * @param {any} model built model
+ * @param {any} dach globalesDach
+ * @param {import("./hoehen.js").Geschosse|undefined} gs
+ * @param {ReadonlyArray<any>|null|undefined} waende customWalls of the project (all storeys)
+ * @returns {any[]} the list (the same array when no dormer changed)
+ */
+export function gaubenAutoTeilung(gauben, model, dach, gs, waende) {
+  if (!Array.isArray(gauben) || !gauben.length || !Array.isArray(waende) || !waende.length || !dach?.ok) return /** @type {any[]} */ (gauben || []);
+  let geaendert = false;
+  const aus = gauben.map((g) => {
+    if (!g || g.fenster === null) return g;
+    const erg = gaubeBerechnen(g, model, dach, gs);
+    if (!erg.ok || !erg.fenster) return g;
+    const [w0, w1] = erg.fenster.punkte3d, b = erg.fenster.b;
+    const ex = (w1.x - w0.x) / (b || 1), ez = (w1.z - w0.z) / (b || 1);
+    const kante = huellKante(model?.footprint, erg.kante);
+    if (!kante) return g;
+    const nx = -kante.aussen.x, nz = -kante.aussen.z; // into the house
+    /** @type {number[]} */
+    const treffer = [];
+    for (const w of waende) {
+      if (!w?.a || !w?.b || (Number(w.level) || 0) !== erg.level) continue;
+      const geo = wandGeometrie(w);
+      if (!(geo.laenge_m > 0.05) || Math.abs(geo.richtung.x * nx + geo.richtung.z * nz) < 0.5) continue; // near-parallel to the window
+      const ende = (/** @type {number} */ s) => ({ x: geo.koerperMitte.x + geo.richtung.x * s, z: geo.koerperMitte.z + geo.richtung.z * s });
+      const [p, q] = [ende(-geo.laenge_m / 2), ende(geo.laenge_m / 2)].map((e) => ({ t: (e.x - w0.x) * ex + (e.z - w0.z) * ez, s: (e.x - w0.x) * nx + (e.z - w0.z) * nz }));
+      const [nah, fern] = p.s <= q.s ? [p, q] : [q, p];
+      if (!(fern.s > 0) || nah.s > GAUBE_WAND_REICHWEITE_M) continue;
+      const t = nah.s >= 0 ? nah.t : nah.t + ((fern.t - nah.t) * (0 - nah.s)) / (fern.s - nah.s);
+      if (t >= GAUBE_FELD_MIN_M - 1e-9 && b - t >= GAUBE_FELD_MIN_M - 1e-9) treffer.push(r3(t));
+    }
+    if (!treffer.length) return g;
+    treffer.sort((a, c) => a - c);
+    const wand = treffer.filter((t, i) => i === 0 || t - treffer[i - 1] >= GAUBE_FELD_MIN_M - 1e-9);
+    const fw = g.fenster || {};
+    const eigen = (fw.teilung_u_m != null && fw.teilung_u_m !== "") || Math.round(Number(fw.felder)) >= 2;
+    geaendert = true;
+    return { ...g, fenster: { ...fw, teilung_wand_m: wand, ...(eigen || fw.teilung_auto === false ? {} : { teilung_auto_m: wand }) } };
+  });
+  return geaendert ? aus : /** @type {any[]} */ (gauben);
+}
+
 /**
  * 2.3: is the dormer flush with the facade (front in the facade plane, setback ≤ GAUBE_BUENDIG_M)?
  * @param {Gaube|null|undefined} g dormer record
@@ -75,7 +196,7 @@ export function gaubeBuendig(g) {
 }
 
 /**
- * @typedef {{b: number, h: number, bruestung_m: number, bodentief?: boolean, typeId?: string}} GaubenFenster
+ * @typedef {{b: number, h: number, bruestung_m: number, bodentief?: boolean, typeId?: string, teilung_u_m?: number|number[], pfosten_breite_m?: number, felder?: number, felder_oben?: number, riegel_m?: number, teilung_auto?: boolean, teilung_auto_m?: number[], teilung_wand_m?: number[]}} GaubenFenster
  * @typedef {{x: number, z: number}} PktXZ
  * @typedef {{x: number, y: number, z: number}} Pkt3
  * @typedef {object} Gaube
@@ -106,7 +227,9 @@ export function gaubeBuendig(g) {
  * @property {number} dach_neigung_grad        108-13d: pitch of the dormer roof as built, degrees
  * @property {Array<{id: "front"|"wange-1"|"wange-2"|"dach"|"dach-2", punkte3d: Pkt3[]}>} flaechen
  * @property {PktXZ[]} [firstLinie]            cross gable only: its ridge in plan, from the front to where it meets the main roof, m
- * @property {{punkte3d: Pkt3[], b: number, h: number, bruestung_m: number, bodentief: boolean, kniestock: {u_m: number, sill_m: number, h_m: number, oben_m: number}|null}|null} fenster
+ * @property {{punkte3d: Pkt3[], b: number, h: number, bruestung_m: number, bodentief: boolean, teilungen_m: number[], pfosten_breite_m: number, teilung_quelle?: "eingabe"|"felder"|"auto"|null, kniestock: {u_m: number, sill_m: number, h_m: number, oben_m: number}|null}|null} fenster
+ *   teilungen_m (Musterhaus 15.12.2026): casement posts, m from the window start (punkte3d[0]), sorted; empty = one field
+ *   pfosten_breite_m (Musterhaus 23.12.2026): width of these posts, m (pfostenBreite)
  *   kniestock (2.3): the part of a flush dormer's window below the wall crown — u_m middle along the edge, sill_m above the wall bottom,
  *   h_m height, oben_m absolute top; null when the window lies wholly in the dormer front (or the dormer is set back)
  * @property {PktXZ[]} grundriss               plan outline (front line to ridge line; cross gable: to the line where its eaves meet the main roof), m
@@ -235,7 +358,15 @@ export function gaubeBerechnen(g, model, dach, gs) {
     const kOben = Math.min(yo, krone);
     const kniestock = buendig && yu < krone - 0.05 && kOben - yu >= 0.05
       ? { u_m: r3(um), sill_m: r3(Math.max(0, yu - wandUk)), h_m: r3(kOben - Math.max(yu, wandUk)), oben_m: r3(kOben) } : null;
-    fenster = { punkte3d: [p3(w0, yu), p3(w1, yu), p3(w1, yo), p3(w0, yo)], b: r3(b), h: r3(h), bruestung_m: r3(sill), bodentief, kniestock };
+    const tg = fensterTeilungen(fw, b);
+    // the import check of the division: a post outside the window (or leaving a field under 0.20 m) is named, not moved
+    for (const v of tg.verworfen) warnungen.push({ code: "teilung_ausserhalb", text: "Fensterteilung liegt außerhalb des Fensters oder lässt ein Feld unter 0,20 m", wert: Number.isFinite(v) ? v : 0 });
+    // Musterhaus 16.12.2026: an inner wall meets the window where no post stands (gaubenAutoTeilung found it; the record's own division wins)
+    const wandPunkte = Array.isArray(fw.teilung_wand_m) ? fw.teilung_wand_m.map(Number).filter((t) => Number.isFinite(t) && t > 0 && t < b) : [];
+    for (const t of wandPunkte) {
+      if (!tg.teilungen_m.some((p) => Math.abs(p - t) <= GAUBE_PFOSTEN_TOLERANZ_M + 1e-9)) warnungen.push({ code: "wand_ohne_pfosten", text: "Eine Innenwand trifft das Gaubenfenster, dort steht kein Pfosten", wert: r3(t) });
+    }
+    fenster = { punkte3d: [p3(w0, yu), p3(w1, yu), p3(w1, yo), p3(w0, yo)], b: r3(b), h: r3(h), bruestung_m: r3(sill), bodentief, teilungen_m: tg.teilungen_m, pfosten_breite_m: pfostenBreite(fw, tg.teilungen_m, b), teilung_quelle: tg.quelle, kniestock };
   }
   // checks a development plan usually asks for: distance to the gable (edge ends) and below the main ridge
   const abstandGiebel = r3(Math.min(u0, kante.len - u1));
@@ -341,7 +472,8 @@ export function gaubeGrenzen(model, dach, g, gs) {
  * @param {any} model built model (footprint, storeys, walls)
  * @param {import("./dachGeometrie.js").DachErgebnis|import("./dachGeometrie.js").DachFehler|null|undefined} dach globalesDach
  * @param {import("./hoehen.js").Geschosse} [gs]
- * @returns {Array<{level: number, edge: number, u: number, kind: "window", typeId: string, width: number, height: number, sill: number, abgeleitet: "gaube", gaube_idx: number|undefined, guid?: string}>}
+ * @returns {Array<{level: number, edge: number, u: number, kind: "window", typeId: string, width: number, height: number, sill: number, abgeleitet: "gaube", gaube_idx: number|undefined, pfosten_m?: number[], pfosten_breite_m?: number, guid?: string}>}
+ *   pfosten_m (Musterhaus 15.12.2026): the casement posts of the dormer window, m from the opening start — only when it has any
  *   sizes in m (sill above the wall bottom); empty without flush dormers with a window below the wall crown
  */
 export function gaubenHuellOeffnungen(gauben, model, dach, gs) {
@@ -353,9 +485,48 @@ export function gaubenHuellOeffnungen(gauben, model, dach, gs) {
     if (!erg.ok || !erg.fenster?.kniestock) continue;
     const k = erg.fenster.kniestock;
     const typeId = typeof g.fenster?.typeId === "string" && g.fenster.typeId ? g.fenster.typeId : "french";
-    aus.push({ level: erg.level, edge: erg.kante, u: k.u_m, kind: "window", typeId, width: erg.fenster.b, height: k.h_m, sill: k.sill_m, abgeleitet: "gaube", gaube_idx: g._idx });
+    aus.push({ level: erg.level, edge: erg.kante, u: k.u_m, kind: "window", typeId, width: erg.fenster.b, height: k.h_m, sill: k.sill_m, abgeleitet: "gaube", gaube_idx: g._idx, ...(erg.fenster.teilungen_m.length ? { pfosten_m: erg.fenster.teilungen_m, ...(erg.fenster.pfosten_breite_m !== GAUBE_PFOSTEN_BREITE_M ? { pfosten_breite_m: erg.fenster.pfosten_breite_m } : {}) } : {}) });
   }
   return aus;
+}
+
+/**
+ * Musterhaus 23.12.2026: the separate windows between WALL posts (pfosten_breite_m from GAUBE_WANDPFOSTEN_AB_M on), one source for the studio
+ * model and the picture. `felder_oben` of the record counts the casements over the whole dormer window, so each window gets its share.
+ * @param {{b: number, teilungen_m?: number[], pfosten_breite_m?: number}|null|undefined} fenster gaubeBerechnen(...).fenster
+ * @param {{felder_oben?: unknown}|null|undefined} [fw] dormer window record
+ * @returns {Array<{u0_m: number, u1_m: number, fluegel_m: number[]}>} m from the window start; fluegel_m = casement posts above the
+ *   transom; empty when no post is a wall post
+ */
+export function gaubenEinzelfenster(fenster, fw) {
+  const t = fenster?.teilungen_m || [], br = Number(fenster?.pfosten_breite_m) || 0;
+  if (!fenster || !t.length || br < GAUBE_WANDPFOSTEN_AB_M) return [];
+  const k = [0, ...t.flatMap((p) => [p - br / 2, p + br / 2]), fenster.b];
+  const n = Math.max(1, Math.floor((Number(fw?.felder_oben) || 0) / (t.length + 1)));
+  return Array.from({ length: t.length + 1 }, (_, i) => {
+    const u0 = r3(k[2 * i]), u1 = r3(k[2 * i + 1]);
+    return { u0_m: u0, u1_m: u1, fluegel_m: Array.from({ length: n - 1 }, (_x, j) => r3(u0 + ((u1 - u0) * (j + 1)) / n)) };
+  });
+}
+
+/**
+ * Musterhaus 15.12.2026: the casement posts of a dormer window as short plan marks across its window line (screen plan and sheet).
+ * @param {{punkte3d: Pkt3[], b: number, teilungen_m?: number[], pfosten_breite_m?: number}|null|undefined} fenster gaubeBerechnen(...).fenster
+ * @param {number} halb half length of a mark across the line, m
+ * @returns {Array<[PktXZ, PktXZ]>}
+ */
+export function gaubenPfosten(fenster, halb) {
+  if (!fenster || !Array.isArray(fenster.teilungen_m) || !fenster.teilungen_m.length) return [];
+  const [p0, p1] = fenster.punkte3d;
+  const l = Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1;
+  const ux = (p1.x - p0.x) / l, uz = (p1.z - p0.z) / l;
+  // a wall post (Musterhaus 23.12.2026) shows both its edges, a casement bar one mark
+  const br = Number(fenster.pfosten_breite_m) || 0;
+  const marken = br >= GAUBE_WANDPFOSTEN_AB_M ? fenster.teilungen_m.flatMap((t) => [t - br / 2, t + br / 2]) : fenster.teilungen_m;
+  return marken.map((t) => {
+    const mx = p0.x + ux * t, mz = p0.z + uz * t;
+    return /** @type {[PktXZ, PktXZ]} */ ([{ x: r3(mx - uz * halb), z: r3(mz + ux * halb) }, { x: r3(mx + uz * halb), z: r3(mz - ux * halb) }]);
+  });
 }
 
 /**

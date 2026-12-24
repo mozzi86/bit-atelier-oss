@@ -20,8 +20,8 @@ import { Camera } from "lucide-react";
 import { bitApi } from "@core/api/bitApi";
 import { useI18n } from "@core/lib/i18n";
 import { useProject } from "@core/lib/ProjectContext";
-import { dokumentAblegen } from "@core/lib/ablage";
-import { inhaltAblegen, inhaltLaden, blobIdNeu } from "@core/lib/speicherOrt";
+import { fotoAblegen } from "@designer/lib/fotoAblage";
+import { inhaltLaden } from "@core/lib/speicherOrt";
 import { inhaltPruefen } from "@core/lib/pfadRichtlinie.js";
 import { erfassungAnzeige } from "@core/lib/bimClassification";
 import { BEFUND_METHODEN, BEFUND_KATEGORIEN, befundAnlegen, befundEinfuegen, darfAnheben } from "@core/lib/bestandsBefund";
@@ -29,22 +29,6 @@ import { elementErfassungSetzen } from "@core/lib/snapshotElemente";
 import { useFachlayer } from "@designer/lib/useFachlayer";
 
 const inCls = "h-8 w-full rounded border border-slate-200 bg-white px-2 text-xs";
-/** Longest side of the stored photo in px [ASSUMED: enough to read a crack, ~150 kB as JPEG 0.8]. */
-const FOTO_MAX_PX = 1280;
-
-/** Downscale an image file to a JPEG data URL (browser canvas). */
-async function fotoVerkleinern(datei) {
-  const url = URL.createObjectURL(datei);
-  try {
-    const img = await new Promise((ok, fehler) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fehler(new Error("Bild nicht lesbar")); i.src = url; });
-    const f = Math.min(1, FOTO_MAX_PX / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.naturalWidth * f); c.height = Math.round(img.naturalHeight * f);
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.8);
-  } finally { URL.revokeObjectURL(url); }
-}
-
 /**
  * @param {{snapshot: any, elemente: object[], onAngehoben?: () => void}} props
  */
@@ -64,14 +48,9 @@ export default function BestandsBefundKarte({ snapshot, elemente = [], onAngehob
     try {
       let fotoId = null;
       if (foto) {
-        const data = await fotoVerkleinern(foto);
         const el = nachGuid.get(form.guid);
-        // Storage rule (speicherOrt.js): the downscaled JPEG stays in the record when small, else object store.
-        const ablage = await inhaltAblegen(data, { blobId: blobIdNeu("foto"), art: "foto" });
-        const r = await dokumentAblegen({ projectId: project.id, name: foto.name || "befund.jpg", typ: "Bestandsfoto",
-          notiz: `Bestandsbefund ${el?.name || el?.ifc_klasse || ""} ${form.guid}`.trim(), extra: { data_url: ablage.inline, data_blob: ablage.blob, mime: "image/jpeg" } });
-        if (!r.ok) throw new Error(`${t("Foto nicht abgelegt")}: ${r.grund}`);
-        fotoId = r.dokument?.id || null;
+        fotoId = await fotoAblegen({ projektId: project.id, datei: foto, typ: "Bestandsfoto", notiz: `Bestandsbefund ${el?.name || el?.ifc_klasse || ""} ${form.guid}`.trim() })
+          .catch((e) => { throw new Error(`${t("Foto nicht abgelegt")}: ${e.message}`); });
       }
       const b = befundAnlegen({ ...form, fotoDokumentId: fotoId });
       setLayer(befundEinfuegen(layer, b));

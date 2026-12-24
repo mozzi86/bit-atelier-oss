@@ -162,7 +162,8 @@ function WeiterImProjekt({ t, offeneTickets, offeneNachtraege }) {
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h3 className="font-semibold text-slate-800 mb-3">{t("Weiter im Projekt")}</h3>
-        <ul className="grid gap-3 sm:grid-cols-3">
+        {/* Three tiles side by side only from xl on: beside the open sidebar "Ausschreiben" is wider than a third. */}
+        <ul className="grid gap-3 xl:grid-cols-3">
           {WEITER.map((w) => {
             const Icon = w.icon;
             return (

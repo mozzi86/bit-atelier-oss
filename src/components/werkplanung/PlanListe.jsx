@@ -29,6 +29,7 @@ import { useAuth } from "@core/lib/AuthContext";
 import { fileToDataUrl } from "@core/lib/pdf";
 import { dokumentAblegen } from "@core/lib/ablage";
 import { Plus } from "lucide-react";
+import { STAND_DARSTELLUNG } from "@/lib/werkplanung/planStandDarstellung";
 import { planStandVergleich, modellstandText } from "@core/lib/zeigen/planStand.js";
 import { aktuellenModellStandLaden, modellstandAusPdf } from "@core/lib/zeigen/planStandLaden.js";
 import {
@@ -39,14 +40,7 @@ import {
 const LEER = { projekt_kurz: "", lph: "5", gewerk: "AR", nr: "", titel: "", massstab: "1:50", format: "A1" };
 const fehlerText = (e) => (e instanceof Error ? e.message : String(e));
 
-/** 106-11: look of the comparison states - word, sign and border form carry the meaning, the token class adds colour. */
-const STAND_DARSTELLUNG = /** @type {Record<string, {wort: string, zeichen: string, klasse: string}>} */ ({
-  aktuell: { wort: "aktuell", zeichen: "✓", klasse: "border-solid border-erfolg text-erfolg" },
-  veraltet: { wort: "veraltet", zeichen: "!", klasse: "border-dashed border-warnung text-warnung" },
-  unbekannt: { wort: "unbekannt", zeichen: "?", klasse: "border-dotted border-muted-foreground text-muted-foreground" },
-  ohne: { wort: "kein Modellstand", zeichen: "–", klasse: "border-dotted border-border text-muted-foreground" },
-  laedt: { wort: "wird geprüft …", zeichen: "…", klasse: "border-dotted border-border text-muted-foreground" },
-});
+/** 106-11: look of the note on unreleased AI changes - word, sign and border form carry the meaning, the token class adds colour. */
 const VERMERK_DARSTELLUNG = /** @type {Record<string, {wort: string, zeichen: string, klasse: string}>} */ ({
   offen: { wort: "enthält ungeprüfte KI-Änderungen", zeichen: "?", klasse: "border-dashed border-warnung text-warnung bg-warnung-flaeche" },
   ueberholt: { wort: "Vermerk überholt", zeichen: "↻", klasse: "border-dotted border-hinweis text-hinweis" },

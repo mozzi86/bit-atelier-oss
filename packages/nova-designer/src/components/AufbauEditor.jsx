@@ -17,7 +17,9 @@
 // Out: inspector rows (plain function like steckbriefFelder — inputs keep their focus while typing); newProjektAufbauId().
 import React from "react";
 import { MATERIAL_KATALOG, materialById } from "@core/lib/bauteil/materialien.js";
-import { aufbauById } from "@core/lib/bauteil/aufbauten.js";
+import { aufbauById, newProjektAufbauId } from "@core/lib/bauteil/aufbauten.js";
+
+export { newProjektAufbauId }; // lives next to the layer it numbers (22.12.2026: the sketch takeover needs it too)
 
 /** [ASSUMED] thickness in mm of a layer added in the editor (a typical masonry/insulation layer); the user edits it right away. Way to a proven value: the material's catalogue thickness once the catalogue carries one. */
 const NEUE_SCHICHT_MM = 100;
@@ -29,17 +31,6 @@ export const AUFBAUTEN_LEER = Object.freeze({ aufbauten: Object.freeze({}) });
 
 const KNOPF = "rounded border border-border bg-card px-1.5 py-0.5 text-[11px] hover:bg-muted";
 const FELD = "rounded border border-border bg-card px-1 py-0.5";
-
-/**
- * Next free id for a new project build-up: "p-1", "p-2" … (never a fixed id like "cavity").
- * @param {{aufbauten?: Record<string, any>}|null|undefined} layer current layer value
- * @returns {string}
- */
-export function newProjektAufbauId(layer) {
-  const ids = Object.keys(layer?.aufbauten || {});
-  const max = Math.max(0, ...ids.map((id) => Number(/^p-(\d+)$/.exec(id)?.[1]) || 0));
-  return `p-${max + 1}`;
-}
 
 /**
  * Rows to copy the wall's build-up into the project and to edit a project build-up.

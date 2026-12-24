@@ -65,6 +65,10 @@ export const TAFEL_ZEICHEN = Object.freeze({ ok: "✓", fehler: "✕", frage: "?
  *   "arrived from another device" note, and whether the stream is down. The decision itself is made at the screen (two
  *   versions side by side do not fit the panel); the panel says that a decision waits and that the field is not saved.
  * @property {"1:1"|"tisch"} [modus]     Current scale mode.
+ * @property {{text: string, ausgerichtet: boolean, laeuft: boolean, auslassen?: boolean, fertig?: boolean}|null} [passpunkte]  AR on site (Plan 2030 D1): what
+ *   to do next; null = VR. auslassen = the surveyed mark asked for can be skipped, fertig = two points are shown, that is enough.
+ * @property {boolean} [befund]          "Befund per Blick" is available.
+ * @property {boolean} [hand]            A tracked hand is in use: no grip and no face buttons, so speaking gets its own button (127-02).
  */
 
 /**
@@ -119,14 +123,15 @@ export function tafelInhalt(stand, t = (s) => s) {
     : { text: `${t("Strahl zeigt auf")}: —`, art: "leise", rang: 4 });
   zeilen.push(stand.auswahl
     ? { text: `${t("Ausgewählt")}: ${stand.auswahl}`, art: "text", rahmen: "durchgezogen", rang: 5, maxTeile: 2 }
-    : { text: t("Nichts ausgewählt — auf ein Bauteil zeigen und den Abzug drücken"), art: "leise", rang: 1 });
+    : { text: stand.hand ? t("Nichts ausgewählt — auf ein Bauteil zeigen und Daumen und Zeigefinger zusammenführen")
+      : t("Nichts ausgewählt — auf ein Bauteil zeigen und den Abzug drücken"), art: "leise", rang: 1 });
 
   const s = stand.sprechen ?? null;
   if (!s) zeilen.push({ text: t("Sprechen nicht verfügbar — der Sprech-Knopf fehlt in dieser Ansicht"), art: "leise", rang: 1 });
   // an open microphone is always said: ranked above all older information
-  else if (s.zustand === "aufnahme") zeilen.push({ text: `${TAFEL_ZEICHEN.aufnahme} ${t("Aufnahme")} — ${t("Griff loslassen zum Senden")}`, art: "aufnahme", rang: 9 });
+  else if (s.zustand === "aufnahme") zeilen.push({ text: `${TAFEL_ZEICHEN.aufnahme} ${t("Aufnahme")} — ${stand.hand ? t("Zum Senden erneut antippen") : t("Griff loslassen zum Senden")}`, art: "aufnahme", rang: 9 });
   else if (s.zustand === "erkennt") zeilen.push({ text: `… ${t("Erkennt …")}`, art: "leise", rang: 2 });
-  else if (s.zustand !== "aus") zeilen.push({ text: t("Griff halten und sprechen"), art: "leise", rang: 1 });
+  else if (s.zustand !== "aus") zeilen.push({ text: stand.hand ? t("Zum Sprechen „Sprechen“ antippen") : t("Griff halten und sprechen"), art: "leise", rang: 1 });
   if (s?.gehoert) zeilen.push({ text: `${t("Gehört")}: „${s.gehoert}“`, art: "text", rang: 2, maxTeile: 2 });
   if (s?.halt) {
     // "Abbrechen" is not tied to this line: cancelling never changes the model, so it stays usable in every case
@@ -160,8 +165,8 @@ export function tafelInhalt(stand, t = (s) => s) {
     if (herkunft) zeilen.push({ text: `${t("Herkunft")}: ${herkunft}`, art: "leise", rang: 3 });
     const darf = stand.darfAendern !== false;
     if (!darf) zeilen.push({ text: `${TAFEL_ZEICHEN.info} ${t("Nur ansehen und vorschlagen — Ihre Rolle darf das Modell nicht ändern")}`, art: "info", rahmen: "gepunktet", rang: 4 });
-    knoepfe.push({ id: "uebernehmen", label: `${t("Übernehmen")} (A)`, aktiv: darf && stufe !== "fehler" && !v.gesperrt, primaer: true });
-    knoepfe.push({ id: "verwerfen", label: `${t("Verwerfen")} (B)`, aktiv: true });
+    knoepfe.push({ id: "uebernehmen", label: stand.hand ? t("Übernehmen") : `${t("Übernehmen")} (A)`, aktiv: darf && stufe !== "fehler" && !v.gesperrt, primaer: true });
+    knoepfe.push({ id: "verwerfen", label: stand.hand ? t("Verwerfen") : `${t("Verwerfen")} (B)`, aktiv: true });
   }
   // 106-09 review: a conflict blocks saving of its part - the person in the headset must know (solid border + "✕", rang high)
   const ab = stand.abgleich ?? null;
@@ -175,8 +180,16 @@ export function tafelInhalt(stand, t = (s) => s) {
   if (stand.meldung?.text) {
     zeilen.push({ text: `${stand.meldung.ok ? TAFEL_ZEICHEN.ok : TAFEL_ZEICHEN.fehler} ${stand.meldung.text}`, art: stand.meldung.ok ? "ok" : "fehler", rahmen: stand.meldung.ok ? null : "durchgezogen", rang: 3, maxTeile: 2 });
   }
+  if (stand.passpunkte) {
+    zeilen.push({ text: `${stand.passpunkte.ausgerichtet ? TAFEL_ZEICHEN.ok : TAFEL_ZEICHEN.info} ${stand.passpunkte.text}`, art: stand.passpunkte.ausgerichtet ? "ok" : "info", rahmen: stand.passpunkte.laeuft ? "gepunktet" : null, rang: 12, maxTeile: 3 });
+    if (stand.passpunkte.fertig) knoepfe.push({ id: "passpunkte-fertig", label: t("Fertig"), aktiv: true });
+    if (stand.passpunkte.auslassen) knoepfe.push({ id: "passpunkt-auslassen", label: t("Überspringen"), aktiv: true });
+    knoepfe.push({ id: "passpunkte", label: stand.passpunkte.laeuft ? t("Abbrechen") : t("Ausrichten"), aktiv: true });
+  }
+  if (stand.hand && s && s.zustand !== "aus") knoepfe.push({ id: "sprechen", label: s.zustand === "aufnahme" ? t("Senden") : t("Sprechen"), aktiv: s.zustand !== "erkennt" });
+  if (stand.befund) knoepfe.push({ id: "befund", label: t("Befund (Blick)"), aktiv: true });
   knoepfe.push({ id: "massstab", label: stand.modus === "tisch" ? t("Maßstab 1:1") : t("Tischmodell"), aktiv: true });
-  knoepfe.push({ id: "beenden", label: t("VR beenden"), aktiv: true });
+  knoepfe.push({ id: "beenden", label: stand.passpunkte ? t("AR beenden") : t("VR beenden"), aktiv: true });
   return { zeilen, knoepfe };
 }
 
@@ -270,10 +283,11 @@ const STRICH = { durchgezogen: [], gestrichelt: [14, 8], gepunktet: [3, 6] };
  *   fillRect: Function, strokeRect: Function, fillText: Function, setLineDash: Function}} ctx
  * @param {TafelLayout} layout
  * @param {string|null} [markiert]  Id of the button under a ray (drawn with a thicker outline).
+ * @param {Readonly<Record<keyof typeof TAFEL_FARBEN, string>>} [farben]  Panel colours (dark ones on see-through glasses, xrDurchsicht.js).
  * @returns {void}
  */
-export function tafelZeichnen(ctx, layout, markiert = null) {
-  const F = TAFEL_FARBEN;
+export function tafelZeichnen(ctx, layout, markiert = null, farben = TAFEL_FARBEN) {
+  const F = farben;
   ctx.setLineDash([]);
   ctx.fillStyle = F.flaeche;
   ctx.fillRect(0, 0, layout.breite, layout.hoehe);

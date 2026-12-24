@@ -2,7 +2,7 @@
 // two walls with a project build-up (insulation 100 mm, priority 320 as proposal; concrete 200 mm, core 850) form the corner of 107-14
 // (A x 0 … 4, B from z = −0.15 on A's outer face); A has a window 1.0 × 1.2 m (sill 0.9 m).
 // (1) Switch off (default, field missing): plan as before (two layer strips per wall, no "intersected" mark), the 3D body of wall A
-//     ends at x = 4.0, B starts at z = −0.15; NO module of the intersection, of the CSG core or of the libraries is requested.
+//     ends at x = 4.0, B starts at z = −0.15; ordinary wall joins use the plane helpers from wandEbenen.js. Solid derivation, CSG and its libraries stay unloaded.
 // (2) Switch on: the module and the library chunk are loaded (counter test to the E2E of 107-14); plan and 3D come from the solid
 //     (data-verschneidung "solid"); A's core runs through to B's outer face (3D up to x = 4.15), B abuts with its core (3D from
 //     z = 0.05); at the cut height 1.1 m the plan shows the gap of the window (two rings per layer of A); data sheet: volume of A from
@@ -79,7 +79,7 @@ test("107-09 Verschneidung: Standard aus = alter Plan ohne Nachladen; ein = Kern
     await expect(wandA).toBeVisible({ timeout: 20000 });
     await expect(wandA).not.toHaveAttribute("data-verschneidung", /.+/);
     await expect(wandA.locator("path:not([data-schraffur-material])")).toHaveCount(2);
-    expect(anfragen.filter((u) => MODUL_ANFRAGE.test(u)), "ohne Schalter weder Verschneidung noch CSG geladen").toEqual([]);
+    expect(anfragen.filter((u) => MODUL_ANFRAGE.test(u)), "ohne Schalter weder Verschneidung noch Solid-Ableitung oder CSG geladen").toEqual([]);
 
     // ---- (2) switch on: module and library chunk loaded, plan and 3D from the solid ----
     await schalter.check();

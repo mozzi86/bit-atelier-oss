@@ -669,7 +669,8 @@ function anlegenLesen(text, norm, roh, kontext, aendert) {
  * @param {SprachKontext} [kontext]  What the viewer knows right now: `auswahl` (the 106-02 selection record), `ansicht` (screen right and
  *   "into the screen" as unit vectors in the plan), `zeigepunkt` ({x, z} in m, the spot last pointed at on the element - for "teile hier").
  * @returns {({art: "befehl", befehl: string, params: Record<string, any>, verstanden: string}
- *   | {art: "zurueck"} | {art: "abgelehnt", grund: string}) | null}  null when the grammar does not know the sentence.
+ *   | {art: "zurueck"} | {art: "abgelehnt", grund: string, befehl?: string}) | null}  null when the grammar does not know the sentence; a refused
+ *   answer names its command (`befehl`).
  */
 export function sprachbefehl(text, kontext = {}) {
   const z = zerlege(text);
@@ -693,7 +694,7 @@ export function sprachbefehl(text, kontext = {}) {
 
   // --- answers: only the WHOLE sentence counts (a "ja" inside a longer sentence never confirms) ---
   if (JA.has(satz) || JA_GESPROCHEN.has(satz)) {
-    if (kontext.gesprochen && !JA_GESPROCHEN.has(satz)) return ablehnen(`Zum Übernehmen deutlich „ja“ oder „übernehmen“ sagen — „${roh.join(" ")}“ gilt nur getippt`);
+    if (kontext.gesprochen && !JA_GESPROCHEN.has(satz)) return { ...ablehnen(`Zum Übernehmen deutlich „ja“ oder „übernehmen“ sagen — „${roh.join(" ")}“ gilt nur getippt`), befehl: "bestaetigen" };
     return { art: "befehl", befehl: "bestaetigen", params: {}, verstanden: "Vorschlag übernehmen" };
   }
   if (NEIN.has(satz)) return { art: "befehl", befehl: "verwerfen", params: {}, verstanden: "Vorschlag verwerfen" };

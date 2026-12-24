@@ -49,6 +49,7 @@ export const CLIMATE_ZONE_LABELS = {
   polar: "Polar",
   mediterranean: "Mediterran",
   arid: "Trocken (arid)",
+  zone_7: "Klimazone 7", // value of the AVA demo project (server/demo-data.js), not offered in the form
 };
 
 /** Energiestandard (Project.energy_target) → deutsches Label. */
@@ -65,6 +66,10 @@ export const ENERGY_TARGET_LABELS = {
   eh_70_ee: "Effizienzhaus 70 EE",
   eh_55_sanierung: "Effizienzhaus 55 (Sanierung)",
   einzelmassnahmen: "Einzelmaßnahmen (BEG EM)",
+  // Stored by the sample projects only ("KfW-40 Plus" in seed-data.js, "geg" in server/demo-data.js). Not offered in
+  // the project form (ENERGY_TARGETS_JE_BAUART), but named here so the filter under Projekte finds these projects.
+  kfw_40_plus: "KfW 40 Plus",
+  geg: "GEG-Standard",
 };
 
 /**

@@ -17,6 +17,7 @@ import { useProject } from "@core/lib/ProjectContext";
 import { oeffnungsTyp } from "@core/lib/bauteil/oeffnungen.js";
 import { autoEnvOpenings, fensterJeRaum, raeumeOhneRegelfenster } from "@designer/lib/autoOpenings";
 import { usePlanModel } from "@designer/lib/usePlanModel";
+import { projektWandaufbau } from "@designer/lib/variantenBewertung";
 import { useFachlayer } from "@designer/lib/useFachlayer";
 import { useSvgDrag } from "@core/lib/useSvgDrag";
 import {
@@ -110,6 +111,7 @@ import { WERKSTATT_DEFAULT, einheitenAnreichern, mixEintragHinzufuegen, zerlegun
 // 89-02: workshop result as classified BIM components (walls/doors/rooms, stable GUIDs).
 import { werkstattBauteile } from "@core/lib/werkstattBauteile";
 // 86-01: while mounted, the workshop regenerates the zones itself — the footprint follower stays quiet.
+import { nordwinkelEingabe, nordwinkelFuer } from "@designer/lib/nordwinkel";
 import { useWerkstattAngemeldet } from "@designer/lib/useWerkstattRehydrate";
 
 // [ASSUMED] Automatic garage length when the user gives none and the cellar is
@@ -148,12 +150,15 @@ const RAUM_ARTEN = [
  *   (BuildingComplex.kennzahlen_hand.wohneinheiten, null = not declared) — compared with the units of the tessellation,
  *   see lib/werkstattProjektAbgleich.js
  * @param {string|null} [props.typologieProjekt] PROPOSAL: project typology (lib/projektTypologie.js)
+ * @param {number|null} [props.nordwinkelProjekt] north angle of the project (complexData.nordwinkel), degrees — applies while the
+ *   workshop has none of its own
  * @param {string|null} [props.typologieQuelle] where the dwellings come from (projektTypologie().quelle)
  */
-export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblierungChange, speicherbar, standort = null, wohneinheitenProjekt = null, typologieProjekt = null, typologieQuelle = null } = {}) {
+export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblierungChange, speicherbar, standort = null, wohneinheitenProjekt = null, typologieProjekt = null, typologieQuelle = null, nordwinkelProjekt = null } = {}) {
   const { t } = useI18n();
   const { project } = useProject();
   const plan = usePlanModel(project?.id);
+  const wandaufbau = projektWandaufbau(plan);
   /** 108-02 (D-EFH-01): knee wall of the building model in m (pitched roof + `kniestock_m` on the top storey row), else null. */
   const modellKniestock = plan.model?.kniestock_m ?? null;
   const store = useBuildingProgram();
@@ -201,7 +206,7 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
     grenzenPositionen: layer?.grenzenPositionen && typeof layer.grenzenPositionen === "object" ? layer.grenzenPositionen : {},
     // Migrations-Guard 75-07: ältere Layer ohne regeln/nordwinkel.
     regeln: layer?.regeln && typeof layer.regeln === "object" ? layer.regeln : {},
-    nordwinkel: Number.isFinite(Number(layer?.nordwinkel)) ? Number(layer.nordwinkel) : 0,
+    nordwinkel: nordwinkelEingabe(layer?.nordwinkel),
     // Migrations-Guard 75-14: door-swing overrides, plain object.
     tuerAufschlaege: layer?.tuerAufschlaege && typeof layer.tuerAufschlaege === "object" ? layer.tuerAufschlaege : {},
     // Migrations-Guard 84-10: level switch per unit, plain object.
@@ -220,6 +225,8 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
     gewaehlterVorschlag: layer?.gewaehlterVorschlag && typeof layer.gewaehlterVorschlag === "object" ? layer.gewaehlterVorschlag : null,
   }), [layer, angereicherteEinheiten]);
   const setCfg = (patch) => setLayer({ ...cfg, ...patch });
+  // the angle in effect: the workshop's own, else the project's — cfg keeps null, so saving never turns "not entered" into 0
+  const nordWirksam = nordwinkelFuer({ projekt: nordwinkelProjekt, layer: cfg.nordwinkel }).winkel;
   const [ansicht, setAnsicht] = useState("geschosse"); // Sub-Tab: Geschosse | Kellerabteile | Tiefgarage | Vorschläge (86-05b)
   // 86-05b: is the stored proposal still the one computed for this footprint and algorithm?
   const vorschlagStand = useMemo(() => vorschlagVeraltet(cfg.gewaehlterVorschlag, store.footprintM), [cfg.gewaehlterVorschlag, store.footprintM]);
@@ -241,7 +248,7 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
       grenzenPositionen: cfg.grenzenPositionen,
       // 75-07: Architekturregeln + Nordwinkel (optional; ohne Regeln byte-gleich zu 61).
       regeln: cfg.regeln,
-      nordwinkel: cfg.nordwinkel,
+      nordwinkel: nordWirksam,
       // 75-14: door swings toggled in the focus (only read with regeln.wohnungsgrundriss).
       tuerAufschlaege: cfg.tuerAufschlaege,
       // 84-10: R units — switch per unit (beats the mix level) read by the generator.
@@ -260,7 +267,7 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
       // 86-05b: bar minimum of the applied proposal (default 120 → byte-identical to before).
       riegelMinFlaeche_m2: cfg.riegelMinFlaeche_m2,
     }),
-    [store.footprintM, store.storeys, store.storeyHeight, store.geschosse, cfg.typ, cfg.einheiten, cfg.gesperrteGrenzen, cfg.anordnung, cfg.grenzenPositionen, cfg.regeln, cfg.nordwinkel, cfg.tuerAufschlaege, cfg.stufeJeWe, cfg.raumGrenzen, cfg.raumHand, cfg.zerlegung, cfg.geschosseJeRiegel, store.achseM, cfg.riegelMinFlaeche_m2]
+    [store.footprintM, store.storeys, store.storeyHeight, store.geschosse, cfg.typ, cfg.einheiten, cfg.gesperrteGrenzen, cfg.anordnung, cfg.grenzenPositionen, cfg.regeln, nordWirksam, cfg.tuerAufschlaege, cfg.stufeJeWe, cfg.raumGrenzen, cfg.raumHand, cfg.zerlegung, cfg.geschosseJeRiegel, store.achseM, cfg.riegelMinFlaeche_m2]
   );
   // 89-02: workshop components (live from the result, not only after "apply") of the shown storey.
   const bauteileAlle = useMemo(() => werkstattBauteile(ergebnis.zonen, { storeyHeight: store.storeyHeight, geschosse: store.geschosse }), [ergebnis.zonen, store.storeyHeight, store.geschosse]); // 107-02: wall height per storey with a storey table
@@ -1162,8 +1169,9 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
                   <label className="flex items-center gap-2 text-xs">
                     {t("Nordwinkel")} (°)
                     {/* natives input statt <Input>: jede shadcn-Instanz zählt in der tsc-Altlast (CLAUDE.md Typecheck-Hinweis) */}
-                    <input type="number" step="1" className="h-7 w-20 rounded-md border border-slate-200 px-2 text-xs" value={cfg.nordwinkel}
-                      onChange={(e) => setCfg({ nordwinkel: Number(e.target.value) || 0 })} data-testid="wt-nordwinkel" />
+                    <input type="number" step="1" className="h-7 w-20 rounded-md border border-slate-200 px-2 text-xs" value={cfg.nordwinkel ?? ""}
+                      placeholder={String(nordWirksam)} title={t("Leer = Nordwinkel des Projekts")}
+                      onChange={(e) => setCfg({ nordwinkel: nordwinkelEingabe(e.target.value) })} data-testid="wt-nordwinkel" />
                   </label>
                 )}
               </div>
@@ -1535,9 +1543,12 @@ export default function WohnungsWerkstatt({ moeblierung, moebelEigene, onMoeblie
               <VorschlaegePanel
                 footprintM={store.footprintM}
                 cfg={cfg}
+                nordwinkel={nordWirksam}
                 storeys={store.storeys}
                 storeyHeight={store.storeyHeight}
                 aktiv={ansicht === "vorschlaege"}
+                aufbauId={wandaufbau.aufbauId}
+                aufbauStand={wandaufbau.stand}
                 onUebernehmen={(neu) => setLayer(neu)}
                 /* 75-10: evaluation weights (werkstatt_layer.bewertungsGewichte, ONE write path). */
                 onGewichteChange={(g) => setCfg({ bewertungsGewichte: g })}

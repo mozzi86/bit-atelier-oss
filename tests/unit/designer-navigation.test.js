@@ -37,8 +37,8 @@ test("Registry und Seite kennen exakt dieselben Reiter", () => {
   const ausDatei = tabsAusDerSeite();
   const ausRegistry = DESIGNER_REITER.map((r) => r.key);
 
-  assert.equal(ausDatei.length, 31, "ComplexDesigner.jsx soll 31 TabsContent haben (30 + bauaufnahme, 73-09)");
-  assert.equal(ausRegistry.length, 31, "Registry soll 31 Reiter haben");
+  assert.equal(ausDatei.length, 33, "ComplexDesigner.jsx soll 33 TabsContent haben (30 + bauaufnahme 73-09 + excavation 07.12.2026 + bauteilzeichnungen 15.12.2026)");
+  assert.equal(ausRegistry.length, 33, "Registry soll 33 Reiter haben");
 
   const fehltInRegistry = ausDatei.filter((k) => !ausRegistry.includes(k));
   const verwaistInRegistry = ausRegistry.filter((k) => !ausDatei.includes(k));

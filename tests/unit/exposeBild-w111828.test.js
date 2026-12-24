@@ -31,6 +31,10 @@ describe("W-1118-28 exposeMaterialFuer", () => {
     assert.equal(exposeMaterialFuer({ kind: "window", layer: "openings" }, { transparent: false, opacity: 1 }), "rahmen");
     assert.equal(exposeMaterialFuer({ kind: "door", layer: "openings", scope: "auto" }, null), "rahmen");
     assert.equal(exposeMaterialFuer({ kind: "door", layer: "openings" }, null), "tuerInnen", "a door in a drawn inner wall is white");
+    // review 06.12.2026, finding 5: the pane of a glazed inner door stays glass (clear or satin), its frame stays the door frame
+    assert.equal(exposeMaterialFuer({ kind: "door", layer: "openings" }, { transparent: true, opacity: 0.35 }), "glas");
+    assert.equal(exposeMaterialFuer({ kind: "door", layer: "openings", glasArt: "satiniert" }, { transparent: true }), "satiniert");
+    assert.equal(exposeMaterialFuer({ kind: "door", layer: "openings" }, { transparent: false, opacity: 1 }), "tuerInnen");
   });
   it("canopy: clear glass plate, steel brackets", () => {
     assert.equal(exposeMaterialFuer({ kind: "vordach", teil: "platte", layer: "shell" }), "klarglas");
@@ -38,9 +42,13 @@ describe("W-1118-28 exposeMaterialFuer", () => {
   });
   it("inner walls, slabs, stairs, surroundings; unknown meshes keep their material", () => {
     assert.equal(exposeMaterialFuer({ kind: "wall" }), "innenwand");
-    assert.equal(exposeMaterialFuer({ kind: "slab" }), "beton");
+    assert.equal(exposeMaterialFuer({ kind: "slab" }), "innenwand"); // Musterhaus 06.12.2026: plastered like the walls
+    assert.equal(exposeMaterialFuer({ kind: "cslab" }), "innenwand");
     assert.equal(exposeMaterialFuer({ kind: "stair" }), "beton");
     assert.equal(exposeMaterialFuer({ layer: "context" }), "nachbar");
+    // Musterhaus 06.12.2026: a frosted pane (userData.glasArt) takes the satin glass, its frame stays the frame
+    assert.equal(exposeMaterialFuer({ layer: "openings", kind: "window", glasArt: "satiniert" }, { transparent: true }), "satiniert");
+    assert.equal(exposeMaterialFuer({ layer: "openings", kind: "window", glasArt: "satiniert" }, { transparent: false }), "rahmen");
     assert.equal(exposeMaterialFuer({}), null);
     assert.equal(exposeMaterialFuer(/** @type {any} */ (null)), null);
   });

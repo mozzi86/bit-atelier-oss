@@ -20,6 +20,7 @@ const CONTROLLING_REITER = [
   { key: "project", label: "Projekt", icon: "FolderKanban", alias: ["projekt"] },
   { key: "month", label: "Monat", icon: "CalendarRange", alias: ["monat"] },
   { key: "rates", label: "Kostensätze", icon: "Coins", alias: ["kostensaetze"] },
+  { key: "statistics", label: "Statistik", icon: "ChartNoAxesColumn", alias: ["statistik"] },
 ];
 for (const r of CONTROLLING_REITER) { Object.freeze(r.alias); Object.freeze(r); }
 Object.freeze(CONTROLLING_REITER);

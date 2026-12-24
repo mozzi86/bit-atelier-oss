@@ -29,6 +29,7 @@ import {
   Coins,
   Euro,
   FileSpreadsheet,
+  FileStack,
   FileText,
   FolderKanban,
   Gauge,
@@ -133,6 +134,8 @@ export const navGroups = [
     label: 'Entwurf & Genehmigung',
     items: [
       { title: 'Komplex-Designer', url: seite('ComplexDesigner'), modul: 'planung', icon: PencilRuler, breite: 'voll', netz: 'teilweise', phase: 3 },
+      // 23.12.2026 (user decision): all plans of the project directly below the Komplex-Designer.
+      { title: 'Pläne', url: seite('Plaene'), modul: 'planung', icon: FileStack, phase: 3 },
       // 94-07: the sketch tool (72-05: freehand with pen pressure, FreeCAD constraint mode) is a design tool.
       { title: 'Skizze', url: seite('SketchStudio'), modul: 'planung', icon: PenTool, projektfrei: true, phase: 3 },
       { title: 'Prüf-Suite', url: seite('ModelCheck'), modul: 'modell', icon: ShieldCheck, projektfrei: true, breite: 'voll', phase: 3 },

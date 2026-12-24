@@ -8,12 +8,25 @@
 // 75-11 (MSB-13): TWO window paths - autoEnvOpenings (one per ~3.5 m) and fensterJeRaum (per room in its own facade segment,
 // switch "Fenster je Raum" in the workshop, below).
 import { fassadenAbschnitte } from "@designer/lib/raumFassade";
-import { AUTO_WINDOW, entranceOpening, ueberlappt } from "@core/lib/bauteil/regelOeffnungen.js";
+import { AUTO_WINDOW, autoEnvOpenings, entranceOpening, ueberlappt } from "@core/lib/bauteil/regelOeffnungen.js";
+import { oeffnungsMasse } from "@core/lib/bauteil/oeffnungen.js";
 
 export {
   AUTO_WINDOW, ENTRANCE_DEFAULT, ENTRANCE_START, eingangWirksam, eingangDesDatensatzes, eigeneEgTuer, wallLength, autoWindowUVs,
   regelfensterPasst, regelfensterAn, kantenSchluessel, kantenWahl, kanteSetzen, entranceWall, entranceOpening, ueberlappt, autoEnvOpenings,
 } from "@core/lib/bauteil/regelOeffnungen.js";
+
+/**
+ * Rule openings of a stored plan as the studio computes them (stored switch, entrance in effect, placed openings with their own width).
+ * The terrain is not in the plan: a released basement edge keeps its windows here even where the studio finds them below ground.
+ * @param {any} plan usePlanModel result
+ * @returns {ReturnType<typeof autoEnvOpenings>} [] for a project without an own outline
+ */
+export function regelOeffnungenAusPlan(plan) {
+  if (plan?.hatHuelle === false) return [];
+  const platziert = (plan?.envOpenings || []).map((/** @type {any} */ o) => ({ level: o.level, edge: o.edge, u: o.u, width: oeffnungsMasse(o).w }));
+  return autoEnvOpenings(plan?.model?.walls || [], { ...(plan?.entranceCfg ? { entrance: plan.entranceCfg } : {}), autoFenster: plan?.autoFenster || null }, platziert);
+}
 
 // ---- 75-11 Task 2 (MSB-13): windows per room, from the room's OWN facade ----
 

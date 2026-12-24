@@ -40,6 +40,7 @@ import { personalZugang } from "@/lib/people/zugang.js";
 englischErgaenzen(EN_DATEN_SYNC);
 const PersonalZaehlkarte = React.lazy(() => import("@/components/people/PersonalZaehlkarte.jsx"));
 // 82-06: "Meine Woche" — own chunk (registry, adapter, rules), loaded with the overview.
+const LernpfadKarte = React.lazy(() => import("@/components/lernpfad/Lernpfad.jsx"));
 const MeineWoche = React.lazy(() => import("@/components/dashboard/MeineWoche.jsx"));
 
 /** Fills {key} placeholders after translation, so the dictionary key keeps them. */
@@ -259,6 +260,10 @@ export default function Dashboard() {
         {/* 72-09 (LINKING-13): the active project and its next step come first,
             the portfolio below. */}
         <AktivesProjekt />
+
+        <React.Suspense fallback={null}>
+          <LernpfadKarte />
+        </React.Suspense>
 
         <React.Suspense fallback={null}>
           <MeineWoche />

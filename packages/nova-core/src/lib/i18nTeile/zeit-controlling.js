@@ -20,7 +20,7 @@ export const EN = {
   "kalkuliert mit Bürosatz {satz}/h": "calculated with office rate {satz}/h",
   "Kein Bürosatz: in den Regelwerken „Bürosatz“ eintragen.": "No office rate: enter “office rate” in the rule books.",
   "kalkuliert mit persönlichen Kostensätzen": "calculated with personal cost rates",
-  "Bis Rollen & Rechte (Phase 82) für alle mit Personal-Zugang sichtbar": "Until roles & rights (phase 82) visible to everyone with HR access",
+  "Sichtbar nur mit dem Recht „Kostensätze“": "Visible only with the right “Cost rates”",
   "Persönliche Kostensätze nur mit Personal-Zugang": "Personal cost rates only with HR access",
   "Projekt wählen": "Choose project",
   // Traffic light

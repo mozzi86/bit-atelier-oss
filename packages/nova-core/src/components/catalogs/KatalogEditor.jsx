@@ -13,6 +13,8 @@ import {
 } from "@core/lib/rules/catalogs";
 import { useI18n } from "@core/lib/i18n";
 import { useBestaetigung } from "@core/lib/useBestaetigung";
+import PreisindexEditor from "./PreisindexEditor";
+import { INDEX_ARTEN, istAlteAnnahmeReihe } from "@core/lib/baupreisindex";
 import { katalogUpdateBefund, katalogUpdateSchritte } from "@core/lib/rules/katalogUpdate.js";
 
 // KatalogEditor — GENERISCHE Pflege über alle 14 büroweiten Kataloge.
@@ -41,7 +43,7 @@ const ANZEIGE_FELDER = {
   EinheitenKatalog: ["code", "name", "dimension", "vorhaltung"],
   StatusKonvention: ["intern", "pipeline", "ifc_enum", "anzeige"],
   BaustoffKonvention: ["intern", "anzeige"],
-  Preisindexreihe: ["reihe", "basis", "quelle", "assumed"],
+  Preisindexreihe: ["reihe", "index_art", "basis", "quelle", "abruf", "assumed"], // points and rates: PreisindexEditor
   PreisRangfolge: ["rang", "art", "name", "belastbarkeit", "ep_berechnet", "eingefroren"],
   AmpelSchwelle: ["kontext", "gruen_bis", "gelb_bis", "hinweis"],
   StlbKatalog: ["lb", "name", "kurztext", "einheit"],
@@ -105,6 +107,7 @@ export default function KatalogEditor({
             scope: projektId ? "projekt" : "buero",
             projekt_override_id: projektId ?? null,
             ...Object.fromEntries(felder.map((f) => [f, null])),
+            ...(entity === "Preisindexreihe" ? { punkte: [], szenarien: [], assumed: true } : {}),
           },
     );
   };
@@ -164,10 +167,15 @@ export default function KatalogEditor({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warnung-rand bg-warnung-flaeche px-3 py-2 text-xs text-warnung" role="status" data-testid="katalog-update">
             <span className="flex items-center gap-1.5">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {t("Büro-Katalog veraltet: Abbruch gehört zu LB 084 (nicht 040, das ist Wärmeversorgung), KG 212 Abbruchmaßnahmen fehlt.")}
+              {/* only what is really missing */}
+              {[
+                update.befund.fehlt084 && t("Abbruch gehört zu LB 084 (nicht 040, das ist Wärmeversorgung)."),
+                update.befund.fehlt212 && t("KG 212 Abbruchmaßnahmen fehlt."),
+                update.befund.fehltIndex.length > 0 && t("Amtlicher Baupreisindex (Destatis) mit Szenarien bis über 2030 fehlt."),
+              ].filter(Boolean).reduce((text, x) => `${text} ${x}`, t("Büro-Katalog veraltet:"))}
             </span>
             <Button size="sm" variant="outline" disabled={busy} onClick={updateAnwenden} data-testid="katalog-update-knopf">
-              {t("Katalog-Update: LB 084 (Abbruch), KG 212 ergänzen")}
+              {t("Katalog-Update ansehen und übernehmen")}
             </Button>
           </div>
         )}
@@ -211,7 +219,7 @@ export default function KatalogEditor({
                       ? (kataloge.EinheitenKatalog || []).map((r) => r.code)
                       : feld === "kg2018" || feld === "kg2008" || feld === "kg"
                         ? [...new Set((kataloge.Din276Katalog || []).map((r) => String(r.code)))]
-                        : null;
+                        : feld === "index_art" ? Object.keys(INDEX_ARTEN) : null;
                 return (
                   <div key={feld} className="space-y-1">
                     <Label className="text-xs text-slate-500">{feld}</Label>
@@ -253,6 +261,8 @@ export default function KatalogEditor({
                 );
               })}
             </div>
+
+            {entity === "Preisindexreihe" && <PreisindexEditor key={entwurf.id ?? "neu"} zeile={entwurf} onChange={(patch) => setEntwurf((d) => ({ ...d, ...patch }))} />}
 
             {fehler.some((f) => !felder.includes(f.feld)) && (
               <ul className="space-y-0.5 text-[11px] text-red-600">
@@ -322,6 +332,7 @@ export default function KatalogEditor({
                   {felder.map((f) => (
                     <td key={f} className="px-2 py-1 max-w-xs truncate" title={zellwert(z[f])}>
                       {zellwert(z[f])}
+                      {f === "reihe" && istAlteAnnahmeReihe(z) && <span className="ml-1 text-warnung">· {t("abgelöst durch die amtliche Reihe")}</span>}
                     </td>
                   ))}
                   <td className="px-2 py-1 whitespace-nowrap">

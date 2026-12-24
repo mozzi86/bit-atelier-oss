@@ -52,14 +52,21 @@ import SiteDesigner from "../components/SiteDesigner";
 import BuildingConfig from "../components/BuildingConfig";
 import BauaufnahmePanel from "../components/BauaufnahmePanel";
 import TerrainView3D from "../components/TerrainView3D";
+import BaugrubePanel from "../components/BaugrubePanel";
 import BitBimStudio from "../components/BitBimStudio";
+import { ohneParameter } from "@core/lib/seitenLink";
+import { PLAN_PARAMETER, planWunschAusParam } from "../lib/planWunsch.js"; // page "Pläne": a sheet asked for by link
+import { EN as EN_PLAENE } from "@core/lib/i18nTeile/plaene-reiter.js"; // lazy part, also for the studio
 // 107-10 (size budget): rarely used tab panels load on demand — the designer chunk was at 100 % of chunk_max after 107-09.
 // Only the active TabsContent mounts, so each panel's chunk is fetched when its tab is opened; the tab bar stays usable meanwhile.
 // 115-05c (size): tab panels that are only shown on their tab load lazily (the designer chunk was at its size budget; the draft
 // mode and the parallel stair work need room) - rendered inside ReiterLaden like the other lazy panels
+const MfhKarte = React.lazy(() => import("../components/MfhKarte"));
 const SpaceProgram = React.lazy(() => import("../components/SpaceProgram"));
 const UnitMixCompliance = React.lazy(() => import("../components/UnitMixCompliance"));
 const InteriorDesigner = React.lazy(() => import("../components/InteriorDesigner"));
+// 15.12.2026: component sheets with dimensions and price (carport, cupboard, stove, fence)
+const BauteilZeichnungen = React.lazy(() => import("../components/BauteilZeichnungen"));
 const BrandschutzPlanner = React.lazy(() => import("../components/BrandschutzPlanner"));
 const ApartmentPlanner = React.lazy(() => import("../components/ApartmentPlanner"));
 const WohnungsWerkstatt = React.lazy(() => import("../components/WohnungsWerkstatt"));
@@ -92,6 +99,7 @@ const entwurfModul = () => import("@core/lib/entwurf/entwurfStand.js");
 const StandWaechterHinweis = React.lazy(() => import("../components/StandWaechterHinweis.jsx").catch(() => ({ default: () => null })));
 
 englischErgaenzen(EN_EFH_108); // 108-01: lazy i18n part of phase 108
+englischErgaenzen(EN_PLAENE); // page "Pläne": texts of the plan wish and the package (studio and preview dialog)
 englischErgaenzen(EN_STANDSCHUTZ); // 115-05a: the conflict card of the design record and its notes
 
 /**
@@ -427,7 +435,7 @@ export default function ComplexDesigner() {
   const { project } = useProject();
   // 72-01 A-13: Deep-Link ?tab=<reiter> setzt den Start-Tab (z. B. Redirect
   // von /EnergyAnalysis auf ?tab=energie). Unbekannter Wert → Standard.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   // 72-02: Schlüssel, Alias und Bereichszuordnung kommen aus der Registry —
   // in dieser Datei steht keine zweite Reiter-Liste mehr.
   const tabParam = aufloesen(searchParams.get("tab"));
@@ -464,6 +472,23 @@ export default function ComplexDesigner() {
   useEffect(() => {
     if (activeTab !== GEBAEUDEMODELL_TAB) setBimAnsicht((w) => (w.ansicht ? { ...w, ansicht: null } : w));
   }, [activeTab]);
+  // 23.12.2026 page "Pläne": `?tab=bim&plan=…&format=…` asks the studio for one sheet (planWunsch.js). Read here because in the hash
+  // router the query stands behind the "#"; the studio serves it once and the parameters go, so a reload or "back" opens nothing.
+  const planSuche = PLAN_PARAMETER.map((k) => `${k}=${encodeURIComponent(searchParams.get(k) ?? "")}`).join("&");
+  const [planWunsch, setPlanWunsch] = useState(/** @type {any} */ (null));
+  const planWunschNrRef = useRef(0);
+  useEffect(() => {
+    if (tabParam !== GEBAEUDEMODELL_TAB || !searchParams.has("plan")) return;
+    planWunschNrRef.current += 1;
+    // an invalid link still goes to the studio: it says so instead of silently showing something else
+    setPlanWunsch({ ...(planWunschAusParam(searchParams) ?? { art: "unbekannt" }), n: planWunschNrRef.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the VALUES of the parameters
+  }, [tabParam, planSuche]);
+  useEffect(() => { if (activeTab !== GEBAEUDEMODELL_TAB) setPlanWunsch(null); }, [activeTab]);
+  const planWunschErledigt = () => {
+    setPlanWunsch(null);
+    setSearchParams(ohneParameter(PLAN_PARAMETER), { replace: true }); // the live address: the project may have been switched meanwhile
+  };
   // Aktiver Arbeitsbereich folgt dem Reiter (Ebene 1 der Navigation).
   const [bereich, setBereich] = useState(() => bereichFuerTab(tabParam ?? "site") ?? "standort");
   useEffect(() => {
@@ -714,6 +739,10 @@ export default function ComplexDesigner() {
     massgeblicheFlaeche(complexData) || (complexData.site_parcel && Number.isFinite(Number(complexData.site_parcel.m_per_px)))
       ? grundstuecksFlaeche(complexData).m2
       : null;
+  // finding A-4: right after a project switch complexData still holds the previous project — the tabs that keep the plot area or the
+  // parking in their own state get them only once the record of the open project is loaded
+  const standortGeladen = !project?.id || complexGeladenFuer === project.id;
+  const siteAreaProjekt = standortGeladen ? siteAreaM2 : null;
 
   // ---- 115-05d (C-2 … C-4): ONE undo history of the site data (plot, envelopes, blocks, bars, location) on the page ----
   // The page outlives its tabs, so the history outlives a tab switch. It OBSERVES the site group: whatever writer changed it (plan,
@@ -1401,10 +1430,12 @@ export default function ComplexDesigner() {
               })()}
 
               <TabsContent value="bauaufnahme" className="px-0 py-2">
-                <BauaufnahmePanel />
+                <BauaufnahmePanel nordwinkel={complexData.nordwinkel} />
               </TabsContent>
 
               <TabsContent value="studio" className="px-0 py-2 ws:flex-1 ws:min-h-0 ws:overflow-y-auto">
+                <React.Suspense fallback={null}><MfhKarte key={project?.id} projectId={project?.id} nordwinkel={complexData.nordwinkel} moeblierung={complexData.moeblierung}
+                  onMoeblierungChange={(m) => updateComplexData('moeblierung', m)} speicherbar={!!complexData.name && !!complexData.location} /></React.Suspense>
                 <MassingStudio
                   verlauf={komplexVerlauf}
                   lat={project?.location?.lat || complexData.location?.lat || 50.1}
@@ -1447,11 +1478,11 @@ export default function ComplexDesigner() {
               </TabsContent>
 
               <TabsContent value="program" className="px-0 py-2">
-                <ReiterLaden><SpaceProgram siteArea={siteAreaM2} /></ReiterLaden>
+                <ReiterLaden><SpaceProgram key={project?.id} siteArea={siteAreaProjekt} modellGeladen={bimGeladen} /></ReiterLaden>
               </TabsContent>
 
               <TabsContent value="compliance" className="px-0 py-2">
-                <ReiterLaden><UnitMixCompliance siteArea={siteAreaM2} parking={complexData.parking} /></ReiterLaden>
+                <ReiterLaden><UnitMixCompliance key={project?.id} siteArea={siteAreaProjekt} parking={standortGeladen ? complexData.parking : null} modellGeladen={bimGeladen} /></ReiterLaden>
               </TabsContent>
 
               <TabsContent value="site" className="px-0 py-2 ws:flex-1 ws:min-h-0 ws:overflow-y-auto">
@@ -1483,8 +1514,13 @@ export default function ComplexDesigner() {
                 <TerrainView3D complexData={complexData} />
               </TabsContent>
 
+              {/* Musterhaus 07.12.2026: building pit — excavation, topsoil stockpile, footings, backfill (BaugrubePanel) */}
+              <TabsContent value="excavation" className="px-0 py-2">
+                <BaugrubePanel complexData={complexData} />
+              </TabsContent>
+
               <TabsContent value="bim" className="px-0 py-2 ws:flex-1 ws:min-h-0 ws:overflow-y-auto">
-                <BitBimStudio complexData={complexData} startAnsicht={bimAnsicht} />
+                <BitBimStudio complexData={complexData} startAnsicht={bimAnsicht} planWunsch={planWunsch} onPlanWunschErledigt={planWunschErledigt} />
               </TabsContent>
 
               <TabsContent value="buildings" className="px-0 py-2">
@@ -1558,11 +1594,12 @@ export default function ComplexDesigner() {
                   wohneinheitenProjekt={typologie.wohneinheiten}
                   typologieProjekt={typologie.typologie}
                   typologieQuelle={typologie.quelle}
+                  nordwinkelProjekt={complexData.nordwinkel}
                 /></ReiterLaden>
               </TabsContent>
 
               <TabsContent value="interiors" className="px-0 py-2">
-                <ReiterLaden><InteriorDesigner 
+                <ReiterLaden><InteriorDesigner key={project?.id /* finding A-1: undo steps, view and active room belong to one project */}
                   complexData={complexData}
                   onInteriorDesignsChange={(designs) => updateComplexData('interior_designs', designs)}
                   onMoeblierungChange={(moeblierung) => updateComplexData('moeblierung', moeblierung)}
@@ -1571,12 +1608,16 @@ export default function ComplexDesigner() {
                 /></ReiterLaden>
               </TabsContent>
 
+              <TabsContent value="bauteilzeichnungen" className="px-0 py-2">
+                <ReiterLaden><BauteilZeichnungen complexData={complexData} /></ReiterLaden>
+              </TabsContent>
+
               <TabsContent value="analysis" className="px-0 py-2">
                 <ReiterLaden><ClimaAnalysis complexData={complexData} /></ReiterLaden>
               </TabsContent>
               
               <TabsContent value="generative" className="px-0 py-2">
-                <ReiterLaden><GenerativeLayout complexData={complexData} siteArea={siteAreaM2} /></ReiterLaden>
+                <ReiterLaden><GenerativeLayout key={project?.id} modellGeladen={bimGeladen} complexData={complexData} siteArea={siteAreaProjekt} /></ReiterLaden>
               </TabsContent>
 
               <TabsContent value="energy" className="px-0 py-2">

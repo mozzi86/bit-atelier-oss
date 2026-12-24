@@ -189,16 +189,16 @@ describe("Vorlagenversionen der Honorarbriefe", () => {
     umbauOhneTextform: true, gegenlesen: true,
   };
 
-  it("alle drei Bauer stehen auf Version 3 (Wortlaut von 2, PDF mit /Lang) und behalten Version 1 und 2", () => {
+  it("alle drei Bauer stehen auf Version 4 (Büroprofil) und behalten Version 1 bis 3", () => {
     for (const key of /** @type {const} */ (["honorarangebot", "auftragsbestaetigung", "honorarnachtrag"])) {
-      assert.equal(HONORAR_BRIEFE[key].version, 3, key);
-      assert.deepEqual(Object.keys(HONORAR_BRIEFE[key].versionen), ["1", "2", "3"], key);
+      assert.equal(HONORAR_BRIEFE[key].version, 4, key);
+      assert.deepEqual(Object.keys(HONORAR_BRIEFE[key].versionen), ["1", "2", "3", "4"], key);
       assert.equal(HONORAR_BRIEFE[key].version, HONORAR_BRIEF_VERSION[key], key);
-      assert.equal(HONORAR_BRIEFE[key].bauen, HONORAR_BRIEFE[key].versionen[3], key);
+      assert.equal(HONORAR_BRIEFE[key].bauen, HONORAR_BRIEFE[key].versionen[4], key);
       assert.equal(HONORAR_BRIEFE[key].versionen[3], HONORAR_BRIEFE[key].versionen[2], `${key}: version 3 keeps the wording of 2`);
       assert.equal(honorarBriefBauer(key, 1), HONORAR_BRIEFE[key].versionen[1], key);
     }
-    assert.throws(() => honorarBriefBauer("honorarangebot", 4), /Version 4 kennt dieser App-Stand nicht/);
+    assert.throws(() => honorarBriefBauer("honorarangebot", 5), /Version 5 kennt dieser App-Stand nicht/);
     assert.equal(BRIEFARTEN.mahnung.version, 2);
   });
 
@@ -246,9 +246,9 @@ describe("Vorlagenversionen der Honorarbriefe", () => {
   });
 
   it("honorarBriefVersion: Entwurf → aktuell; eingefroren ohne Stempel → 1; mit Stempel → der Stempel", () => {
-    assert.equal(honorarBriefVersion("honorarangebot", { status: "entwurf" }), 3);
-    assert.equal(honorarBriefVersion("honorarangebot", {}), 3);
-    assert.equal(honorarBriefVersion("honorarangebot", { status: "entwurf", vorlage_version: 1 }), 3, "ein Entwurf ist nicht eingefroren");
+    assert.equal(honorarBriefVersion("honorarangebot", { status: "entwurf" }), 4);
+    assert.equal(honorarBriefVersion("honorarangebot", {}), 4);
+    assert.equal(honorarBriefVersion("honorarangebot", { status: "entwurf", vorlage_version: 1 }), 4, "ein Entwurf ist nicht eingefroren");
     assert.equal(honorarBriefVersion("honorarangebot", { status: "versendet" }), 1);
     assert.equal(honorarBriefVersion("honorarangebot", { status: "angenommen", vorlage_version: 2 }), 2);
     assert.equal(honorarBriefVersion("honorarnachtrag", { status: "angeboten" }), 1);
@@ -296,14 +296,14 @@ describe("Honorarangebot: versendete Angebote bleiben, wie sie waren; neue bekom
     const r = versenden(entwurf, [VERSENDET, entwurf, andererEntwurf], { heuteIso: HEUTE });
     assert.equal(r.ok, true);
     if (!r.ok) return;
-    assert.equal(r.angebot.vorlage_version, 3);
+    assert.equal(r.angebot.vorlage_version, 4);
     // A draft that is replaced was shown with the current template and keeps it; the offer sent earlier keeps version 1.
-    assert.deepEqual(r.ersetzte.map((x) => [x.id, x.status, x.vorlage_version]), [[VERSENDET.id, "ersetzt", undefined], ["ha-alt", "ersetzt", 3]]);
+    assert.deepEqual(r.ersetzte.map((x) => [x.id, x.status, x.vorlage_version]), [[VERSENDET.id, "ersetzt", undefined], ["ha-alt", "ersetzt", 4]]);
     assert.equal(honorarBriefVersion("honorarangebot", r.ersetzte[0]), 1);
     assert.ok(angebotBriefEingabe(r.angebot, KONTEXT).schluss?.includes(GRUSS));
     // Should the template move on to a version 3 one day, the stamp decides — simulated with a stamp of 1 on a sent offer.
     assert.equal(angebotBriefEingabe({ ...r.angebot, vorlage_version: 1 }, KONTEXT).schluss, undefined);
-    assert.equal(honorarBriefVersion("honorarangebot", neueFassung(r.angebot, [r.angebot], { heuteIso: HEUTE })), 3);
+    assert.equal(honorarBriefVersion("honorarangebot", neueFassung(r.angebot, [r.angebot], { heuteIso: HEUTE })), 4);
   });
 
   it("Honorarnachtrag: angeboten ohne Stempel bleibt Version 1, der Statuswechsel aus dem Entwurf stempelt", () => {
@@ -316,7 +316,7 @@ describe("Honorarangebot: versendete Angebote bleiben, wie sie waren; neue bekom
     const entwurf = nachtragEingabe({ ...n, status: "entwurf" }, vertrag, { ...k, gegenlesen: true });
     assert.deepEqual(entwurf.schluss, ["Wir bitten um Beauftragung in Textform (§ 7 Abs. 1 HOAI).", GRUSS, "Entwurf — vor Versand gegenlesen."]);
     const w = nachtragStatusWechsel({ ...n, status: "entwurf" }, "angeboten", { heuteIso: HEUTE });
-    assert.equal(w.ok && w.nachtrag.vorlage_version, 3);
+    assert.equal(w.ok && w.nachtrag.vorlage_version, 4);
     const weiter = nachtragStatusWechsel({ ...n, status: "angeboten" }, "beauftragt", { heuteIso: HEUTE });
     assert.equal(weiter.ok && weiter.nachtrag.vorlage_version, undefined, "ein alter Nachtrag bekommt nachträglich keinen Stempel");
   });

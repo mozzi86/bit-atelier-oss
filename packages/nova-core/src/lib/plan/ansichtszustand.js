@@ -20,6 +20,7 @@
 //      options, rule look (elementDarstellung / dreiDElementDarstellung), presets, export helpers. Pure, no I/O, node-testable.
 
 import { BRILLEN, STANDARD_BRILLE, planDarstellung, dreiDDarstellung, dunkler } from "./brillen.js";
+import { KOSTEN_BRILLE } from "./kostenDarstellung.js";
 import { DETAILGRAD_STUFEN } from "./massstab.js";
 import { BAUTEIL_TYPEN, typFuerWand } from "../bauteil/steckbrief.js";
 import { aufbauById, aufbauVon } from "../bauteil/aufbauten.js";
@@ -155,7 +156,7 @@ export const ANSICHT_LEER = Object.freeze({
  * @property {string[]|null} ebenen_sichtbar  ids of the visible layers when combo is "Eigene" (sorted), else null — review 107-12: an
  *                                    own combination is reproducible only with its layers (a parameter, no geometry)
  * @property {number} cutHeight       cut height above the storey level, m (input of the horizontal cut, 107-09)
- * @property {string} brille          lens id (plan/brillen.js)
+ * @property {string} brille          lens id (plan/brillen.js); a 3D view may also carry the cost lens (plan/kostenDarstellung.js KOSTEN_BRILLE)
  * @property {boolean} sw             black-and-white variant of the permit lens
  * @property {string} strukturdarstellung  one of STRUKTURDARSTELLUNGEN
  * @property {Partial<Record<string, boolean>>|null} optionen  view options, null = from the level of detail
@@ -274,7 +275,9 @@ export function ausschnittNormalisieren(roh) {
       ? [...new Set(r.ebenen_sichtbar.filter(istText).map(String))].sort().slice(0, MAX_EBENEN) : null,
     // the studio's cut-height input allows 0.5 … 2.5 m; stored values outside a sane band fall back to the default 1.1 m
     cutHeight: cut > 0 && cut < 20 ? cut : 1.1,
-    brille: BRILLEN.some((b) => b.id === r.brille) ? r.brille : STANDARD_BRILLE,
+    // 23.12.2026: the cost lens is laid over the 3D view only (it is no status lens and not in BRILLEN) — a saved 3D view keeps it,
+    // a plan or section view with that id falls back like any unknown lens
+    brille: BRILLEN.some((b) => b.id === r.brille) || (type === "3d" && r.brille === KOSTEN_BRILLE.id) ? r.brille : STANDARD_BRILLE,
     sw: r.sw === true,
     strukturdarstellung: STRUKTURDARSTELLUNGEN.includes(r.strukturdarstellung) ? r.strukturdarstellung : "gesamt",
     optionen,

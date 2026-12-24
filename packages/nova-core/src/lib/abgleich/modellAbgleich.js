@@ -74,7 +74,11 @@ export const FELD_NAMEN = Object.freeze({
   ansicht_layer: "Ausschnitte und Ebenen",
   expose_layer: "Exposé-Bild (Umfeld und Blickpunkte)",
   gelaende_layer: "Gelände je Gebäudeecke", // W-1118-23
+  bauteilblatt_layer: "Bauteilzeichnungen", // 15.12.2026, tab "Bauteilzeichnungen"
+  baugrube_layer: "Baugrube (Annahmen)", // Musterhaus 07.12.2026, tab "Baugrube"
+  betrieb_layer: "Übergabe an den Betrieb", // Plan 2030 B2
   material_layer: "Materialien des Gebäudemodells", // 115-06
+  kollision_layer: "Kollisionen Tragwerk / TGA (Status)", // PLAN-10X V8
 });
 
 /**

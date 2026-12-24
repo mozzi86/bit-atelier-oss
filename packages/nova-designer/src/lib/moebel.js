@@ -2,7 +2,9 @@
 //
 // 75-09: einziger Import ist accessibility.js (selbst import-frei ⇒ kein Zyklus) für die
 // Bewegungsflächen-Tiefen der Stufen B/R. wohnMoebel.js importiert DIESE Datei, nie umgekehrt.
+// Musterhaus item 9: plus @core/lib/moebelMass.js (import-free too) for the own size b/t of a placed piece.
 import { bewegungsflaeche } from "@designer/lib/accessibility";
+import { eigenesMass, masseMit } from "@core/lib/moebelMass.js";
 //
 // Datenmodell (persistiert in complexData):
 //   complexData.moeblierung = { [zoneKey]: [{ id, typ, x, y, rot }] }
@@ -459,19 +461,65 @@ export function variantenVon(typId) {
  * furniture stage W-1118-22). Keeps id, rotation and every other field; the BACK edge stays where it was (the piece
  * stands at its wall), the width grows or shrinks evenly about the centre. Item frame as exposeMoebel.moebelPunkt: at
  * rot 0 the front is +y, each 90° turns (x, y) → (−y, x).
- * @param {{id: string, typ: string, x: number, y: number, rot?: number}} item placed piece (centre in metres)
+ * @param {{id: string, typ: string, x: number, y: number, rot?: number, b?: unknown, t?: unknown}} item placed piece (centre in metres;
+ *   an own b/t of the piece, Musterhaus item 9, is dropped — the variant brings its catalogue size)
  * @param {string} neuerTyp id of the wanted size; must be in the same family
  * @returns {object|null} the new item (centre in metres, rounded to 1 mm), or null when the type is not a variant
  */
 export function varianteTauschen(item, neuerTyp) {
   const alt = moebelById(item?.typ), neu = BY_ID.get(neuerTyp);
   if (!alt || !neu || FAMILIE_VON.get(item.typ) == null || FAMILIE_VON.get(item.typ) !== FAMILIE_VON.get(neuerTyp)) return null;
-  // back edge fixed: the centre moves towards the front by half the depth difference (item frame, then turned)
-  let dx = 0, dy = (neu.t - alt.t) / 2;
+  // back edge fixed: the centre moves towards the front by half the depth difference (item frame, then turned); an own depth of
+  // the piece (Musterhaus item 9) is the old depth — the variant brings its catalogue size, the own b/t is dropped
+  let dx = 0, dy = (neu.t - (eigenesMass(item?.t) ?? alt.t)) / 2;
   const viertel = ((Math.round((Number(item.rot) || 0) / 90) % 4) + 4) % 4;
   for (let k = 0; k < viertel; k += 1) [dx, dy] = [-dy, dx];
   const mm = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
-  return { ...item, typ: neu.id, x: mm(Number(item.x) + dx), y: mm(Number(item.y) + dy) };
+  const { b: _b, t: _t, ...rest } = item;
+  return { ...rest, typ: neu.id, x: mm(Number(item.x) + dx), y: mm(Number(item.y) + dy) };
+}
+
+// Musterhaus item 9: own size of a placed piece — the rule lives in @core/lib/moebelMass.js (shared with exposeMoebel.js)
+export { MOEBEL_MASS_MIN_M, MOEBEL_MASS_MAX_M, eigenesMass } from "@core/lib/moebelMass.js";
+
+/**
+ * Width and depth of a placed piece: its own b / t where usable, else the catalogue size of its type.
+ * @param {{typ?: string, b?: unknown, t?: unknown}|null|undefined} item
+ * @param {{b: number, t: number}|null} [typ] the type (default: moebelById(item.typ))
+ * @returns {{b: number, t: number, eigen: boolean, ungueltig: Array<"b"|"t">}|null} null for an unknown type
+ */
+export function moebelMasse(item, typ = moebelById(item?.typ)) {
+  return masseMit(item, typ);
+}
+
+/**
+ * Copy of a placed piece with a new own width and/or depth (the inspector of the interior plan). A value of null / "" removes the
+ * own value (the catalogue size counts again); an unusable value (eigenesMass null) leaves the field as it was. The BACK edge stays
+ * where it was when the depth changes (the piece keeps standing at its wall, like varianteTauschen); the width changes about the
+ * centre.
+ * @param {{typ: string, x: number, y: number, rot?: number, b?: unknown, t?: unknown}} item
+ * @param {{b?: unknown, t?: unknown}} neu only the given fields change
+ * @returns {object} the new item (the same object when nothing changed or the type is unknown)
+ */
+export function masseSetzen(item, neu) {
+  const alt = moebelMasse(item);
+  if (!alt) return item;
+  const out = /** @type {any} */ ({ ...item });
+  let geaendert = false;
+  for (const f of /** @type {Array<"b"|"t">} */ (["b", "t"])) {
+    if (!(f in (neu || {}))) continue;
+    const roh = /** @type {any} */ (neu)[f];
+    if (roh == null || roh === "") { if (f in out) { delete out[f]; geaendert = true; } continue; }
+    const v = eigenesMass(roh);
+    if (v != null && v !== out[f]) { out[f] = v; geaendert = true; }
+  }
+  if (!geaendert) return item;
+  const nachher = /** @type {{t: number}} */ (moebelMasse(out));
+  let dx = 0, dy = (nachher.t - alt.t) / 2;
+  const viertel = ((Math.round((Number(item.rot) || 0) / 90) % 4) + 4) % 4;
+  for (let k = 0; k < viertel; k += 1) [dx, dy] = [-dy, dx];
+  const mm = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
+  return { ...out, x: mm(Number(item.x) + dx), y: mm(Number(item.y) + dy) };
 }
 
 const slug = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
@@ -969,10 +1017,10 @@ export function ohneRaumZuweisen(moeblierung, zones, zuordnung) {
 // Achsen-Ausdehnung eines Items nach Rotation: bei 90/270 tauschen b und t.
 // Rückgabe { w, h } (Meter) — w entlang x, h entlang y.
 export function itemAusdehnung(item) {
-  const typ = moebelById(item.typ);
-  if (!typ) return { w: 0, h: 0 };
+  const m = moebelMasse(item); // Musterhaus item 9: own b/t of the piece win over the catalogue size
+  if (!m) return { w: 0, h: 0 };
   const gedreht = item.rot === 90 || item.rot === 270;
-  return { w: gedreht ? typ.t : typ.b, h: gedreht ? typ.b : typ.t };
+  return { w: gedreht ? m.t : m.b, h: gedreht ? m.b : m.t };
 }
 
 // AABB eines Items { x, y, w, h } (x/y = linke obere Ecke, Meter).

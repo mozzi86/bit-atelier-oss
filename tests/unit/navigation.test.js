@@ -218,6 +218,7 @@ test("verbindliche Namenstabelle: Gruppen, Reihenfolge und Titel je Route", () =
     ]],
     ["Entwurf & Genehmigung", [
       ["/ComplexDesigner", "Komplex-Designer"],
+      ["/Plaene", "Pläne"],
       ["/SketchStudio", "Skizze"],
       ["/ModelCheck", "Prüf-Suite"],
       ["/BimViewer", "BIM-Viewer & Tickets"],

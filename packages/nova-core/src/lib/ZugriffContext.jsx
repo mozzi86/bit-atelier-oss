@@ -26,7 +26,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { DATENQUELLE } from "./umgebung.js";
 import { baueZugriff, darf, darfProjekt } from "./rechte.js";
-import { ANSICHT_ALS_SCHLUESSEL, ermittleZugriff } from "./zugriffErmitteln.js";
+import { ANSICHT_ALS_SCHLUESSEL, ermittleZugriff, zugriffLaedt } from "./zugriffErmitteln.js";
 import { useAuth } from "./AuthContext";
 import { EINSTELLUNG_EREIGNIS } from "./einstellungen.js";
 import { setzeExportSicht, exportSichtZugriff } from "../api/exportSichtStand.js";
@@ -44,6 +44,7 @@ export const BUERO_ORGA_EREIGNIS = "bueroOrga:geaendert";
  *   kannWechseln?: boolean,
  *   kannBauherrVorschau?: boolean,
  *   bauherrVorschau?: boolean,
+ *   laedt?: boolean,
  *   ladeFehler?: string|null,
  *   neuLaden?: () => Promise<void>,
  *   zuordnungen?: Array<{mitarbeiter_id: string, alle: boolean, zuordnungen: Array<{project_id: string, funktion: string|null, von: string|null, bis: string|null}>}>,
@@ -140,7 +141,7 @@ export function ZugriffProvider({ children, wert = null, lade = null, exportBere
       user, serverRolle, nutzerListe: daten?.nutzer || [], zuordnungen: daten?.zuordnungen || null,
       einstellung: daten?.einstellung || null, datenquelle: DATENQUELLE, gespeicherteNutzerId: nutzerId,
     });
-    return mitHelfern(r.zugriff, wechsleNutzer, { nutzerListe: r.nutzerListe, kannWechseln: r.kannWechseln, kannBauherrVorschau: r.kannBauherrVorschau, ladeFehler, neuLaden, zuordnungen: daten?.zuordnungen || [] });
+    return mitHelfern(r.zugriff, wechsleNutzer, { laedt: zugriffLaedt(daten, ladeFehler), nutzerListe: r.nutzerListe, kannWechseln: r.kannWechseln, kannBauherrVorschau: r.kannBauherrVorschau, ladeFehler, neuLaden, zuordnungen: daten?.zuordnungen || [] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lade, daten, nutzerId, user, ladeFehler, wechsleNutzer, neuLaden]);
 

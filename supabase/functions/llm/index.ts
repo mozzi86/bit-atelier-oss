@@ -601,6 +601,9 @@ async function ausführen(nutzer: Nutzer, body: Record<string, unknown>, req: Re
       // 78-12: daten were dropped here before (only prompt + schema were passed on) — now they reach the
       // guards, and a requested project context is built from exactly one project.
       const wuenschtKontext = body.kontext != null || body.projekt_id != null;
+      // Every model the cloud reaches is outside the user's computer; only the mock answer sends nothing (NDA rule in llmKontext.js).
+      const verbindung = await aktiveVerbindung(orgId);
+      const zielExtern = Boolean(verbindung || Deno.env.get("ANTHROPIC_API_KEY") || Deno.env.get("OPENAI_API_KEY"));
       const params = await mitProjektKontext(
         {
           prompt: String(body.prompt ?? ""),
@@ -609,8 +612,9 @@ async function ausführen(nutzer: Nutzer, body: Record<string, unknown>, req: Re
           ...(wuenschtKontext ? { projekt_id: body.projekt_id, kontext: body.kontext } : {}),
         },
         wuenschtKontext ? cloudKontextQuelle(nutzerClient(req), orgId) : null,
+        { zielExtern },
       );
-      return invokeLLM(params as InvokeParams, await aktiveVerbindung(orgId));
+      return invokeLLM(params as InvokeParams, verbindung);
     }
     case "connections.list":
       return connectionsList(orgId);

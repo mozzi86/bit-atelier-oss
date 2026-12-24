@@ -1,3 +1,4 @@
+import { bueroFuss } from "@core/lib/bueroDruck.js";
 // bitCheckBericht.js — headless Prüfbericht PDF for bit-check (Phase 77).
 //
 // ModelCheck rasters a DOM node via html2canvas; the CLI has no DOM. This
@@ -134,6 +135,7 @@ export function schreibeBitCheckPdf(p = {}) {
     { size: 8 },
   );
 
+  bueroFuss(pdf);
   return new Uint8Array(pdf.output("arraybuffer"));
 }
 

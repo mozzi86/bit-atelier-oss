@@ -6,12 +6,15 @@ import { Input } from "@core/components/ui/input";
 import { Label } from "@core/components/ui/label";
 import { Info, Lock, Sparkles, Loader2, ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_PREISSTEIGERUNG } from "@core/lib/i18nTeile/preissteigerung.js";
 import { rangfolge } from "@core/lib/rules/priceStack";
 import { kgVorschlaege } from "@ava/lib/kgVorschlag";
 import { offeneKgListe } from "@ava/lib/kgVerdichtung";
 import { kennzahlen, zaehler, schwellenAus, AMPEL_NA, summen } from "@ava/lib/preisschichten";
 import { eur, num, dinLabel } from "./avaUtils";
+
+englischErgaenzen(EN_PREISSTEIGERUNG); // lazy part: notes on the index series
 
 // Kostenberechnung — drei Spaltenblöcke, drei Gruppierungen, EIN Preisstand-Regler.
 //
@@ -67,6 +70,12 @@ export default function KostenberechnungTabelle({
   const [gruppierung, setGruppierung] = useState("trade");
   const [datum, setDatum] = useState(preisstand);
   const { t } = useI18n();
+
+  // the assumption note only when an index layer of this LV really uses an assumed series
+  const reiheAngenommen = useMemo(() => positionen.some((p) => {
+    const sch = (typeof schichtenJePosition === "function" ? schichtenJePosition(p) : schichtenJePosition?.[p?.id]) || p?.schichten || [];
+    return sch.some((s) => s?.art === "index" && reihen?.[s.basis?.reihe_id]?.assumed);
+  }), [positionen, schichtenJePosition, reihen]);
 
   // --- Kostengruppen-Vorschlag: Regeln zuerst, TypeSafe nur für die offene Liste
   // (76-03, zurückgebaut in 76-07 nach D-P76-03). Vorschläge liegen NUR im
@@ -253,11 +262,9 @@ export default function KostenberechnungTabelle({
           <p className="text-xs text-amber-800 flex items-start gap-1">
             <Info className="w-3 h-3 mt-0.5 shrink-0" />
             <span>
-              <strong>[ASSUMED]</strong> Die zugrunde liegende Preisindexreihe (destatis-Baupreisindex,
-              2021=100) ist in keiner Sitzung gegen destatis geprüft worden. Sie ist eine
-              <strong> editierbare Reihe</strong> im Katalog <code>Preisindexreihe</code>; Punkte ab
-              06/2026 sind ausdrücklich <strong>Prognose</strong> (+5 % p. a.). Der Kostenstand ist
-              damit eine Preisstand-Angabe, kein Messwert.
+              {reiheAngenommen
+                ? <><strong>[ASSUMED]</strong> {t("Die Index-Preisschichten dieses LV rechnen mit einer angenommenen Indexreihe ohne geprüfte Quelle. Die amtliche Reihe steht im Katalog Preisindexreihe.")}</>
+                : t("Indexreihe: Baupreisindex des Statistischen Bundesamts (2021 = 100), pflegbar im Katalog Preisindexreihe. Werte nach dem letzten Ist-Wert sind Prognose im Szenario des Projekts.")}
             </span>
           </p>
         </div>

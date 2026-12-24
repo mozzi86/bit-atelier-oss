@@ -22,10 +22,10 @@
 import { request } from "@playwright/test";
 import { test, expect } from "./fixtures/base.js";
 import fs from "node:fs";
-import path from "node:path";
+import { datenPfad } from "../../server/datenPfad.js";
 import crypto from "node:crypto";
 
-const DB_PFAD = path.resolve("server/db.json");
+const DB_PFAD = datenPfad("db.json");
 // Trailing slash ist Pflicht: new URL("entities/…", base) schneidet ohne ihn
 // das letzte Pfadsegment ("api") ab (WHATWG-Resolution).
 const API = `http://localhost:${Number(process.env.API_PORT) || 3001}/api/`;
@@ -124,13 +124,14 @@ test.describe("72-01 Stufe A — Review Testhaus", () => {
     await page.waitForTimeout(1500);
 
     // A-3: einen Baukörper in die Kartenmitte setzen (Klick nur in sichtbarer Karte).
+    await karte.evaluate(el => el.scrollIntoView({ block: "center" }));
     const box = await karte.boundingBox();
     expect(box, "Karte hat keine BoundingBox").toBeTruthy();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.waitForTimeout(300);
 
     // BGF: ein Baukörper 20 × 15 m × 4 Geschosse ≈ 1.200 m².
-    const bgfLocator = page.locator("xpath=//div[contains(text(),'BGF (Baukörper)')]/b").first();
+    const bgfLocator = page.locator("xpath=//div[contains(.,'BGF') and contains(.,'(Baukörper)')]/b").first();
     await expect(bgfLocator).toBeVisible({ timeout: 10000 });
     const bgfText = await bgfLocator.innerText();
     const bgf = Number(bgfText.replace(/[^\d]/g, ""));

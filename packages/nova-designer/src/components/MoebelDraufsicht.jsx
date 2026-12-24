@@ -80,10 +80,12 @@ export function MoebelLegende({ bewegung = "Bewegungsfläche frei (1,00 m, ASR A
 //              x/y = neue Mitte in Metern, ungerastert — der Aufrufer rastert (verschiebeItem)
 //   onItemRotate (id) — Phase 43: Doppelklick auf ein Möbel
 //   oeffnungen [{kind, a:{x,z}, b:{x,z}, width}] — Phase 43: Segmente aus raumOeffnungen.js
-/** @param {{polygon: Array<{x: number, z: number}>, items?: any[], selectable?: boolean, onSelect?: (...a: any[]) => any, selectedId?: any, band?: any, kollisionIds?: any[], maxW?: number, maxH?: number, onItemMove?: (...a: any[]) => any, onItemRotate?: (...a: any[]) => any, oeffnungen?: any[]}} props m */
+/** @param {{polygon: Array<{x: number, z: number}>, items?: any[], selectable?: boolean, onSelect?: (...a: any[]) => any, selectedId?: any, band?: any, kollisionIds?: any[], maxW?: number, maxH?: number, onItemMove?: (...a: any[]) => any, onItemRotate?: (...a: any[]) => any, oeffnungen?: any[], bewegungFuer?: ((it: any) => Array<{x: number, y: number, w: number, h: number}>)|null}} props m
+ *   bewegungFuer: movement areas per item from the host (moebelBewegung.bewegungsRechtecke with the room's norm); default the
+ *   ASR A1.2 band of 1,00 m (the workplace sheet) */
 export default function MoebelDraufsicht({
   polygon, items = [], selectable = false, onSelect, selectedId = null, band = null,
-  kollisionIds = [], maxW = 560, maxH = 260, onItemMove, onItemRotate, oeffnungen = [],
+  kollisionIds = [], maxW = 560, maxH = 260, onItemMove, onItemRotate, oeffnungen = [], bewegungFuer = null,
 }) {
   const svgRef = useRef(null);
   const plan = useMemo(() => {
@@ -205,17 +207,17 @@ export default function MoebelDraufsicht({
         />
       )}
 
-      {/* Bewegungsflächen der Möbel (grün gestrichelt, ASR A1.2) — unter den Möbeln */}
-      {items.map((it) => {
-        const bf = bewegungsflaecheRect(it);
-        if (!bf) return null;
-        return (
+      {/* Bewegungsflächen der Möbel (grün gestrichelt) — unter den Möbeln; Regel vom Aufrufer, sonst das ASR-A1.2-Band */}
+      {items.flatMap((it) => {
+        const liste = bewegungFuer ? bewegungFuer(it) : [bewegungsflaecheRect(it)].filter(Boolean);
+        return liste.map((bf, i) => (
           <rect
-            key={`bf-${it.id}`}
+            key={`bf-${it.id}-${i}`}
+            data-testid="md-bewegung"
             x={X(bf.x)} y={Z(bf.y)} width={bf.w * SCALE} height={bf.h * SCALE}
             fill="rgba(45, 164, 78, 0.10)" stroke="#2da44e" strokeWidth="1" strokeDasharray="4 3"
           />
-        );
+        ));
       })}
 
       {/* Möbel */}

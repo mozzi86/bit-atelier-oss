@@ -46,7 +46,7 @@ import { schnittRahmen, schnittRahmenAus, schnittLinieFormen } from "@core/lib/b
 import { deckenLage, geschosshoehe, elevationOf } from "@core/lib/bauteil/hoehen.js"; // 107-02: slab thickness and side from the slab (default 0.25 m standing on its plane)
 import { treppePlan } from "@core/lib/plan/treppePlan.js";
 import { treppenImSchnitt } from "@core/lib/plan/treppeSchnitt.js"; // 115-13 part 2: stairs in the section // 108-06 / 115-13: stair symbol of every type (+ railing) on the sheet
-import { gaubeBerechnen, gaubeImSchnitt, gaubeDachLinien } from "@core/lib/bauteil/gauben.js"; // 108-13: dormer outline in the top storey; 2.3: dormer in the section
+import { gaubeBerechnen, gaubeImSchnitt, gaubeDachLinien, gaubenPfosten } from "@core/lib/bauteil/gauben.js"; // 108-13: dormer outline in the top storey; 2.3: dormer in the section
 import { dachgeschossHoehen, dachgeschossHoehenLinien, hoehenLinienAnker, hoehenLinienText } from "@core/lib/bauteil/hoehenLinien.js"; // 124-12: lines of clear height in the attic
 import { vordachBerechnen, vordachImSchnitt } from "@core/lib/bauteil/vordach.js"; // W-1118-29: canopy outline in its storey and in the section
 import { kaminImGeschoss, kaminGrundriss } from "@core/lib/bauteil/kamin.js"; // W-1118-07: chimney shaft in the plan
@@ -65,13 +65,16 @@ import { oeffnungsMasse, oeffnungsTyp, oeffnungMitte_m } from "@core/lib/bauteil
 import { istFestverglasungUnten } from "@core/lib/bauteil/verglasung.js"; // 124-10: plan mark of the fixed lower glazing on PDF/DXF
 import { globaleTraufhoehe_m } from "@core/lib/bauteil/ebenen.js"; // 108-02: the one eaves height
 import { autoEnvOpenings, regelOeffnungenFuerPlan } from "@core/lib/bauteil/regelOeffnungen.js"; // 108-04: the one list of rule openings
-import { oeffnungenImSchnitt } from "@core/lib/bauteil/huellOeffnungen.js"; // 108-04: openings of the back wall in the section
+import { oeffnungenImSchnitt, pfostenListe } from "@core/lib/bauteil/huellOeffnungen.js"; // 108-04: openings of the back wall in the section
 import { baenderNachStruktur, darstellungsWerte, elementDarstellung, optionenFuer, schichtSichtbar, schnittGruppenNachStruktur, wandFunktionen, wandSchichtStreifen } from "@core/lib/plan/ansichtszustand.js";
 import { schnittMassInhalt, schnittMassLayout, koteText } from "./schnittMasse.js"; // 115-02: one layout of the section dimensions for screen and sheet
 import { normiereDrehung, drehePunkt, drehePunktZurueck, nordRichtung } from "@core/lib/plan/planDrehung.js"; // 115-04: sheet orientation
 import { planKetten, kettenElemente, kettenPruefung } from "./planMassketten.js"; // W-1118-21: dimension chains of the floor plan sheet
 import { istAbbruch, abbruchKreuzeImMassstab, ABBRUCH_KREUZ_MM } from "@core/lib/plan/abbruchLinie.js"; // D-115-44: demolition line x — x — x
-import { planartHoehe_mm } from "@core/lib/plan/planart.js"; // D-115-42: plan-type block above the title block
+import { bueroZeile, bueroName, bueroTitel } from "@core/lib/bueroProfil.js";
+import { planartHoehe_mm, signaturZusatz } from "@core/lib/plan/planart.js"; // D-115-42: plan-type block above the title block
+import { wandZuege } from "@core/lib/bauteil/wandZuege.js";
+import { innenwaendeImSchnitt } from "@core/lib/plan/innenwandSchnitt.js"; // Musterhaus review 15.12.2026: drawn walls in the section // Musterhaus review 15.12.2026: joined wall runs (L / T / X) of plain walls
 
 export { koteText }; // 115-02: moved to schnittMasse.js (the screen section uses it too); still exported here for its readers
 
@@ -177,9 +180,11 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
   /** @type {any[]} */
   const el = [];
   const auf = (arr) => (Array.isArray(arr) ? arr : []).filter((x) => (x.level || 0) === level);
+  // 107-12: with rules the look goes through elementDarstellung (first matching rule; the status wins in renovation lenses)
+  const aussehen = (/** @type {string|null|undefined} */ status, /** @type {Record<string, any>|null} */ werte, fill = POCHE) =>
+    /** @type {any} */ (regeln && werte ? elementDarstellung(brille, { ...werte, status }, regeln, { sw, standard: { fill, stroke: "#18181b" } }) : planDarstellung(brille, status, { sw }));
   const poly = (pts, status, { schnitt = true, fill = POCHE, ebene = "wand", werte = /** @type {Record<string, any>|null} */ (null) } = {}) => {
-    // 107-12: with rules the look goes through elementDarstellung (first matching rule; the status wins in renovation lenses)
-    const lk = /** @type {any} */ (regeln && werte ? elementDarstellung(brille, { ...werte, status }, regeln, { sw, standard: { fill, stroke: "#18181b" } }) : planDarstellung(brille, status, { sw }));
+    const lk = aussehen(status, werte, fill);
     el.push({ art: "poly", pts, fill: lk?.leer ? null : lk ? lk.fill : fill, stroke: lk ? lk.stroke : "#18181b", breite_mm: lk?.breite_mm ?? (schnitt ? lg.schnitt : lg.ansicht), dash: lk?.dash, deckkraft: lk?.opacity ?? 1, ebene });
     // 97-04b: S/W new build — 45° hatch, 2 mm apart on paper [ASSUMED usual spacing]. 107-12: switchable (optionen.schraffurStatus).
     if (lk?.schraffur && opt?.schraffurStatus !== false) for (const [p, q] of schraffur(pts, (2 * massstab) / 1000)) el.push({ art: "poly", pts: [p, q], fill: null, stroke: "#18181b", breite_mm: lg.duenn, offen: true, ebene: "schraffur" });
@@ -241,6 +246,8 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
       el.push({ art: "poly", pts: erg.frontLinie, fill: null, stroke: "#18181b", breite_mm: lg.ansicht, dash: "3 2", offen: true, ebene: "gaube" });
       // a flush dormer's window in the knee wall is drawn as the hull opening (envOpenings incl. gaubenHuellOeffnungen), not twice
       if (erg.fenster && !erg.fenster.kniestock) el.push({ art: "poly", pts: erg.fenster.punkte3d.slice(0, 2).map((p) => ({ x: p.x, z: p.z })), fill: null, stroke: "#18181b", breite_mm: lg.schnitt, offen: true, ebene: "gaube" });
+      // Musterhaus 15.12.2026: casement posts of that window as short marks across it
+      if (erg.fenster && !erg.fenster.kniestock) for (const [a, b] of gaubenPfosten(erg.fenster, 0.08)) el.push({ art: "poly", pts: [a, b], fill: null, stroke: "#18181b", breite_mm: lg.ansicht, offen: true, ebene: "gaube" });
       merke("gauben", g, erg.grundriss);
     }
   }
@@ -308,7 +315,7 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
     if (verschnitten(k, status, w, werte)) return;
     const streifen = streifenModus ? wandSchichtStreifen(w) : null;
     if (!streifen) {
-      if (sd === "gesamt" || wandFunktionen(w).some((f) => schichtSichtbar(f, sd, werte.tragend))) poly(wandPolygon(w), status, { werte });
+      if (sd === "gesamt" || wandFunktionen(w).some((f) => schichtSichtbar(f, sd, werte.tragend))) zugWaende.push({ w, k, status, werte });
       return;
     }
     for (const b of baenderNachStruktur(streifen, streifen.map((x) => x.funktion), sd, werte.tragend)) {
@@ -319,12 +326,42 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
   };
   /** @type {Map<string, any>} 107-12: host wall records of this storey (opening symbols) */
   const wandJe = new Map();
-  /** @type {Map<string, Array<{mitte_u: number, breite: number}>>} W-1118-21: the openings DRAWN per wall (the chains measure these) */
+  /** @type {Map<string, Array<{mitte_u: number, breite: number, pfosten?: number[]}>>} W-1118-21: the openings DRAWN per wall (the chains measure these; Musterhaus 15.12.2026: + casement posts) */
   const gezeichneteOeffnungen = new Map();
+  /**
+   * Musterhaus review 15.12.2026: plain walls (no build-up, no cleaned layers) are collected and drawn as joined runs (wandZuege.js): one
+   * fill per wall (its body, ends extended into the joint) without an outline on layer "wand", then one outline per run of walls with
+   * the same look on layer "wand_umriss" (DXF A_WAND) — an L corner without the notch of d/2, no line of
+   * one wall inside another at a T or X joint. Drawn once after the wall loops, before the openings cut the poché.
+   * @type {Array<{w: any, k: string, status: string|null|undefined, werte: Record<string, any>|null}>}
+   */
+  const zugWaende = [];
+  const zuegeZeichnen = () => {
+    if (!zugWaende.length) return;
+    const look = new Map(zugWaende.map((z) => [z.k, aussehen(z.status, z.werte)]));
+    const schluessel = (/** @type {any} */ lk) => JSON.stringify(lk ? [lk.leer, lk.fill, lk.stroke, lk.breite_mm, lk.dash, lk.opacity, lk.schraffur] : null);
+    const { koerper, ringe } = wandZuege(zugWaende.map((z) => ({ schluessel: z.k, wand: z.w, gruppe: schluessel(look.get(z.k)) + (istAbbruch(z.status) ? "|abbruch" : "") })));
+    for (const z of zugWaende) {
+      const lk = look.get(z.k);
+      for (const t of [koerper.get(z.k) || wandPolygon(z.w)]) {
+        // an empty look (outline only) keeps its element without a fill: one element per wall on layer "wand" in every look
+        el.push({ art: "poly", pts: t, fill: lk?.leer ? null : lk ? lk.fill : POCHE, stroke: null, breite_mm: 0, deckkraft: lk?.opacity ?? 1, ebene: "wand" });
+        if (!lk?.leer && lk?.schraffur && opt?.schraffurStatus !== false) for (const [p, q] of schraffur(t, (2 * massstab) / 1000)) el.push({ art: "poly", pts: [p, q], fill: null, stroke: "#18181b", breite_mm: lg.duenn, offen: true, ebene: "schraffur" });
+      }
+    }
+    const erster = new Map();
+    for (const z of zugWaende) { const g = schluessel(look.get(z.k)) + (istAbbruch(z.status) ? "|abbruch" : ""); if (!erster.has(g)) erster.set(g, z); }
+    for (const r of ringe) {
+      const z = erster.get(r.gruppe), lk = z ? look.get(z.k) : null;
+      el.push({ art: "poly", pts: r.pts, fill: null, stroke: lk ? lk.stroke : "#18181b", breite_mm: lk?.breite_mm ?? lg.schnitt, dash: lk?.dash, deckkraft: lk?.opacity ?? 1, ebene: "wand_umriss" });
+      if (lk && z && istAbbruch(z.status)) for (const [p, q] of abbruchKreuzeImMassstab(r.pts, massstab)) el.push({ art: "poly", pts: [p, q], fill: null, stroke: lk.stroke, breite_mm: lg.duenn, deckkraft: lk.opacity ?? 1, offen: true, ebene: "abbruch" });
+    }
+    zugWaende.length = 0;
+  };
   if (zeige("shell")) for (const w of (model?.walls || []).filter((w) => w.level === level)) {
     const pts = wandPolygon(w);
     if (ansicht) wandMitAnsicht(w, `env:${w.level}:${w.edge}`, huelleStatus, darstellungsWerte({ ...w, huelle: true }, "wand", { tragend: true }));
-    else if (!verschnitten(`env:${w.level}:${w.edge}`, huelleStatus)) poly(pts, huelleStatus);
+    else if (!verschnitten(`env:${w.level}:${w.edge}`, huelleStatus)) zugWaende.push({ w, k: `env:${w.level}:${w.edge}`, status: huelleStatus, werte: null });
     wandJe.set(`env:${w.level}:${w.edge}`, w);
     wirte.set(`env:${w.level}:${w.edge}`, pts);
     if (markGuids.size) merkeGuid(huellwandGuid(kiMarken?.projektId ?? null, w.level, w.edge), pts);
@@ -335,15 +372,16 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
       // W-1118-08: a pre-wall / shelf wall ending below the cut plane is seen from above — outline in the view weight, no poché
       if (wandUnterSchnitt(w, geschosse ?? undefined, schnittHoehe)) el.push({ art: "poly", pts, fill: null, stroke: "#18181b", breite_mm: lg.ansicht, ebene: "wand" });
       else if (ansicht) wandMitAnsicht(w, `cw:${w._idx}`, w.status, darstellungsWerte(w, "wand"));
-      else if (!verschnitten(`cw:${w._idx}`, w.status)) poly(pts, w.status);
+      else if (!verschnitten(`cw:${w._idx}`, w.status)) zugWaende.push({ w, k: `cw:${w._idx}`, status: w.status, werte: null });
       merke("customWalls", w, pts); wirte.set(`cw:${w._idx}`, pts); wandJe.set(`cw:${w._idx}`, w);
     }
     for (const w of auf(werkstattWaende)) {
       if (w.huelle || !w.a || !w.b || !planDarstellung(brille, w.status, { sw })) continue;
       const ww = { ...w, thickness: w.dicke_m };
       if (ansicht) wandMitAnsicht(ww, `wt:${w.guid ?? ""}`, w.status, darstellungsWerte(ww, "wand"));
-      else poly(wandPolygon(ww), w.status);
+      else zugWaende.push({ w: ww, k: `wt:${w.guid ?? ""}`, status: w.status, werte: null });
     }
+    zuegeZeichnen();
     // W-1118-07: the chimney shaft in every storey it passes — body as cut poché, each flue open with its two diagonals (ebene "kamin")
     if (kaminImGeschoss(kamin, level)) {
       const g = kaminGrundriss(/** @type {import("@core/lib/bauteil/kamin.js").KaminElement} */ (kamin));
@@ -364,6 +402,7 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
       el.push({ art: "poly", pts: g.koerper, fill: POCHE, stroke: "#18181b", breite_mm: lg.schnitt, ebene: "lichtschacht" });
     }
   }
+  zuegeZeichnen(); // hull walls when the drawn walls are switched off
   if (zeige("columns")) for (const c of auf(customColumns)) {
     const h = (c.size || 0.4) / 2;
     const pts = [{ x: c.x - h, z: c.z - h }, { x: c.x + h, z: c.z - h }, { x: c.x + h, z: c.z + h }, { x: c.x - h, z: c.z + h }];
@@ -397,7 +436,9 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
     const symbol = (/** @type {any} */ w, /** @type {number} */ mitte_u, /** @type {number} */ breite, /** @type {string} */ art, /** @type {string} */ k, /** @type {any} */ rec = null) => {
       const tiefe = sichtbareTiefe.get(k);
       if (tiefe === null) return; // wall hidden by the structure display: its openings go with it
-      if (massketten) gezeichneteOeffnungen.set(k, [...(gezeichneteOeffnungen.get(k) || []), { mitte_u, breite }]);
+      // Musterhaus 15.12.2026: casement posts of a window (m from its start), drawn across the wall and measured by the chain
+      const pfosten = art === "window" ? pfostenListe(rec?.pfosten_m, breite) : [];
+      if (massketten) gezeichneteOeffnungen.set(k, [...(gezeichneteOeffnungen.get(k) || []), { mitte_u, breite, ...(pfosten.length ? { pfosten } : {}) }]);
       const g = wandGeometrie(w);
       const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) || 1;
       const dx = (w.b.x - w.a.x) / len, dz = (w.b.z - w.a.z) / len;
@@ -409,6 +450,7 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
       // the cut in the wall: white fill over the poché (the DXF leaves openings unfilled, dxfPlaene.js)
       el.push({ art: "poly", pts: [P(-hw, hh), P(hw, hh), P(hw, -hh), P(-hw, -hh)], fill: "#ffffff", stroke: "#18181b", breite_mm: lg.ansicht, ebene: "oeffnung" });
       if (art === "window" && opt.fensterSymbol) el.push({ art: "poly", pts: [P(-hw, 0), P(hw, 0)], fill: null, stroke: "#18181b", breite_mm: lg.duenn, offen: true, ebene: "oeffnung" });
+      for (const p of pfosten) el.push({ art: "poly", pts: [P(-hw + p, hh), P(-hw + p, -hh)], fill: null, stroke: "#18181b", breite_mm: lg.ansicht, offen: true, ebene: "oeffnung" });
       // 124-10: fixed lower glazing = a second glass line 4 cm off the axis (same mark as the screen plan, BimPlan2D festSymbol)
       if (art === "window" && opt.fensterSymbol && istFestverglasungUnten(rec)) el.push({ art: "poly", pts: [P(-hw, 0.04), P(hw, 0.04)], fill: null, stroke: "#18181b", breite_mm: lg.duenn, offen: true, ebene: "oeffnung" });
       if (art === "oeffnung" && opt.durchbruchSymbol) {
@@ -563,7 +605,8 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
  * vertical axis is stored as z = -height so vektorPlanPdf (y down) draws it upright without a second path.
  * 115-02: the level marks (left) and the height chains (right: detail, storeys, overall) come from schnittMasse.js — the same
  * layout as the screen section, no text on another one; numbers of the vertical chains carry `drehung_grad: -90`.
- * @param {{model: any, storeyHeight?: number, layerVis?: Record<string, boolean>|null, brille?: any, huelleStatus?: string|null, sw?: boolean, massstab?: number, schnittFlaechen?: Array<{schluessel: string, schicht?: number, ringe: Array<Array<{x: number, h: number}>>}>|null, ansicht?: {strukturdarstellung?: string}|null, dach?: any, achse?: "x"|"z"|null, gelaende?: {bestand?: Array<{s_m: number, h_m: number}>|null, neu?: Array<{s_m: number, h_m: number}>|null, annahme?: boolean}|null, vordaecher?: any[], gauben?: any[], geschosse?: any, autoFenster?: {aus?: boolean, kanten?: Record<string, boolean>}|null, oeffnungen?: any[]|null, treppen?: any[]|null, lichtschaechte?: any[]|null, schnittLinie?: {lage_m?: number, umgekehrt?: boolean}|null}} e
+ * @param {{model: any, storeyHeight?: number, layerVis?: Record<string, boolean>|null, brille?: any, huelleStatus?: string|null, sw?: boolean, massstab?: number, schnittFlaechen?: Array<{schluessel: string, schicht?: number, ringe: Array<Array<{x: number, h: number}>>}>|null, ansicht?: {strukturdarstellung?: string}|null, dach?: any, achse?: "x"|"z"|null, gelaende?: {bestand?: Array<{s_m: number, h_m: number}>|null, neu?: Array<{s_m: number, h_m: number}>|null, annahme?: boolean}|null, vordaecher?: any[], gauben?: any[], geschosse?: any, autoFenster?: {aus?: boolean, kanten?: Record<string, boolean>}|null, oeffnungen?: any[]|null, treppen?: any[]|null, decken?: any[]|null, lichtschaechte?: any[]|null, schnittLinie?: {lage_m?: number, umgekehrt?: boolean}|null, waende?: any[]|null, fenster?: any[]|null}} e
+ *   decken: the drawn slabs (customSlabs) — the floor under an inner opening whose sill is stated from it
  *   schnittLinie (115-08): stored position (m, plan coordinate across the line) and view direction of this section's line
  *   (schnittRahmen.schnittLinieAus); null = through the origin, as before (byte-identical)
  *   oeffnungen (108-04): the resolved hull openings (huellOeffnungen.huellOeffnungenListe: placed + rule, real sizes, transom) — the back
@@ -585,7 +628,7 @@ export function planGrafik({ model, level, customWalls = [], customColumns = [],
  * @returns {ReturnType<typeof planGrafik>}  markiert is always empty (106-11 review): the section marks no element, so the note
  *   on the sheet says "0 von n Bauteilen auf diesem Blatt markiert" instead of staying silent about it.
  */
-export function schnittGrafik({ model: modellRoh, storeyHeight = 3, layerVis = null, brille = null, huelleStatus = null, sw = false, massstab = 100, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null, vordaecher = [], gauben = [], geschosse = null, autoFenster = null, treppen = null, oeffnungen = null, lichtschaechte = null, schnittLinie = null }) {
+export function schnittGrafik({ model: modellRoh, storeyHeight = 3, layerVis = null, brille = null, huelleStatus = null, sw = false, massstab = 100, schnittFlaechen = null, ansicht = null, dach = null, achse = null, gelaende = null, vordaecher = [], gauben = [], geschosse = null, autoFenster = null, treppen = null, oeffnungen = null, lichtschaechte = null, schnittLinie = null, waende = null, fenster = null, decken = null }) {
   // 115-08 (W-1115-08): the ONE section frame — axis plus the stored position / view direction of the line (schnittRahmen.js); without
   // `schnittLinie` the standard frame, i.e. the section of before (byte-identical)
   const R = schnittRahmen(achse === "z" ? "z" : "x", schnittLinie);
@@ -723,13 +766,26 @@ export function schnittGrafik({ model: modellRoh, storeyHeight = 3, layerVis = n
   if (dachUnten && dachOben && zeige("attika")) {
     geschnitten([...dachUnten.punkte, ...[...dachOben.punkte].reverse()].map((p) => ({ x: p.s_m, z: Z(p.h_m) })), null, "dach");
   }
-  // 115-13 part 2 / 108-07: stairs from the one projection of @core (treppenImSchnitt, the same as the screen section) — seen treads in
-  // view weight, cut treads filled (poché), handrails as fine lines; ebene "treppe" (DXF A_TREPPE). The raw model gives each stair its floor.
-  if (zeige("walls") && Array.isArray(treppen) && treppen.length) {
-    const ts = treppenImSchnitt(treppen, modellRoh, geschosse, R);
+  // 115-13 part 2 / 108-07: stairs from the one projection of @core (treppenImSchnitt, the same as the screen section); Musterhaus review
+  // 15.12.2026: and the drawn walls (innenwandSchnitt.js). Seen parts are painted from the farthest to the nearest with a white fill, so
+  // a nearer part hides what lies behind it (a seen wall keeps its openings: they are drawn white-less on top as outlines); then the cut
+  // parts: stairs and walls as poché (walls with their openings left out), handrails as fine lines. Stairs on layer "treppe" (DXF
+  // A_TREPPE), walls on "wand". The raw model gives each stair its floor.
+  if (zeige("walls") && ((Array.isArray(treppen) && treppen.length) || (Array.isArray(waende) && waende.length))) {
+    const ts = treppenImSchnitt(Array.isArray(treppen) ? treppen : [], modellRoh, geschosse, R);
+    const iw = innenwaendeImSchnitt(Array.isArray(waende) ? waende : [], fenster, geschosse, R, { huelle: modellRoh?.slabs, gezeichnet: decken });
     const zuPts = (/** @type {Array<{s_m: number, h_m: number}>} */ r) => r.map((q) => ({ x: q.s_m, z: Z(q.h_m) }));
-    for (const f of ts.ansicht) el.push({ art: "poly", pts: zuPts(f.ring), fill: null, stroke: "#18181b", breite_mm: lg.duenn, ebene: "treppe" });
-    for (const f of ts.geschnitten) el.push({ art: "poly", pts: zuPts(f.ring), fill: POCHE, stroke: "#18181b", breite_mm: lg.duenn, ebene: "treppe" });
+    /** @type {Array<{tiefe: number, zeichne: () => void}>} */
+    const gesehen = [
+      ...ts.ansicht.map((t) => ({ tiefe: t.tiefe_m ?? 0, zeichne: () => { el.push({ art: "poly", pts: zuPts(t.ring), fill: "#ffffff", stroke: "#18181b", breite_mm: lg.duenn, ebene: "treppe" }); } })),
+      ...iw.ansicht.map((w) => ({ tiefe: w.tiefe_m, zeichne: () => {
+        el.push({ art: "poly", pts: rechteck(w.s0, w.s1, w.h0, w.h1), fill: "#ffffff", stroke: "#18181b", breite_mm: lg.ansicht, ebene: "wand" });
+        for (const o of w.oeffnungen) el.push({ art: "poly", pts: rechteck(o.s0, o.s1, o.h0, o.h1), fill: null, stroke: "#18181b", breite_mm: lg.duenn, ebene: "wand" });
+      } })),
+    ].sort((x, y) => y.tiefe - x.tiefe);
+    for (const g of gesehen) g.zeichne();
+    for (const t of ts.geschnitten) el.push({ art: "poly", pts: zuPts(t.ring), fill: POCHE, stroke: "#18181b", breite_mm: lg.duenn, ebene: "treppe" });
+    for (const w of iw.geschnitten) geschnitten(rechteck(w.s0, w.s1, w.h0, w.h1), w.wand?.status ?? null, "wand");
     for (const l of ts.handlauf) linie(zuPts(l.punkte), lg.duenn, "treppe");
   }
   // 108-04: the openings of the back wall seen in elevation from the ONE hull list (huellOeffnungen.oeffnungenImSchnitt, the same
@@ -852,7 +908,8 @@ async function blattZeichnen(doc, schriften, grafik, { massstab, projekt = "", p
       page.drawSvgPath(d, {
         x: ox, y: oy, scale: PT,
         color: e.fill ? farbe(e.fill) : undefined, opacity: e.fill ? (e.deckkraft ?? 1) : undefined,
-        borderColor: farbe(e.stroke), borderWidth: e.breite_mm, borderOpacity: e.deckkraft ?? 1,
+        // Musterhaus review 15.12.2026: fill pieces of a wall run carry no stroke (the run's outline is its own element)
+        borderColor: e.stroke ? farbe(e.stroke) : undefined, borderWidth: e.stroke ? e.breite_mm : 0, borderOpacity: e.deckkraft ?? 1,
         borderDashArray: e.dash ? e.dash.split(/\s+/).map(Number) : undefined,
       });
     } else {
@@ -887,8 +944,18 @@ async function blattZeichnen(doc, schriften, grafik, { massstab, projekt = "", p
     const y = ky + kh - (6 + n * KOPF_ZEILE_MM) * PT;
     page.drawText(winAnsi(label), { x: kx + 3 * PT, y, size: 2.3 * PT, font, color: rgb(0.4, 0.4, 0.45) });
     // project and plan names may hold characters outside WinAnsi (106-11 review); long values are cut to the field
-    page.drawText(kuerzen(winAnsi(String(wert || "—")), f, 3 * PT, (RAND.kopfB - 35) * PT), { x: kx + 32 * PT, y, size: 3 * PT, font: f, color: rgb(0.08, 0.08, 0.1) });
+    page.drawText(kuerzen(winAnsi(String(wert || "—")), f, 3 * PT, (RAND.kopfB - (bueroZeile ? 91 : 35)) * PT), { x: kx + 32 * PT, y, size: 3 * PT, font: f, color: rgb(0.08, 0.08, 0.1) });
   };
+  if (bueroZeile) {
+    const { bueroLogo } = await import("@core/lib/bueroDruck.js");
+    const x = kx + kb - 53 * PT;
+    const y = ky + kh - 17 * PT;
+    page.drawLine({start:{x:x-3*PT,y:ky+10*PT},end:{x:x-3*PT,y:ky+kh},thickness:0.45*PT,color:rgb(0.06,0.72,0.51)});
+    if (bueroLogo) page.drawImage(await doc.embedPng(bueroLogo), {x,y,width:13*PT,height:13*PT});
+    page.drawText("BIT-Atelier", {x:x+16*PT,y:y+5*PT,size:4*PT,font:fett});
+    page.drawText(kuerzen(winAnsi(bueroName), fett, 3.3*PT, 50*PT), {x,y:y-6*PT,size:3.3*PT,font:fett});
+    page.drawText(kuerzen(winAnsi(bueroTitel), font, 3*PT, 50*PT), {x,y:y-11*PT,size:3*PT,font});
+  }
   zeile("Projekt", projekt, 0, fett);
   zeile("Planinhalt", planinhalt, 1);
   zeile("Brille", brille ? brille.label : "Eingabe", 2);
@@ -925,14 +992,24 @@ async function blattZeichnen(doc, schriften, grafik, { massstab, projekt = "", p
     if (planart.unterschriften.length) {
       page.drawLine({ start: { x: kx, y: oben }, end: { x: kx + kb, y: oben }, thickness: 0.25 * PT, color: grau });
       const b = kb / planart.unterschriften.length;
+      const extra = signaturZusatz(planart);
+      if (extra && planart.freigabe) {
+        const bilder = [planart.freigabe.stempel, planart.freigabe.signatur].filter(Boolean);
+        const platz = (b - 6 * PT) / bilder.length;
+        for (const [i, bild] of bilder.entries()) {
+          const png = await doc.embedPng(bild);
+          const {width, height} = png.scaleToFit(platz - PT, 31 * PT);
+          page.drawImage(png, { x: kx + b + 3*PT + i*platz + (platz-width)/2, y: oben - 33*PT, width, height });
+        }
+      }
       planart.unterschriften.forEach((u, i) => {
         const x0 = kx + i * b;
-        if (i) page.drawLine({ start: { x: x0, y: oben }, end: { x: x0, y: oben - 16 * PT }, thickness: 0.25 * PT, color: grau });
+        if (i) page.drawLine({ start: { x: x0, y: oben }, end: { x: x0, y: oben - (16 + extra) * PT }, thickness: 0.25 * PT, color: grau });
         // the signature line 5 mm above the box bottom, the label below it
-        page.drawLine({ start: { x: x0 + 3 * PT, y: oben - 11 * PT }, end: { x: x0 + b - 3 * PT, y: oben - 11 * PT }, thickness: 0.2 * PT, color: dunkel });
-        page.drawText(kuerzen(winAnsi(u), font, 2 * PT, b - 6 * PT), { x: x0 + 3 * PT, y: oben - 14 * PT, size: 2 * PT, font, color: grau });
+        page.drawLine({ start: { x: x0 + 3 * PT, y: oben - (11 + extra) * PT }, end: { x: x0 + b - 3 * PT, y: oben - (11 + extra) * PT }, thickness: 0.2 * PT, color: dunkel });
+        page.drawText(kuerzen(winAnsi(u), font, 2 * PT, b - 6 * PT), { x: x0 + 3 * PT, y: oben - (14 + extra) * PT, size: 2 * PT, font, color: grau });
       });
-      oben -= 16 * PT;
+      oben -= (16 + extra) * PT;
     }
     if (planart.stempel) {
       page.drawLine({ start: { x: kx, y: oben }, end: { x: kx + kb, y: oben }, thickness: 0.25 * PT, color: grau });

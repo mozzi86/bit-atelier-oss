@@ -47,6 +47,19 @@ const PRIO = {
 // Tab keys that ?tab may name — the `v` values of TABS below.
 const TAB_SCHLUESSEL = ["analysis", "chat", "workflows", "agents", "connections"];
 
+/** Value cell of the project comparison: label and value on one line below lg, a plain table cell from lg on. The gap to the
+ *  next column (lg:pr-3) is set per cell, not here: the last column has none, and a later class cannot undo an earlier one. */
+const WERT_ZELLE = "flex justify-between gap-2 lg:table-cell lg:py-2 text-muted-foreground";
+
+/**
+ * Column name inside a value cell, shown only below lg where the header row is hidden.
+ * @param {{ children: string }} props column name, already translated by the caller with a literal key (so the i18n guard sees it)
+ * @returns {import("react").JSX.Element}
+ */
+function ZellenName({ children }) {
+  return <span className="text-xs lg:hidden">{children}</span>;
+}
+
 export default function AIDashboard() {
   const { projectId } = useProject();
   const zugriff = useZugriff();
@@ -237,9 +250,11 @@ export default function AIDashboard() {
           {MET.map((m, i) => (
             <motion.div key={i} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
               <Card className="border-0 shadow-sm bg-white hover:shadow-md transition-shadow h-full">
-                <CardContent className="p-5 flex items-center gap-3">
+                {/* Narrow tiles (phone, and four in a row beside the sidebar at lg): icon above the text, otherwise
+                    "Planungsfortschritt" is wider than what is left beside it. */}
+                <CardContent className="p-4 sm:p-5 flex flex-col items-start sm:flex-row sm:items-center lg:flex-col lg:items-start xl:flex-row xl:items-center gap-3">
                   <div className={`p-2.5 rounded-xl ${m.tint} shrink-0`}><m.icon className={`w-5 h-5 ${m.color}`} /></div>
-                  <div><div className="text-2xl font-bold leading-none text-slate-800">{m.value}</div><div className="text-xs text-slate-500 mt-1">{m.label}</div></div>
+                  <div className="min-w-0 max-w-full break-words"><div className="text-2xl font-bold leading-none text-slate-800">{m.value}</div><div className="text-xs text-slate-500 mt-1">{m.label}</div></div>
                 </CardContent>
               </Card>
             </motion.div>
@@ -293,33 +308,35 @@ export default function AIDashboard() {
                         <p className="text-sm text-slate-400">Keine Projekte vorhanden.</p>
                       ) : (
                         <div className="overflow-x-auto">
-                          <table className="w-full text-sm">
-                            <thead>
-                              <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
-                                <th className="py-2 pr-3 font-medium">Projekt</th>
-                                <th className="py-2 pr-3 font-medium">Status</th>
-                                <th className="py-2 pr-3 font-medium">HOAI-Fortschritt</th>
-                                <th className="py-2 pr-3 font-medium text-right">Fläche</th>
-                                <th className="py-2 pr-3 font-medium text-right">Offene Tickets</th>
-                                <th className="py-2 font-medium text-right">Fertigstellung</th>
+                          {/* Below lg six columns do not fit beside the sidebar (488 px in 374 px): each project becomes a block with
+                              labelled values. The roles keep the table semantics that display: grid/block takes away. */}
+                          <table role="table" className="block w-full text-sm lg:table">
+                            <thead role="rowgroup" className="hidden lg:table-header-group">
+                              <tr role="row" className="text-left text-xs text-slate-500 border-b border-slate-200">
+                                <th role="columnheader" className="py-2 pr-3 font-medium">Projekt</th>
+                                <th role="columnheader" className="py-2 pr-3 font-medium">Status</th>
+                                <th role="columnheader" className="py-2 pr-3 font-medium">HOAI-Fortschritt</th>
+                                <th role="columnheader" className="py-2 pr-3 font-medium text-right">Fläche</th>
+                                <th role="columnheader" className="py-2 pr-3 font-medium text-right">Offene Tickets</th>
+                                <th role="columnheader" className="py-2 font-medium text-right">Fertigstellung</th>
                               </tr>
                             </thead>
-                            <tbody>
+                            <tbody role="rowgroup" className="block lg:table-row-group">
                               {allProjects.map((p) => {
                                 const si = statusInfo(p.status);
                                 const area = projectArea(p);
                                 const isCurrent = p.id === projectId;
                                 return (
-                                  <tr key={p.id} className={`border-b border-slate-100 last:border-0 ${isCurrent ? "bg-muted" : ""}`}>
-                                    <td className="py-2 pr-3 font-medium text-slate-800">
+                                  <tr role="row" key={p.id} className={`grid grid-cols-1 gap-x-4 gap-y-1 px-2 py-3 sm:grid-cols-[1.25fr_1fr] lg:table-row border-b border-slate-100 last:border-0 ${isCurrent ? "bg-muted" : ""}`}>
+                                    <td role="cell" className="sm:col-span-2 lg:py-2 lg:pr-3 font-medium text-slate-800">
                                       {p.name}
                                       {isCurrent && <Badge variant="outline" className="ml-2 text-[10px] border-primary text-foreground">Aktuell</Badge>}
                                     </td>
-                                    <td className="py-2 pr-3"><Badge className={`${si.color} border-0 font-normal`}>{si.label}</Badge></td>
-                                    <td className="py-2 pr-3 text-slate-600">{hoaiPhaseShort(p)} · {hoaiProgress(p)}%</td>
-                                    <td className="py-2 pr-3 text-right text-slate-600">{area ? fmtArea(area) : "—"}</td>
-                                    <td className="py-2 pr-3 text-right text-slate-600">{openByProject[p.id] || 0}</td>
-                                    <td className="py-2 text-right text-slate-600">{p.completion_date ? new Date(p.completion_date).getFullYear() : "—"}</td>
+                                    <td role="cell" className="sm:col-span-2 lg:py-2 lg:pr-3"><Badge className={`${si.color} border-0 font-normal`}>{si.label}</Badge></td>
+                                    <td role="cell" className={`${WERT_ZELLE} lg:pr-3`}><ZellenName>{t("HOAI-Fortschritt")}</ZellenName>{hoaiPhaseShort(p)} · {hoaiProgress(p)}%</td>
+                                    <td role="cell" className={`${WERT_ZELLE} lg:pr-3 lg:text-right`}><ZellenName>{t("Fläche")}</ZellenName>{area ? fmtArea(area) : "—"}</td>
+                                    <td role="cell" className={`${WERT_ZELLE} lg:pr-3 lg:text-right`}><ZellenName>{t("Offene Tickets")}</ZellenName>{openByProject[p.id] || 0}</td>
+                                    <td role="cell" className={`${WERT_ZELLE} lg:text-right`}><ZellenName>{t("Fertigstellung")}</ZellenName>{p.completion_date ? new Date(p.completion_date).getFullYear() : "—"}</td>
                                   </tr>
                                 );
                               })}
@@ -388,7 +405,7 @@ export default function AIDashboard() {
               </TabsContent>
 
               <TabsContent value="workflows" className="pt-5">
-                <WorkflowBuilder agents={AI_AGENTS} />
+                <WorkflowBuilder />
               </TabsContent>
 
               <TabsContent value="agents" className="pt-5">

@@ -78,14 +78,14 @@ test.describe("104-10 Pfad-Richtlinie", () => {
     };
     await aufraeumen();
     try {
-      expect((await page.request.post(`${BASIS}/api/entities/Project`, { data: PROJEKT })).ok()).toBe(true);
+      expect((await page.request.post(`${BASIS}/api/entities/Project?kennung=uebernehmen`, { data: PROJEKT })).ok()).toBe(true);
       const jetzt = new Date().toISOString();
       for (const doc of [
         { id: "e2e10410skript", name: "Verweis.pdf", data: "javascript:document.title='gekapert'", size: 10, uploaded_date: jetzt },
         { id: "e2e10410pdf", name: "Echt.pdf", data: "data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK", size: 20, uploaded_date: "2026-01-01T00:00:00.000Z" },
         { id: "e2e10410svg", name: "Zeichnung.svg", data: SVG, size: 60, uploaded_date: "2025-12-01T00:00:00.000Z", mime: "image/svg+xml" },
       ]) {
-        expect((await page.request.post(`${BASIS}/api/entities/Document`, { data: { mime: "application/pdf", ...doc, project_id: PROJEKT.id } })).ok()).toBe(true);
+        expect((await page.request.post(`${BASIS}/api/entities/Document?kennung=uebernehmen`, { data: { mime: "application/pdf", ...doc, project_id: PROJEKT.id } })).ok()).toBe(true);
       }
 
       await page.goto(`/Reports?projekt=${encodeURIComponent(PROJEKT.name)}`);

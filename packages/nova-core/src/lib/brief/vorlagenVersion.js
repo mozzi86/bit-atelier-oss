@@ -12,7 +12,7 @@
  * the fixed PDF also carries the document language (/Lang) and DisplayDocTitle. vorlagen.js keeps a builder for every
  * version up to the one named here (tests/unit/briefSchluss.test.js checks that).
  */
-export const HONORAR_BRIEF_VERSION = Object.freeze({ honorarangebot: 3, auftragsbestaetigung: 3, honorarnachtrag: 3 });
+export const HONORAR_BRIEF_VERSION = Object.freeze({ honorarangebot: 4, auftragsbestaetigung: 4, honorarnachtrag: 4 });
 
 /**
  * First template version of the fee letters whose fixed PDF carries /Lang and DisplayDocTitle. A letter frozen with

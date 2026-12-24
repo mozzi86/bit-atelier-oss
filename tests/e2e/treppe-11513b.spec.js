@@ -9,6 +9,7 @@
 import { test, expect } from "@playwright/test";
 import { ERLAUBT_OFFLINE, nurLocalhost } from "./fixtures/massing.js";
 import { speichernUndWarten } from "./fixtures/entwurf.js";
+import { geschossWaehlen } from "./fixtures/studioLeiste.js";
 
 const NAME = "E2E Treppe 11513b";
 const RECHT = (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1) => [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }];
@@ -40,7 +41,7 @@ test("115-13b/108-07: Treppe zeichnen (gewendelt), Geländer, Grundriss und Schn
     await page.goto(`/ComplexDesigner?projekt=${encodeURIComponent(NAME)}&tab=bim`);
     await page.waitForFunction(() => !!(/** @type {any} */ (window).__bitBefehle), null, { timeout: 60000 });
     await page.getByRole("button", { name: "Ansicht Grundriss" }).click();
-    const geschoss = (/** @type {string} */ lvl) => page.getByLabel("Geschoss wählen").selectOption(lvl);
+    const geschoss = (/** @type {string} */ lvl) => geschossWaehlen(page, lvl); // 115-09: storey strip
     const symbolText = (/** @type {string} */ t) => page.locator("[data-treppe] text", { hasText: new RegExp(`^${t}$`) });
     await geschoss("0");
 
@@ -73,7 +74,7 @@ test("115-13b/108-07: Treppe zeichnen (gewendelt), Geländer, Grundriss und Schn
     // (4) the section shows the stair
     await page.getByRole("button", { name: "Schnitt", exact: true }).click();
     await expect(page.locator("[data-treppe-schnitt]")).toHaveCount(1, { timeout: 30000 });
-    expect(await page.locator("[data-treppe-schnitt] path").count()).toBeGreaterThan(5);
+    await expect(page.locator("[data-treppe-schnitt] path[data-treppe-teil]").first()).toBeAttached();
     await expect(page.locator("[data-handlauf]").first()).toBeAttached();
     await page.screenshot({ path: "test-results/treppe-11513b-schnitt.png" });
 

@@ -1,3 +1,5 @@
+import { bueroZeile } from "@core/lib/bueroProfil.js";
+import { bueroLogo } from "@core/lib/bueroDruck.js";
 // befundHtml.js — standalone HTML summary of a check run (Phase 69-14).
 //
 // Why: the findings package must open WITHOUT any software (plan must-have) —
@@ -132,6 +134,7 @@ export function befundHtml({ projekt = "—", modell = "—", datum = "—", reg
 </head>
 <body>
 <div class="blatt">
+  ${bueroZeile ? `<header><img width="40" height="40" src="${bueroLogo}" alt="BIT-Atelier"> ${esc(bueroZeile)}</header>` : ""}
   <h1>Befund-Zusammenfassung</h1>
   <p class="meta">Projekt: <b>${esc(projekt)}</b> · Modell: ${esc(modell)} · Datum: ${esc(datum)}${regelsatz ? ` · Regelsatz: ${esc(regelsatz)}` : ""}</p>
 

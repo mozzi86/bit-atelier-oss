@@ -15,23 +15,27 @@
 // onGewichteChange), rank badge per card, knock-outs marked, "why rank 1" breakdown. The figures
 // are computed once per list; a slider only re-ranks.
 import React, { useEffect, useMemo, useState } from "react";
-import { useI18n } from "@core/lib/i18n";
+import { useI18n, englischErgaenzen } from "@core/lib/i18n";
+import { EN as EN_PLAN_2030_D } from "@core/lib/i18nTeile/plan-2030-d.js"; // lazy part
+import { gwpWandaufbau } from "@core/lib/bauteil/oekobilanz.js";
 import { KENNZAHLEN, sortiereVorschlaege, uebernehmeVorschlag, vorschlagVeraltet, VORSCHLAEGE_MAX } from "@designer/lib/bebauungsvorschlaege";
 import { useVorschlaege } from "@designer/lib/useVorschlaege";
 import VorschlagKarte, { typologieLabel } from "./VorschlagKarte";
 import VorschlagVergleich from "./VorschlagVergleich";
 import { istRechteck } from "@designer/lib/formGeometrie";
 import { compositeScore } from "@core/lib/compositeScore";
-import { DIMENSIONEN, SCORE_DIMENSIONEN, BUERO_STANDARD, bewertungsWerte, wirksameGewichte } from "@designer/lib/variantenBewertung";
+import { DIMENSIONEN, SCORE_DIMENSIONEN, BUERO_STANDARD, bewertungsWerte, co2AufbauText, wirksameGewichte } from "@designer/lib/variantenBewertung";
+
+englischErgaenzen(EN_PLAN_2030_D);
 
 /** 86-05c: proposals compared side by side at most (plan: 2–4; four columns fit 1280 px with scroll). */
 export const VERGLEICH_MAX = 4;
 
 /**
- * @param {{footprintM: Array<{x:number, z:number}>|null|undefined, cfg: any, storeys: number, storeyHeight: number, aktiv: boolean, onUebernehmen: (cfg: any) => void, onGewichteChange?: (g: Record<string, number>) => void}} props
- *   onGewichteChange (75-10): the ONE write path of the evaluation weights; without it the sliders are read-only
+ * @param {{footprintM: Array<{x:number, z:number}>|null|undefined, cfg: any, nordwinkel?: number, storeys: number, storeyHeight: number, aktiv: boolean, aufbauId?: string|null, aufbauStand?: "laedt"|"fehler"|"da", onUebernehmen: (cfg: any) => void, onGewichteChange?: (g: Record<string, number>) => void}} props
+ *   nordwinkel: north angle in effect, degrees (cfg.nordwinkel is null when the project's applies); aufbauId, aufbauStand: hull build-up of the project and whether its record is loaded (CO₂ dimension, projektWandaufbau); onGewichteChange (75-10): the ONE write path of the evaluation weights; without it the sliders are read-only
  */
-export default function VorschlaegePanel({ footprintM, cfg, storeys, storeyHeight, aktiv, onUebernehmen, onGewichteChange }) {
+export default function VorschlaegePanel({ footprintM, cfg, nordwinkel = 0, storeys, storeyHeight, aktiv, aufbauId = null, aufbauStand = "da", onUebernehmen, onGewichteChange }) {
   const { t } = useI18n();
   const [sortKey, setSortKey] = useState("we");
   const [hinweis, setHinweis] = useState(/** @type {string|null} */ (null));
@@ -40,12 +44,13 @@ export default function VorschlaegePanel({ footprintM, cfg, storeys, storeyHeigh
   const nG = Math.max(1, Math.round(Number(storeys) || 1));
   // Base = the workshop inputs that are NOT layout-bound (the lib drops the rest anyway).
   const basis = useMemo(() => ({
-    storeys: nG, einheiten: cfg.einheiten, raumzonen: true, regeln: cfg.regeln, nordwinkel: cfg.nordwinkel,
+    storeys: nG, einheiten: cfg.einheiten, raumzonen: true, regeln: cfg.regeln, nordwinkel,
     okf_m: (nG - 1) * (Number(storeyHeight) || 3),
-  }), [nG, cfg.einheiten, cfg.regeln, cfg.nordwinkel, storeyHeight]);
+  }), [nG, cfg.einheiten, cfg.regeln, nordwinkel, storeyHeight]);
   const { liste, laedt, fehler, dauer_ms, aehnliche, aehnlichLaedt, aehnlichErgebnis } = useVorschlaege({ footprintM, basis, aktiv });
   // 75-10: values once per list, ranking per weight change (no figure is recomputed by a slider).
-  const werte = useMemo(() => liste.map((k) => ({ id: String(k.id), ...bewertungsWerte(k, { footprintM, storeys: nG, storeyHeight_m: Number(storeyHeight) || 3 }) })), [liste, footprintM, nG, storeyHeight]);
+  const wandGwp = gwpWandaufbau(aufbauId).gesamt; // a project build-up can change under the same id
+  const werte = useMemo(() => liste.map((k) => ({ id: String(k.id), ...bewertungsWerte(k, { footprintM, storeys: nG, storeyHeight_m: Number(storeyHeight) || 3, aufbauId }) })), [liste, footprintM, nG, storeyHeight, aufbauId, wandGwp]); // eslint-disable-line react-hooks/exhaustive-deps
   const gewichte = useMemo(() => wirksameGewichte(cfg.bewertungsGewichte), [cfg.bewertungsGewichte]);
   const bewertung = useMemo(() => compositeScore(werte, SCORE_DIMENSIONEN, gewichte), [werte, gewichte]);
   const bewertungJeId = useMemo(() => new Map(bewertung.ergebnisse.map((e, i) => [e.id, { ...e, werte: werte[i]?.werte || {} }])), [bewertung, werte]);
@@ -133,6 +138,7 @@ export default function VorschlaegePanel({ footprintM, cfg, storeys, storeyHeigh
               onClick={() => onGewichteChange?.({})} data-testid="vs-gewichte-standard">{t("Bürostandard")}</button>
             <span>{t("Nur harte Regeln schließen aus (Planungsfehler, Rettungsweg > 35 m); keine weichen Kriterien.")}</span>
           </div>
+          <p className="mt-1 text-[11px] text-muted-foreground" data-testid="vs-co2-aufbau">{co2AufbauText(aufbauId, t, aufbauStand)}</p>
           {ersterKarte && erster && (
             <div className="mt-2 rounded border border-border bg-white px-2 py-1.5" data-testid="vs-warum" data-vorschlag={erster.id} data-score={erster.score ?? ""}>
               <div className="font-semibold text-slate-700">{t("Warum Rang 1")}: {typologieLabel(ersterKarte.typologie)} · {de(erster.score, 3)}</div>

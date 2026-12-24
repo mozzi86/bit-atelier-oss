@@ -19,7 +19,7 @@ import { useI18n } from "@core/lib/i18n";
 import VergabevorschlagDialog from "./VergabevorschlagDialog";
 // 90-06: fill a blank VHB form (user's own folder) as a draft, with a mandatory check step.
 import VhbFormularDialog from "./VhbFormularDialog";
-import { eur, eur0, num, gp, bidUnitPrice, bidTotal, BID_STATUS, toCsv, downloadCsv } from "./avaUtils";
+import { eur, eur0, num, lvTotal, bidUnitPrice, bidTotal, istBedarfsposition, preisspiegelZeilen, BID_STATUS, toCsv, downloadCsv } from "./avaUtils";
 import { benchmarkFor, korridorText } from "@ava/lib/priceReference";
 
 // Quelle-Label für den Marktkontext-Block (Attribution je Zahl, 2011/833/EU).
@@ -57,7 +57,7 @@ export default function PriceComparison({
     [positions, tender]
   );
   const tenderBids = bids.filter((b) => b.tender_id === tender?.id);
-  const estimateTotal = tps.reduce((s, p) => s + gp(p), 0);
+  const estimateTotal = lvTotal(tps); // like the offer sums below: without contingency items
 
   // cheapest unit price per position
   const minByPos = {};
@@ -137,12 +137,7 @@ export default function PriceComparison({
 
   const exportCsv = () => {
     const header = ["OZ", "Position", "Menge", "Einheit", "Kostenanschlag EP", ...tenderBids.map((b) => b.bidder_name)];
-    const rows = tps.map((p) => [
-      p.oz, p.title, p.quantity, p.unit, p.unit_price,
-      ...tenderBids.map((b) => bidUnitPrice(b, p.id) ?? ""),
-    ]);
-    rows.push(["", "Angebotssumme", "", "", estimateTotal.toFixed(2), ...totals.map((t) => t.total.toFixed(2))]);
-    downloadCsv(`preisspiegel_${tender.name}.csv`, toCsv(header, rows));
+    downloadCsv(`preisspiegel_${tender.name}.csv`, toCsv(header, preisspiegelZeilen(tps, tenderBids)));
   };
 
   if (!tender) {
@@ -229,6 +224,7 @@ export default function PriceComparison({
                   <td className="py-2 px-3">
                     <div className="font-medium text-slate-800">{p.title}</div>
                     <div className="text-xs text-slate-400">{num(p.quantity)} {p.unit}</div>
+                    {istBedarfsposition(p) && <span className="rounded bg-warnung-flaeche px-1 text-xs text-warnung" data-testid="pv-bedarf">{t("Bedarfsposition — nicht in der Summe")}</span>}
                   </td>
                   <td className="py-2 px-3 text-right tabular-nums text-slate-500">{num(p.quantity)}</td>
                   <td className="py-2 px-3 text-right tabular-nums">{eur(p.unit_price)}</td>

@@ -264,7 +264,8 @@ describe("107-12 Task 4 — Optionen und Regeln", () => {
   });
   it("Regeln im Vektorplan: die 24er Wand mit Feuerwiderstand bekommt die strichpunktierte Kontur, tragende Stütze dunkler", () => {
     const g = planGrafik({ ...faelle.eingabe100, ansicht: { regeln: STANDARD_REGELN } });
-    assert.ok(g.elemente.some((e) => e.ebene === "wand" && e.dash === "4 1 1 1" && e.breite_mm === 0.5));
+    // Musterhaus review 15.12.2026: the contour of a plain wall is the outline of its wall run (layer "wand_umriss"), the fill carries none
+    assert.ok(g.elemente.some((e) => e.ebene === "wand_umriss" && e.dash === "4 1 1 1" && e.breite_mm === 0.5));
     assert.ok(g.elemente.some((e) => e.ebene === "stuetze" && e.fill === dunkler("#3f3f46", 0.35)));
   });
   it("Öffnungen auf eigener Ebene: Vektorplan `oeffnung`, DXF A_OEFFNUNG ohne SOLID; Symbole schaltbar", () => {
@@ -348,9 +349,20 @@ describe("107-12 Task 6 — Plan ohne Ausschnitt byte-gleich (Golden vor 107-12)
       // deliberate addition on every sheet; the golden guards everything else, so it compares the graphic without that layer
       const voll = planGrafik(arg);
       const g = { ...voll, elemente: voll.elemente.filter((e) => e.ebene !== "abbruch") };
-      assert.deepEqual(JSON.parse(JSON.stringify(g)), VORHER[name].grafik);
-      const text = dxfDatei(grundrissDxfDaten(g, { massstab: arg.massstab || 100, geschoss: "EG", projekt: "Test", modellstand: null })).text;
-      assert.equal(text, VORHER[name].dxf);
+      // Musterhaus review 15.12.2026 (changed on purpose): plain walls are drawn as joined runs (wandZuege.js) — one fill per wall with its
+      // ends extended into the joint (layer "wand") plus the run outlines (layer "wand_umriss"). The golden guards everything else,
+      // so both sides are compared without the wall layers; the walls keep one fill each.
+      // the bbox is compared to 1e-9 m: the joined corners are rounded there, the golden carries float residue (−5.8500000000000005)
+      const rundBox = (/** @type {any} */ b) => (b ? Object.fromEntries(Object.entries(b).map(([k, v]) => [k, typeof v === "number" ? Math.round(v * 1e9) / 1e9 : v])) : b);
+      const ohneWand = (/** @type {any} */ x) => ({ ...x, bbox: rundBox(x.bbox), elemente: x.elemente.filter((/** @type {any} */ e) => e.ebene !== "wand" && e.ebene !== "wand_umriss") });
+      const alt = VORHER[name].grafik;
+      assert.deepEqual(JSON.parse(JSON.stringify(ohneWand(g))), ohneWand(alt));
+      assert.equal(g.elemente.filter((e) => e.ebene === "wand").length, alt.elemente.filter((/** @type {any} */ e) => e.ebene === "wand").length);
+      if (alt.elemente.some((/** @type {any} */ e) => e.ebene === "wand")) assert.ok(g.elemente.some((e) => e.ebene === "wand_umriss"));
+      // the DXF writer itself stays guarded in full: the golden graphic still gives the golden DXF text
+      const dxf = (/** @type {any} */ x) => dxfDatei(grundrissDxfDaten(x, { massstab: arg.massstab || 100, geschoss: "EG", projekt: "Test", modellstand: null })).text;
+      assert.equal(dxf(alt), VORHER[name].dxf);
+      assert.equal(dxf(ohneWand(g)), dxf(ohneWand(alt)));
     });
   }
 });

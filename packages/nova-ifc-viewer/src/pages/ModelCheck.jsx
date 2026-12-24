@@ -2,7 +2,7 @@ import { seitenWurzel } from "@core/lib/utils";
 // ModelCheck.jsx — Prüf-Suite (Phase 64): Clash Detection + IDS-Prüfung + BCF/PDF-Export.
 //
 // Ablauf: (1) IFC laden (parseIfcFile + extractGeometry, 69-21 im Web Worker via ifcLesen) → (2) Kollisionsregeln
-// wählen + optional .ids laden → (3) Prüfung starten (chunked via clashPairsIter,
+// wählen → (3) optional .ids laden → Prüfung starten, in der Oberfläche ohne Schrittnummer (chunked via clashPairsIter,
 // setTimeout-Yield je 200 Paare) → Ergebnis-Dashboard → BCF-2.1-/PDF-Export und
 // Befundliste als CSV/Excel (66-14, befundListe.js + @core/lib/tabellenExport).
 //
@@ -59,6 +59,8 @@ import { pfadText } from "@core/lib/ablage";
 import { befundText, oeffneFeedback } from "@core/lib/feedback";
 import { SERVERLOS } from "@core/lib/umgebung";
 import { parsePruefzustand, prueflaufLink, serialisierePruefzustand } from "@ifc/lib/prueflaufLink";
+
+const BetriebUebergabeKarte = React.lazy(() => import("@ifc/components/BetriebUebergabeKarte"));
 
 const nf = new Intl.NumberFormat("de-DE");
 /**
@@ -164,7 +166,7 @@ export default function ModelCheck() {
   // zerstören (71-RESEARCH §1.4).
   const [vergleich, setVergleich] = useState(null); // { fileName, geo, buffer }
 
-  // --- Schritt 2: Regeln + IDS ----------------------------------------------
+  // --- Schritt 2: Regeln, Schritt 3: IDS -----------------------------------
   const [regelAktiv, setRegelAktiv] = useState(() => STANDARD_REGELN.map(() => true));
   // Both hold the raw input string while typing; Number() is applied when the run starts.
   const [toleranzMm, setToleranzMm] = useState(/** @type {number|string} */ (1)); // Bagatellfilter in mm
@@ -191,7 +193,7 @@ export default function ModelCheck() {
   const [bapName, setBapName] = useState("");
   const [bapFehler, setBapFehler] = useState("");
 
-  // --- Schritt 3: Prüfung + Ergebnis ------------------------------------------
+  // --- Prüfung + Ergebnis (in der Oberfläche ohne Schrittnummer) -------------
   const [laufStatus, setLaufStatus] = useState("idle"); // idle | laeuft | fertig
   const [fortschritt, setFortschritt] = useState({ geprueft: 0, gesamt: 0 });
   const [ergebnis, setErgebnis] = useState(null); // { clash, ids }
@@ -1304,7 +1306,7 @@ export default function ModelCheck() {
           </CardContent>
         </Card>
 
-        {/* Schritt 2: Regeln + IDS */}
+        {/* Schritt 2: Regeln, Schritt 3: IDS (optional) */}
         <div className="grid lg:grid-cols-2 gap-6">
           <Card className="border-0 shadow-sm rounded-xl">
             <CardHeader className="pb-2">
@@ -1374,7 +1376,7 @@ export default function ModelCheck() {
           <Card className="border-0 shadow-sm rounded-xl">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-slate-800">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">2</span>
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">3</span>
                 <CheckCircle2 className="w-5 h-5 text-muted-foreground" />
                 IDS-Prüfung (optional)
               </CardTitle>
@@ -1489,7 +1491,7 @@ export default function ModelCheck() {
           semantikFehlt={!!modell && !modell.parsed}
         />
 
-        {/* Schritt 3: Fortschritt */}
+        {/* Fortschritt (ohne Schrittnummer; Schritt 3 ist die IDS-Karte) */}
         {laufStatus === "laeuft" && (
           <Card className="border-0 shadow-sm rounded-xl">
             <CardContent className="p-4 space-y-2">
@@ -2300,6 +2302,12 @@ export default function ModelCheck() {
           baueBcf={baueBcfBytes}
           onLieferInfo={lieferInfoSetzen}
         />
+      )}
+      {/* Plan 2030 B2: COBie handover of the checked model, loaded only when a model with properties is open */}
+      {modell?.parsed && project?.id && (
+        <React.Suspense fallback={null}>
+          <BetriebUebergabeKarte key={project.id} projekt={project} parsed={modell.parsed} briefkopf={briefkopf} />
+        </React.Suspense>
       )}
       <BcfIssues projectId={project?.id} autor={briefkopf.office || "BIT-Atelier"} />
     </div>

@@ -220,19 +220,19 @@ export const HONORAR_BRIEFE = Object.freeze({
     version: HONORAR_BRIEF_VERSION.honorarangebot,
     /** @type {(k: AngebotKontext) => HonorarBrief} */
     bauen: honorarangebotV2,
-    versionen: Object.freeze({ 1: honorarangebotV1, 2: honorarangebotV2, 3: honorarangebotV2 }),
+    versionen: Object.freeze({ 1: honorarangebotV1, 2: honorarangebotV2, 3: honorarangebotV2, 4: honorarangebotV2 }),
   }),
   auftragsbestaetigung: Object.freeze({
     version: HONORAR_BRIEF_VERSION.auftragsbestaetigung,
     /** @type {(k: BestaetigungKontext) => HonorarBrief} */
     bauen: auftragsbestaetigungV2,
-    versionen: Object.freeze({ 1: auftragsbestaetigungV1, 2: auftragsbestaetigungV2, 3: auftragsbestaetigungV2 }),
+    versionen: Object.freeze({ 1: auftragsbestaetigungV1, 2: auftragsbestaetigungV2, 3: auftragsbestaetigungV2, 4: auftragsbestaetigungV2 }),
   }),
   honorarnachtrag: Object.freeze({
     version: HONORAR_BRIEF_VERSION.honorarnachtrag,
     /** @type {(k: NachtragKontext) => HonorarBrief} */
     bauen: honorarnachtragV2,
-    versionen: Object.freeze({ 1: honorarnachtragV1, 2: honorarnachtragV2, 3: honorarnachtragV2 }),
+    versionen: Object.freeze({ 1: honorarnachtragV1, 2: honorarnachtragV2, 3: honorarnachtragV2, 4: honorarnachtragV2 }),
   }),
 });
 

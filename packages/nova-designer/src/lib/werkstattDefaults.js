@@ -31,8 +31,9 @@ export const WERKSTATT_DEFAULT = {
   gesperrteGrenzen: [],
   balkonJeTyp: {},
   // 75-07: Architekturregeln (jede optional, Default aus = heutiges Verhalten) + Nordwinkel.
+  // nordwinkel null = not entered, the angle of the project applies (nordwinkel.js); 0 would count as entered.
   regeln: {},
-  nordwinkel: 0,
+  nordwinkel: null,
   // 61-06: Kellerabteil-Planung (level −1). mengen = AVA-Übergabeliste (D-P61-10).
   keller: { aktiv: false, optionen: { ...KELLER_DEFAULT_OPTIONEN }, mengen: null },
   // 62-02: Tiefgarage (level −1, head end of the footprint); the cellar moves behind it.

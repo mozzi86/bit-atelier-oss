@@ -18,6 +18,7 @@ import {
 } from "./avaUtils";
 import { filterTreffer } from "@ava/lib/avaFilters";
 import { downloadGaeb, detectAndParse, buildX83Dateien } from "@ava/lib/gaeb";
+import { doppelteOz } from "@ava/lib/lvPruefung";
 import LVPositionForm from "./LVPositionForm";
 
 // Leistungsverzeichnis editor: positions grouped by trade (Los), with totals,
@@ -28,7 +29,8 @@ import LVPositionForm from "./LVPositionForm";
 // position asks inline ("Wirklich löschen?" Ja/Nein) instead of acting on one click.
 // 72-21 (register no. 134): a filter field above the trades filters the DATA (OZ, title,
 // short text, trade, cost group, unit) before grouping; each trade table draws only its
-// visible rows above 60 positions (FensterTabelle). Exports (CSV, GAEB) and the
+// visible rows above 60 positions (FensterTabelle). Musterhaus 07.12.2026: an OZ used twice (same trade) or in several trades is named
+// above the list (lvPruefung.doppelteOz, a warning — renumbering is the planner's call). Exports (CSV, GAEB) and the
 // headline total keep working on the full list; printing draws every row.
 export default function LVTable({
   positions, onCreate, onUpdate, onDelete, onShowDetail = null, onImport,
@@ -68,6 +70,7 @@ export default function LVTable({
   const total = lvTotal(positions);
   const bedarfSumme = lvBedarfSumme(positions); // 73-08: contingency items, shown but not in the total
   const bindung = modellbindungsGrad(positions);
+  const ozDoppelt = useMemo(() => doppelteOz(positions), [positions]);
 
   const openNew = (trade) => { setEditing(null); setDefaultTrade(trade || ""); setShowForm(true); };
   const openEdit = (pos) => { setEditing(pos); setShowForm(true); };
@@ -182,6 +185,26 @@ export default function LVTable({
           </Button>
         </div>
       </div>
+
+      {ozDoppelt.length > 0 && (
+        <div className="rounded border border-warnung-rand bg-warnung-flaeche p-2 text-xs" data-testid="lv-oz-doppelt" role="status">
+          <div className="mb-1 flex items-center gap-1 font-medium text-warnung">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("OZ mehrfach vergeben: {n}").replace("{n}", String(ozDoppelt.length))}
+          </div>
+          <ul className="space-y-0.5 text-foreground">
+            {ozDoppelt.map((g) => (
+              <li key={g.oz}>
+                <span className="font-mono">{g.oz}</span> ({g.anzahl}×: {g.gewerke.map((w) => w || t("ohne Gewerk")).join(", ")})
+                {g.gleichesGewerk && <strong className="ml-1 text-warnung">{t("im selben Gewerk")}</strong>}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-muted-foreground">
+            {t("Jede Position braucht eine eigene OZ — für eine Ausschreibung des ganzen LV (z. B. an einen GU), Verweise und die Abrechnung. Der GAEB-Export je Gewerk verträgt eine OZ in zwei Gewerken, eine doppelte OZ im selben Gewerk nicht.")}
+          </p>
+        </div>
+      )}
 
       {positions.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">

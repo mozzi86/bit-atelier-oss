@@ -19,5 +19,4 @@ export const EN = {
   "Baufortschritt (Soll, dauergewichtet)": "Construction progress (planned, duration-weighted)",
   "Auf der Baustelle am": "On site on",
   "Vorgänge ohne gültiges Start-/Enddatum nicht dargestellt": "Tasks without a valid start/end date not shown",
-  "Bauteilgenau (Bauteile je Datum ein-/ausblenden) folgt mit den Bauteil-GUIDs aus 89-03.": "Element-level (show/hide elements per date) follows with the element GUIDs from 89-03.",
 };

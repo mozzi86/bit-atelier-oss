@@ -69,15 +69,15 @@ test("Abwesenheiten: Teamkalender ohne Gründe, Antrag mit Konflikt, Genehmigung
   const w3 = plus(w1, 14);
   const krankTag = plus(montag(heute), 1);
   const auditVorher = ((await (await request.get(`${API}/AuditLog`)).json()) || []).length;
-  await request.post(`${P}/Mitarbeiter`, { data: { id: A, vorname: "Beispiel", nachname: "Projektleitung", personalnummer: "E2E-A", art: "angestellt", status: "aktiv", eintritt: "2020-01-01", austritt: null,
+  await request.post(`${P}/Mitarbeiter?kennung=uebernehmen`, { data: { id: A, vorname: "Beispiel", nachname: "Projektleitung", personalnummer: "E2E-A", art: "angestellt", status: "aktiv", eintritt: "2020-01-01", austritt: null,
     projekt_zuordnungen: [{ project_id: "proj-1", funktion: "Projektleitung", anteil_prozent: 100, von: null, bis: null }] } });
-  await request.post(`${P}/Mitarbeiter`, { data: { id: B, vorname: "Beispiel", nachname: "Werkstudium", personalnummer: "E2E-B", art: "werkstudent", status: "aktiv", eintritt: "2020-01-01", austritt: null,
+  await request.post(`${P}/Mitarbeiter?kennung=uebernehmen`, { data: { id: B, vorname: "Beispiel", nachname: "Werkstudium", personalnummer: "E2E-B", art: "werkstudent", status: "aktiv", eintritt: "2020-01-01", austritt: null,
     projekt_zuordnungen: [{ project_id: "proj-1", funktion: "Mitarbeit", anteil_prozent: 100, von: null, bis: null }] } });
-  await request.post(`${P}/Arbeitsvertrag`, { data: { id: `${A}-v`, mitarbeiter_id: A, status: "unterschrieben", beginn: "2020-01-01", ende: null, wochenstunden: 40, arbeitstage_woche: 5, urlaub_tage_jahr: 30 } });
-  await request.post(`${P}/Arbeitsvertrag`, { data: { id: `${B}-v`, mitarbeiter_id: B, status: "unterschrieben", beginn: "2020-01-01", ende: null, wochenstunden: 20, arbeitstage_woche: 5, urlaub_tage_jahr: 20 } });
-  await request.post(`${P}/Abwesenheit`, { data: { id: `${A}-1`, mitarbeiter_id: A, art: "urlaub", status: "genehmigt", von: w1, bis: plus(w1, 4), entschieden_von: "nu-1", entschieden_am: heute } });
-  await request.post(`${P}/Abwesenheit`, { data: { id: `${B}-1`, mitarbeiter_id: B, art: "urlaub", status: "beantragt", von: plus(w1, 2), bis: plus(w1, 9), vertretung_id: A } });
-  await request.post(`${P}/Abwesenheit`, { data: { id: `${B}-2`, mitarbeiter_id: B, art: "krank", status: "genehmigt", von: krankTag, bis: krankTag } });
+  await request.post(`${P}/Arbeitsvertrag?kennung=uebernehmen`, { data: { id: `${A}-v`, mitarbeiter_id: A, status: "unterschrieben", beginn: "2020-01-01", ende: null, wochenstunden: 40, arbeitstage_woche: 5, urlaub_tage_jahr: 30 } });
+  await request.post(`${P}/Arbeitsvertrag?kennung=uebernehmen`, { data: { id: `${B}-v`, mitarbeiter_id: B, status: "unterschrieben", beginn: "2020-01-01", ende: null, wochenstunden: 20, arbeitstage_woche: 5, urlaub_tage_jahr: 20 } });
+  await request.post(`${P}/Abwesenheit?kennung=uebernehmen`, { data: { id: `${A}-1`, mitarbeiter_id: A, art: "urlaub", status: "genehmigt", von: w1, bis: plus(w1, 4), entschieden_von: "nu-1", entschieden_am: heute } });
+  await request.post(`${P}/Abwesenheit?kennung=uebernehmen`, { data: { id: `${B}-1`, mitarbeiter_id: B, art: "urlaub", status: "beantragt", von: plus(w1, 2), bis: plus(w1, 9), vertretung_id: A } });
+  await request.post(`${P}/Abwesenheit?kennung=uebernehmen`, { data: { id: `${B}-2`, mitarbeiter_id: B, art: "krank", status: "genehmigt", von: krankTag, bis: krankTag } });
   await request.put(`${API}/Nutzer/nu-2`, { data: { mitarbeiter_id: A } });
   await request.put(`${API}/Nutzer/nu-3`, { data: { mitarbeiter_id: B } });
   try {

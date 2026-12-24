@@ -71,7 +71,7 @@ async function allesLaden() {
  */
 export default function BauherrPortal({ vorschau = false }) {
   const { t } = useI18n();
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const { project } = useProject();
   const zugriff = useZugriff();
   const [zeilen, setZeilen] = useState(/** @type {Record<string, any[]>|null} */ (null));
@@ -134,15 +134,16 @@ export default function BauherrPortal({ vorschau = false }) {
   };
 
   /**
-   * URL of the released 3D model: signed URL in the cloud, a blob URL of the
-   * local copy in the office preview (released by ModellAnsicht).
-   * @param {Record<string, any>} zeile projection row BauherrModell
+   * URL of a released file (3D model, drawing, picture): signed URL in the
+   * cloud, in the office preview a blob URL of the local 3D file or of the
+   * source document.
+   * @param {Record<string, any>} zeile projection row with datei
    * @returns {Promise<string>}
    */
-  const modellUrl = async (zeile) => {
+  const dateiUrl = async (zeile) => {
     if (!vorschau) return freigabeDateiLink(zeile.id);
-    const { vorschauModellUrl } = await import('../components/bauherr/modellVorschau');
-    return vorschauModellUrl(zeile.datei);
+    const { vorschauDokumentUrl, vorschauModellUrl } = await import('../components/bauherr/modellVorschau');
+    return (daten.abschnitte.BauherrModell || []).some((m) => m.id === zeile.id) ? vorschauModellUrl(zeile.datei) : vorschauDokumentUrl(zeile.quelle_id);
   };
 
   /** @param {File} datei @param {string} text */
@@ -158,24 +159,20 @@ export default function BauherrPortal({ vorschau = false }) {
     <div className="min-h-dvh bg-background">
       <header className={`border-b ${flaecheKarte}`}>
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
-          <div>
-            <h1 className={`text-lg font-bold ${flaecheTitel}`}>{t('Bauherrenportal')}</h1>
-            <p className={`text-xs ${flaecheLeise}`}>BIT-Atelier</p>
-          </div>
+          <p className={`text-base font-semibold ${flaecheTitel}`}>BIT-Atelier</p>
           <div className={`flex items-center gap-3 text-sm ${flaecheLeise}`}>
             {vorschau ? (
               <button type="button" data-testid="bauherr-vorschau-ende" className={`rounded-md ${flaecheKnopfLeise} px-3 py-1.5 text-sm font-medium`}
                 onClick={() => zugriff.wechsleNutzer(null)}>{t('Zurück zur Büro-Ansicht')}</button>
             ) : (
               <>
-                <span>{user?.email}</span>
                 <button type="button" className={`rounded-md ${flaecheKnopfLeise} px-3 py-1.5 text-sm font-medium`} onClick={() => logout()}>{t('Abmelden')}</button>
               </>
             )}
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-4xl space-y-4 px-4 py-6" data-testid="bauherrportal">
+      <main className="mx-auto max-w-4xl space-y-4 px-4 py-8" data-testid="bauherrportal">
         {vorschau && (
           <p className={`rounded-md ${flaecheWarnung} px-3 py-2 text-sm`} data-testid="bauherr-vorschau-hinweis">
             {t('Vorschau: So sieht Ihr Bauherr das aktive Projekt — nur, was unter „Bauherrenzugang“ freigegeben ist. Knöpfe sind gesperrt.')}
@@ -186,7 +183,7 @@ export default function BauherrPortal({ vorschau = false }) {
         {!zeilen ? (
           <p className={`text-sm ${flaecheLeise}`}>{t('Wird geladen …')}</p>
         ) : (
-          <BauherrAnsicht daten={daten} vorschau={vorschau} onRueckmeldung={rueckmelden} onDatei={oeffnen} onDateiUrl={modellUrl} onHochladen={hochladen} />
+          <BauherrAnsicht daten={daten} vorschau={vorschau} onRueckmeldung={rueckmelden} onDatei={oeffnen} onDateiUrl={dateiUrl} onHochladen={hochladen} />
         )}
       </main>
       <footer className={`mx-auto max-w-4xl px-4 pb-6 text-center text-xs ${flaecheLeise}`}>

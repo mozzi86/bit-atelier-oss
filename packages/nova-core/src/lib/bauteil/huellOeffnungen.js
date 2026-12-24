@@ -22,10 +22,23 @@ import { oeffnungMitte_m, oeffnungsMasse } from "./oeffnungen.js";
  * @property {number} sill  bottom of the opening above the wall bottom, m
  * @property {number} unten_m  bottom of the opening, m relative to ±0,00
  * @property {number|null} riegel_m  transom of a fixed lower glazing above the opening bottom, m; null = none
+ * @property {number[]} pfosten_m  Musterhaus 15.12.2026: casement posts, m from the opening start (the end nearer to wall a); empty = none
  * @property {number|null} absturzhoehe_m  fall-protection height of a fixed lower glazing, m; null for every other opening
  * @property {number} fallhoehe_m  fall height in front of the opening, m (terrain when known, else the wall bottom above ±0,00)
  * @property {any} satz  the source record (placed or rule opening)
  */
+
+/**
+ * Musterhaus 15.12.2026: the casement posts of an opening record (`pfosten_m`, m from the opening start), kept to those strictly inside the width,
+ * sorted. Dormer windows carry them from gauben.fensterTeilungen; a placed hull window may carry its own.
+ * @param {unknown} roh record value (a number or a list)
+ * @param {number} breite opening width, m
+ * @returns {number[]}
+ */
+export function pfostenListe(roh, breite) {
+  if (roh == null || !(breite > 0)) return [];
+  return (Array.isArray(roh) ? roh : [roh]).map(Number).filter((p) => Number.isFinite(p) && p > 1e-6 && p < breite - 1e-6).sort((p, q) => p - q);
+}
 
 /**
  * The resolved hull openings.
@@ -54,9 +67,13 @@ export function huellOeffnungenListe({ walls, placed = [], regel = [], masse = n
     const fRoh = fallhoehe ? fallhoehe(o, w, m, u) : null;
     const f = fRoh != null && Number.isFinite(Number(fRoh)) ? Number(fRoh) : boden;
     const fv = festverglasungUnten(o, { h: m.h }, f);
+    // a transom the record sets itself (planner's choice, e.g. imported floor-length attic windows) wins over the derived one —
+    // before, it was dropped whenever the derived fall height asked for none, and the picture lost the fixed lower light (Musterhaus, 05.12.2026)
+    const rEigen = Number(o?.riegel_m);
+    const riegel = Number.isFinite(rEigen) && rEigen > 0 && rEigen < m.h ? rEigen : fv ? fv.riegel_m : null;
     out.push({
       level: w.level, edge: w.edge, kind: String(o.kind || "window"), typeId: o.typeId, quelle, u, width: m.w, height: m.h, sill: m.sill,
-      unten_m: boden + m.sill, riegel_m: fv ? fv.riegel_m : null, absturzhoehe_m: fv ? fv.absturzhoehe_m : null, fallhoehe_m: f, satz: o,
+      unten_m: boden + m.sill, riegel_m: riegel, pfosten_m: pfostenListe(o?.pfosten_m, m.w), absturzhoehe_m: fv ? fv.absturzhoehe_m : null, fallhoehe_m: f, satz: o,
     });
   };
   for (const o of Array.isArray(placed) ? placed : []) nimm(o, "eigen");

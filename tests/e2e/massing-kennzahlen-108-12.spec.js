@@ -186,7 +186,8 @@ test.describe("108-12 Massing-Kennzahlen fürs EFH", () => {
 
     const bgf = page.getByTestId("ms-kpi-bgf");
     await expect(bgf).toContainText("233 m²", { timeout: 30000 });
-    await expect(bgf).not.toContainText("DIN 277");
+    await expect(bgf).toContainText("DIN 277");
+    await expect(page.getByTestId("ms-kpi-bgf-oberirdisch")).toContainText("233 m²");
     await expect(page.getByTestId("ms-kpi-gfz")).not.toContainText("BauNVO");
     await expect(page.getByTestId("ms-geschosshoehen")).toHaveCount(0);
     const { regler, wert } = reglerGeschosshoehe(page);

@@ -20,7 +20,11 @@
 // notes, [ASSUMED] markers, origin texts. The unit test checks every key.
 //
 // In:  office rows (Project, Plan, Document, …) and projection rows. Out:
-//      projection objects, verdicts, grouped portal data. Pure, no imports.
+//      projection objects, verdicts, grouped portal data. Pure; imports the reading of BoQ numbers (lvWerte.js) and the next steps (bauherrSchritte.js).
+
+import { istSchritt, schrittProjektion } from './bauherrSchritte.js';
+import { istPhase, phaseProjektion } from './bauherrZeitstrahl.js';
+import { ustSatz } from './lvWerte.js';
 
 /**
  * Whitelist per projection kind; a nested list is '<Kind>.<key>'.
@@ -288,20 +292,6 @@ const KG_NAMEN = Object.freeze({
 });
 
 /**
- * VAT rate of one LV position as a fraction. LVPosition.ust_satz is optional and
- * comes as number or string, as fraction (0.19) or percent (19); missing → the
- * standard rate. 0 marks tax-free positions (public charges, PV under § 12 Abs. 3 UStG).
- * @param {unknown} v ust_satz of the position
- * @param {number} standard standard rate as fraction
- * @returns {number} fraction, e.g. 0.19
- */
-function ustSatz(v, standard) {
-  const s = zahl(v);
-  if (s === undefined || s < 0) return standard;
-  return s > 1 ? s / 100 : s;
-}
-
-/**
  * Cost per DIN 276 hundred-group from LV positions, net and gross. Gross is
  * summed per position with the position's own VAT rate, so tax-free positions
  * stay tax-free in the client's figure (finding 08.11.2026: a flat 19 % on the
@@ -468,6 +458,13 @@ export function projektionAus(art, entity, q, opt = {}) {
       };
       break;
     case 'BauherrBemusterung':
+      // 24.12.2026: a next step (bauherrSchritte.js) travels in this kind; a step that is ordered or done asks for nothing
+      // a phase of the timeline (bauherrZeitstrahl.js) travels in it too and never asks for a decision
+      if (entity === 'Bemusterung' && istPhase(q)) { p = phaseProjektion(q); break; }
+      if (entity === 'Bemusterung' && istSchritt(q)) {
+        p = { ...schrittProjektion(q), entscheidung_offen: ['beauftragt', 'erledigt'].includes(q.stand) ? undefined : true };
+        break;
+      }
       p = entity === 'Bemusterung'
         ? {
           titel: verbinden(text(q.nr), text(q.gegenstand)), raum: text(q.raum_bezug), status: text(q.status),

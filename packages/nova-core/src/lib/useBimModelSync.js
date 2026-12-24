@@ -441,6 +441,23 @@ export function loadBimModel(projectId) {
   return record.load;
 }
 
+/**
+ * loadBimModel for an editor that is about to hold a layer: first waits for the writes already on their way. An editor that was just
+ * closed flushes its last input on unmount; without the wait the next one starts from the state before it and overwrites it.
+ * When another project was opened during the wait, the one-project cache stays there (same rule as bimModelNachschreiben): the caller
+ * is gone by then and gets the last known record of its own project.
+ * @param {string} projectId @param {number} [maxMs] longest wait (ms), then the cached record: a dead connection must not lock the editor
+ */
+export async function loadBimModelNachSchreiben(projectId, maxMs = 5000) {
+  if (record.projectId === projectId && record.load) {
+    let uhr;
+    await Promise.race([chain, new Promise((ok) => { uhr = setTimeout(ok, maxMs); })]);
+    clearTimeout(uhr);
+    if (record.projectId !== projectId) return letzteBasisJeProjekt.get(projectId) ?? null;
+  }
+  return loadBimModel(projectId);
+}
+
 /** Review 106-10: refusal of a strict save (`{streng: true}`) - placeholder {felder} = the fields in words. */
 export const NICHT_GESCHRIEBEN_TEXT = "Modell nicht geschrieben — {felder} gleichzeitig an anderer Stelle geändert oder mit offenem Konflikt; bitte neu laden";
 

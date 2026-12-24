@@ -194,8 +194,8 @@ test.describe("75-08 — Iso-Kamera, Split, Sonnen-Presets", () => {
     const tooltipBgf = (tooltipText.split(String.fromCharCode(10)).find((z) => z.includes("BGF")) || "")
       .replace(/\D/g, "");
     const kpiText = await page.getByTestId("ms-kpi-bgf").innerText();
-    const kpiBgf = (kpiText.replace(/\D/g, ""));
-    expect(tooltipBgf, `Tooltip „${tooltipText}" vs KPI „${kpiText}"`).toContain(kpiBgf);
+    const kpiBgf = kpiText.match(/([0-9.]+) m²/)?.[1].replace(/\D/g, "");
+    expect(tooltipBgf, `Tooltip „${tooltipText}" vs KPI „${kpiText}"`).toBe(kpiBgf);
     // Maus außerhalb des Wrappers → hidden.
     await page.mouse.move(2, 2);
     await expect(tooltip).toHaveAttribute("hidden", "");

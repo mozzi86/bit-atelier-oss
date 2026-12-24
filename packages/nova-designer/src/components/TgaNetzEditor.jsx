@@ -35,7 +35,7 @@ import {
   GEWERKE_TGA, GEWERK_KEYS, KNOTEN_ARTEN, ART_KEYS, NETZ_DEFAULT,
   netzHardened, kantenLaenge, knotenImLevel, kantenImLevel, naechsterKnoten,
   neuerKnoten, neueKante, verschiebeKnoten, aendereKnoten, aendereKante, loescheKnoten, loescheKante,
-  strangKennwerte, netzChecks, netzMengen, strangschema,
+  strangKennwerte, netzChecks, netzMengen, strangschema, hoeheHaerten, HOEHE_MAX_M,
 } from "@designer/lib/tgaNetz";
 import BimPlan2D from "./BimPlan2D";
 import StrangSchema from "./StrangSchema";
@@ -290,6 +290,14 @@ export default function TgaNetzEditor() {
                         <option value="">{t("offen")}</option>
                         {GEWERKE_TGA[selKante.gewerk].dnListe.map((d) => <option key={d} value={d}>{selKante.gewerk === "elektro" ? `${de1(d)} mm²` : `DN ${d}`}</option>)}
                       </select>
+                    </label>
+                    {/* PLAN-10X V8b: axis height above the storey's structural floor; empty = unknown (clash check then plan view only) */}
+                    <label className="block text-muted-foreground">
+                      {t("Höhe Leitungsachse über Rohfußboden (m)")}
+                      <input type="number" min={0} max={HOEHE_MAX_M} step={0.05} inputMode="decimal" placeholder={t("unbekannt")}
+                        key={`${selKante.id}|${selKante.hoehe_m ?? ""}`} defaultValue={selKante.hoehe_m ?? ""}
+                        className="mt-1 w-full rounded border border-border bg-background px-2 py-1 text-xs" data-testid="tn-kante-hoehe"
+                        onBlur={(ev) => { const h = hoeheHaerten(ev.target.value); if (h !== (selKante.hoehe_m ?? null)) setNetz((n) => aendereKante(n, selKante.id, { hoehe_m: h })); }} />
                     </label>
                   </>
                 )}

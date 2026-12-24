@@ -1,3 +1,4 @@
+import { bueroName, bueroTitel } from "./bueroProfil.js";
 // React hook over the letterhead Setting row (80-03): useEinstellung + the
 // normalisation of ./briefkopf.js, so every consumer — BriefkopfFormular, the
 // sidebar footer (Layout.jsx), the report preview and PDF (Reports.jsx) — reads
@@ -11,6 +12,8 @@ import { useMemo } from "react";
 import { useEinstellung } from "./useEinstellung.js";
 import { BRIEFKOPF_SCHLUESSEL, DEFAULT_BRIEFKOPF, normalisiereBriefkopf } from "./briefkopf.js";
 
+const profil = bueroName ? { ...DEFAULT_BRIEFKOPF, office: bueroName, tagline: bueroTitel } : DEFAULT_BRIEFKOPF;
+
 /**
  * The letterhead as React state, always normalised (never the raw stored value —
  * a caller never has to remember to call normalisiereBriefkopf itself).
@@ -22,7 +25,8 @@ import { BRIEFKOPF_SCHLUESSEL, DEFAULT_BRIEFKOPF, normalisiereBriefkopf } from "
  * }} speichern upserts and fires EINSTELLUNG_EREIGNIS (throws on failure — not swallowed)
  */
 export function useBriefkopf() {
-  const [wert, setzen, { laden, fehler }] = useEinstellung(BRIEFKOPF_SCHLUESSEL, DEFAULT_BRIEFKOPF);
+  // Installation defaults must not override an existing accounting/letterhead record.
+  const [wert, setzen, { laden, fehler }] = useEinstellung(BRIEFKOPF_SCHLUESSEL, profil);
   const briefkopf = useMemo(() => normalisiereBriefkopf(wert), [wert]);
   return { briefkopf, laden, fehler, speichern: setzen };
 }

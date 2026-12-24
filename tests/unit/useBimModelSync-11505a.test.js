@@ -176,3 +176,58 @@ test("bimModelNachschreiben after a switch while A's own save was on its way: bu
     globalThis.fetch = altFetch;
   }
 });
+
+test("an editor that opens right after another one sees its flushed input, and a dead connection does not lock it (plan2030 A-6)", async () => {
+  const alt = { kanten: [{ id: "alt" }] }, neu = { kanten: [{ id: "alt" }, { id: "neu" }] };
+  const srv = bimServer([{ id: "bmN1", project_id: "pNetzA6", updated_date: T0, netz_layer: alt }]);
+  const altFetch = globalThis.fetch;
+  /** @type {() => void} */ let freigeben = () => {};
+  let tor = Promise.resolve();
+  globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ opt = {}) => { if (opt.method === "PUT") await tor; return srv.fetch(url, opt); });
+  try {
+    const sync = await import("@core/lib/useBimModelSync");
+    await sync.loadBimModel("pNetzA6");
+    // the network editor closes inside its autosave window, the clash list loads in the same moment while the write takes 30 ms
+    tor = new Promise((ok) => { setTimeout(ok, 30); });
+    const flush = sync.bimModelNachschreiben("pNetzA6", { netz_layer: neu });
+    const m = await sync.loadBimModelNachSchreiben("pNetzA6");
+    assert.deepEqual(m.netz_layer.kanten, neu.kanten);
+    assert.equal((await flush).geschrieben, true);
+    // no answer from the server: the cached record after the longest wait
+    tor = new Promise((ok) => { freigeben = () => ok(undefined); });
+    const haengt = sync.bimModelNachschreiben("pNetzA6", { netz_layer: { kanten: [] } });
+    assert.deepEqual((await sync.loadBimModelNachSchreiben("pNetzA6", 20)).netz_layer.kanten, neu.kanten);
+    freigeben();
+    await haengt;
+  } finally {
+    freigeben();
+    globalThis.fetch = altFetch;
+  }
+});
+
+test("opening another project during that wait leaves the cache on it: its changes from other devices still arrive (plan2030 A-6)", async () => {
+  const srv = bimServer([
+    { id: "bmWA", project_id: "pWarteA", updated_date: T0, netz_layer: { kanten: [] } },
+    { id: "bmWB", project_id: "pWarteB", updated_date: T0, dachform: "flach" },
+  ]);
+  const altFetch = globalThis.fetch;
+  /** @type {() => void} */ let freigeben = () => {};
+  const tor = new Promise((ok) => { freigeben = () => ok(undefined); });
+  globalThis.fetch = /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ opt = {}) => { if (opt.method === "PUT") await tor; return srv.fetch(url, opt); });
+  try {
+    const sync = await import("@core/lib/useBimModelSync");
+    await sync.loadBimModel("pWarteA");
+    const speichern = sync.saveBimModel("pWarteA", { netz_layer: { kanten: [{ id: "k1" }] } });
+    const editorA = sync.loadBimModelNachSchreiben("pWarteA"); // an editor of A opens while the write hangs
+    await sync.loadBimModel("pWarteB"); // the person switches to B
+    freigeben();
+    await speichern;
+    assert.equal((await editorA)?.project_id, "pWarteA", "the editor of A never gets the record of B");
+    const felder = await sync.fremdenStandUebernehmen("pWarteB", { id: "bmWB", project_id: "pWarteB", updated_date: "2026-11-19T12:00:00.000Z", dachform: "sattel" });
+    assert.deepEqual(felder, ["dachform"]);
+    assert.equal((await sync.loadBimModel("pWarteB")).dachform, "sattel");
+  } finally {
+    freigeben();
+    globalThis.fetch = altFetch;
+  }
+});

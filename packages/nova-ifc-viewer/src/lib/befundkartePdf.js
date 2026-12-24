@@ -123,6 +123,7 @@ export async function befundkartePdf(karten, meta = {}) {
   });
 
   const name = meta.dateiname || "befundkarte.pdf";
+  (await import("@core/lib/bueroDruck.js")).bueroFuss(pdf);
   pdf.save(name);
   return name;
 }

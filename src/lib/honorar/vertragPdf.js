@@ -101,8 +101,9 @@ export function bestaetigungEingabe(vertrag, { angebot = null, projekt = null, b
  */
 export async function auftragsbestaetigungPdf(vertrag, { fixiert = null, ...kontext }) {
   // 105-19 follow-up: a new letter at every call in the current template version — /Lang from version 3 on.
-  const mitSprache = HONORAR_BRIEFE.auftragsbestaetigung.version >= HONORAR_BRIEF_VERSION_MIT_SPRACHE;
-  return briefPdfAusEingabe(bestaetigungEingabe(vertrag, kontext), fixiertFuerVersion(fixiert, mitSprache));
+  const version = HONORAR_BRIEFE.auftragsbestaetigung.version;
+  const mitSprache = version >= HONORAR_BRIEF_VERSION_MIT_SPRACHE;
+  return briefPdfAusEingabe(bestaetigungEingabe(vertrag, kontext), fixiertFuerVersion(fixiert, mitSprache, version >= 4));
 }
 
 /**
@@ -137,6 +138,7 @@ export function nachtragEingabe(nachtrag, vertrag, { projekt = null, briefkopf =
  */
 export async function honorarnachtragPdf(nachtrag, vertrag, { fixiert = null, ...kontext }) {
   // 105-19 follow-up: /Lang only from template version 3 on — an amendment offered with version 1 or 2 keeps its bytes.
-  const mitSprache = honorarBriefVersion("honorarnachtrag", nachtrag) >= HONORAR_BRIEF_VERSION_MIT_SPRACHE;
-  return briefPdfAusEingabe(nachtragEingabe(nachtrag, vertrag, kontext), fixiertFuerVersion(fixiert, mitSprache));
+  const version = honorarBriefVersion("honorarnachtrag", nachtrag);
+  const mitSprache = version >= HONORAR_BRIEF_VERSION_MIT_SPRACHE;
+  return briefPdfAusEingabe(nachtragEingabe(nachtrag, vertrag, kontext), fixiertFuerVersion(fixiert, mitSprache, version >= 4));
 }

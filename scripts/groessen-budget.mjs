@@ -11,7 +11,7 @@
 //   vendor       the shell's vendor chunk (vite.config.js manualChunks "vendor")
 //   erste_runde  everything index.html loads before the first paint (groessen.mjs erstePaintGz)
 //   route_max    the largest "sum before a route": entry closure ∪ route chunk closure (JS + CSS) over every
-//                lazily loaded page (dynamic entries below a pages/ folder, from dist/.vite/manifest.json)
+//                lazily loaded page (dynamic entries below a pages/ folder, from dist.manifest.json beside dist/)
 //   chunks.<n>   each named manual chunk (three, charts, map, motion, planegcs, ifc, …)
 //   chunk_max    the largest JS chunk that has no limit of its own
 //   assets.<n>   each WebAssembly file by name (107-18: the CSG library's binary "manifold"); RAW bytes, because groessen.mjs
@@ -33,7 +33,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { kb, messeBuild } from './groessen.mjs';
+import { kb, manifestPfad, messeBuild } from './groessen.mjs';
 
 /** Default buffer on top of a measured value, percent. [ASSUMED] 10 % ≈ one mid-sized feature per release. */
 export const STANDARD_PUFFER_PROZENT = 10;
@@ -53,7 +53,7 @@ export function chunkName(rel) {
 /**
  * Every file a manifest entry pulls in statically (its own file, its static imports recursively, and
  * all their CSS). Dynamic imports are not followed — they load later.
- * @param {Record<string, {file: string, imports?: string[], css?: string[]}>} manifest dist/.vite/manifest.json
+ * @param {Record<string, {file: string, imports?: string[], css?: string[]}>} manifest dist.manifest.json
  * @param {string} schluessel manifest key
  * @param {Set<string>} [dateien] accumulator
  * @returns {Set<string>} paths relative to dist/
@@ -243,12 +243,12 @@ function argumente(argv) {
 function main() {
   const { dist, budget, schreiben } = argumente(process.argv.slice(2));
   const distAbs = path.resolve(dist);
-  const manifestPfad = path.join(distAbs, '.vite', 'manifest.json');
-  if (!fs.existsSync(path.join(distAbs, 'index.html')) || !fs.existsSync(manifestPfad)) {
-    console.error(`Kein Build unter ${distAbs} (index.html und .vite/manifest.json fehlen) — erst \`npx vite build\`.`);
+  const manifestDatei = manifestPfad(distAbs);
+  if (!fs.existsSync(path.join(distAbs, 'index.html')) || !fs.existsSync(manifestDatei)) {
+    console.error(`Kein Build unter ${distAbs} (index.html oder ${path.basename(manifestDatei)} fehlt) — erst \`npx vite build\`.`);
     process.exit(1);
   }
-  const werte = messwerteAus(messeBuild(distAbs), JSON.parse(fs.readFileSync(manifestPfad, 'utf8')));
+  const werte = messwerteAus(messeBuild(distAbs), JSON.parse(fs.readFileSync(manifestDatei, 'utf8')));
   const budgetAbs = path.resolve(budget);
   const datei = fs.existsSync(budgetAbs) ? JSON.parse(fs.readFileSync(budgetAbs, 'utf8')) : {};
   const puffer = typeof datei.puffer_prozent === 'number' ? datei.puffer_prozent : STANDARD_PUFFER_PROZENT;

@@ -27,10 +27,12 @@ test("Grafik: Hüllwände als Polygone, Status farbig, ohne Status Poché, Raumt
     customZones: [{ points: [{ x: 0, z: 0 }, { x: 4, z: 0 }, { x: 4, z: 3 }, { x: 0, z: 3 }], level: 0, name: "Bad ·WT" }], brille: brilleVon("bauantrag") });
   // 115-10 (D-115-44): the demolition wall additionally carries the crosses of its x — x — x line (own layer "abbruch")
   assert.ok(g.elemente.some((e) => e.ebene === "abbruch"));
-  const polys = g.elemente.filter((e) => e.art === "poly" && e.ebene !== "abbruch");
+  // Musterhaus review 15.12.2026: one fill per wall (layer "wand"), the outline of each wall run on its own layer "wand_umriss"
+  const polys = g.elemente.filter((e) => e.art === "poly" && e.ebene !== "abbruch" && e.ebene !== "wand_umriss");
   assert.equal(polys.length, model.walls.filter((w) => w.level === 0).length + 1);
   const abbruch = polys.at(-1);
-  assert.equal(abbruch.fill, "#f2c230"); assert.ok(abbruch.dash);
+  assert.equal(abbruch.fill, "#f2c230");
+  assert.ok(g.elemente.some((e) => e.ebene === "wand_umriss" && e.dash), "the demolition wall keeps its dashed outline");
   assert.equal(polys[0].fill, "#3f3f46");
   const text = g.elemente.find((e) => e.art === "text");
   assert.equal(text.text, "Bad  12,00 m²");

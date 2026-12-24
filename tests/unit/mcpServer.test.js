@@ -156,7 +156,9 @@ describe('MCP server — protocol', () => {
     const namen = r.result.tools.map((w) => w.name);
     // 106-04 added the viewer read tools; the full per-flag lists are checked against the doc in mcp-server-10604.test.js
     assert.deepEqual(namen, ['bit_status', 'list_entity_types', 'list_projects', 'get_project', 'list_records', 'get_record', 'zeichenflaeche_befehle',
-      'auswahl_abfragen', 'bauteil_waehlen', 'modell_bauteile', 'vorschlaege_lesen', 'pruefen', 'ansicht_bild', 'papierkorb_lesen']); // 111-02: reading the bin
+      'auswahl_abfragen', 'bauteil_waehlen', 'modell_bauteile', 'vorschlaege_lesen', 'pruefen', 'ansicht_bild', 'papierkorb_lesen', // 111-02: reading the bin
+      'wissen_suchen', // Plan 2030 C1
+      'lv_lesen', 'modell_lesen', 'modell_feld_lesen', 'baugrube_berechnen', 'projektdatei_lesen']); // Musterhaus 07.12.2026: domain read tools
     for (const w of r.result.tools) {
       assert.equal(w.inputSchema.type, 'object', w.name);
       assert.ok(w.description.includes(' / '), `${w.name}: description DE / EN`);

@@ -42,6 +42,16 @@ DATEN = Path(__file__).resolve().parent / "daten"
 #: Runtime types live below the harness project folder in this sub-folder.
 LAUFZEIT_ORDNER = Path("bauteilkatalog") / "typen"
 
+#: Office library (user 12.12.2026: "nicht jedes Mal Materialien und Objekte neu erfinden"): runtime types that every project
+#: loads, in the same layout `<buero>/bauteilkatalog/typen/*.json`. Folder from this environment variable, else
+#: ~/BIT-Atelier/buero-bibliothek [ASSUMED: next to the local installs — outside
+#: %APPDATA%, which the desktop app redirects]. Load order: base stock → office → project; a project type of the same key and
+#: version wins (loaded last), the base stock is never covered (elmonkey Katalog.aufnehmen refuses it).
+BUERO_ENV = "BIT_BUERO_BIBLIOTHEK"
+
+#: Where a new runtime type is stored: the office library (default, reusable in every project) or only the active project.
+ABLAGEN = ("buero", "projekt")
+
 #: Prefix of our own property sets (Pset_BIT_Material, Pset_BIT_Katalog, Pset_BIT_Staenderwerk, …).
 PSET_PRAEFIX = "Pset_BIT"
 
@@ -151,17 +161,33 @@ def laufzeit_typen(projekt_ordner: Union[str, Path, None]) -> list[dict]:
     return aus
 
 
+def buero_ordner() -> Path:
+    """Folder of the office library (see BUERO_ENV); it need not exist yet."""
+    roh = os.environ.get(BUERO_ENV, "").strip()
+    return Path(roh) if roh else Path.home() / "BIT-Atelier" / "buero-bibliothek"
+
+
+def herkunft(schluessel: str, projekt_ordner: Union[str, Path, None] = None) -> str:
+    """Where a type comes from: "projekt", "buero" or "grundbestand" (by the file `<schluessel>.json`; project first, as it
+    wins when loading). Kept outside the type itself: an extra key would change the content hash and so the type GUID."""
+    for ebene, ordner in (("projekt", projekt_ordner), ("buero", buero_ordner())):
+        if ordner is not None and (Path(ordner) / LAUFZEIT_ORDNER / f"{schluessel}.json").is_file():
+            return ebene
+    return "grundbestand"
+
+
 def katalog(projekt_ordner: Union[str, Path, None] = None) -> "Katalog":
-    """Load the neutral base stock plus the runtime types of a harness project.
+    """Load the neutral base stock, the office library and the runtime types of a harness project (in this order).
 
     Every type is validated by `elmonkey.katalog.pruefen` while loading (KatalogFehler on error).
     Profiles and reinforcements are the elmonkey package data."""
     ek = _katalog_modul()
-    return ek.Katalog.laden(DATEN, laufzeit=laufzeit_typen(projekt_ordner))
+    return ek.Katalog.laden(DATEN, laufzeit=laufzeit_typen(buero_ordner()) + laufzeit_typen(projekt_ordner))
 
 
-def speichern(projekt_ordner: Union[str, Path], typ: dict) -> Path:
-    """Store a runtime type (result of `bearbeiten`) in the project folder; returns the file path.
+def speichern(projekt_ordner: Union[str, Path], typ: dict, ablage: str = "projekt") -> Path:
+    """Store a runtime type (result of `bearbeiten`) in the project folder or, with ablage="buero", in the office library
+    (buero_ordner) that every project loads; returns the file path.
 
     The file `<schluessel>.json` holds all versions of that key; a version that is already stored is
     replaced. Base stock types cannot be stored here (ValueError) — the base stock is read-only. The
@@ -172,7 +198,9 @@ def speichern(projekt_ordner: Union[str, Path], typ: dict) -> Path:
     s = str(typ.get("schluessel") or "")
     if not _SCHLUESSEL.match(s):
         raise ValueError(f"Typ-Schlüssel {s!r} ist als Dateiname ungeeignet (erlaubt: a–z, 0–9, '-')")
-    ordner = Path(projekt_ordner) / LAUFZEIT_ORDNER
+    if ablage not in ABLAGEN:
+        raise ValueError(f"ablage {ablage!r} unbekannt — erlaubt: {', '.join(ABLAGEN)}")
+    ordner = (buero_ordner() if ablage == "buero" else Path(projekt_ordner)) / LAUFZEIT_ORDNER
     ordner.mkdir(parents=True, exist_ok=True)
     datei = ordner / f"{s}.json"
     vorhanden: list[dict] = _laufzeit_datei(datei) if datei.is_file() else []
@@ -188,7 +216,7 @@ def speichern(projekt_ordner: Union[str, Path], typ: dict) -> Path:
 
 
 def bearbeiten(projekt_ordner: Union[str, Path], typ_ref: str, operationen: list[dict],
-               autor: Optional[str] = None, zeit: Optional[str] = None) -> dict:
+               autor: Optional[str] = None, zeit: Optional[str] = None, ablage: str = "projekt") -> dict:
     """Apply editing operations (`elmonkey.katalog.bearbeiten.OPERATIONEN`) and store a new type/version.
 
     Returns elmonkey's result `{typ, neu, grund}`; when `neu` is True the type was written with
@@ -197,7 +225,10 @@ def bearbeiten(projekt_ordner: Union[str, Path], typ_ref: str, operationen: list
     k = katalog(projekt_ordner)
     erg = ek.bearbeiten.anwenden(k, typ_ref, operationen, autor=autor, zeit=zeit)
     if erg["neu"]:
-        erg["datei"] = speichern(projekt_ordner, erg["typ"])
+        erg["datei"] = speichern(projekt_ordner, erg["typ"], ablage)
+        if ablage == "buero":  # the app reads the office types in its own form (names, type GUID) — refresh it with every save
+            from .app_export import buero_app_export
+            erg["app_datei"] = buero_app_export()
     return erg
 
 
@@ -484,8 +515,8 @@ def schreiben(f: "ifcopenshell.file", pfad: Union[str, Path]) -> Path:
 
 
 __all__ = [
-    "DATEN", "LAUFZEIT_ORDNER", "MUSTER_ROLLEN", "NAME_MATERIALBIBLIOTHEK", "NAME_MUSTER", "NAME_TYPBIBLIOTHEK",
-    "NichtVerfuegbar", "PSET_PRAEFIX", "SCHEMATA", "TEXTUR_URL", "bearbeiten", "katalog", "laufzeit_typen",
+    "ABLAGEN", "BUERO_ENV", "DATEN", "LAUFZEIT_ORDNER", "MUSTER_ROLLEN", "NAME_MATERIALBIBLIOTHEK", "NAME_MUSTER", "NAME_TYPBIBLIOTHEK",
+    "NichtVerfuegbar", "PSET_PRAEFIX", "SCHEMATA", "TEXTUR_URL", "bearbeiten", "buero_ordner", "herkunft", "katalog", "laufzeit_typen",
     "materialbibliothek", "muster_projekt", "neutral", "pruefen", "schreiben", "speichern", "typ_guid",
     "typbibliothek", "typ_info", "u_wert", "verfuegbar", "wand", "wand_projekt",
 ]
